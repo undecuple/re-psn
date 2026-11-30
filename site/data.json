@@ -1422,6 +1422,7 @@
      "Release: the tag build now tests with Go 1.26, the Go line CI uses for the desktop app, instead of whatever the latest stable Go is, and it also runs `go vet` and `go test -race` for the desktop app module and `cargo ..."
     ],
     "Fixed": [
+     "Release: the tag build's step that runs `scripts/release-build.sh` is now a block script.",
      "Server: the `-medius` listener no longer stops the whole server when one accept fails (for example when the process is out of file descriptors for a moment).",
      "Client: `psnr_relay_wrap` returns 0 for a payload over `PSNR_RELAY_MAX_PAYLOAD` (65490 bytes, the most a relayed datagram carries) and checks the length before adding the 17-byte header, so a length near `SIZE_MAX` can ...",
      "Server: a room's member IDs no longer repeat.",
@@ -1432,7 +1433,7 @@
    "counts": {
     "Added": 11,
     "Changed": 18,
-    "Fixed": 5
+    "Fixed": 6
    }
   },
   "latest": {
