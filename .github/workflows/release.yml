@@ -177,9 +177,10 @@ jobs:
           printf '%s  %s\n' "$APPIMAGETOOL_SHA256" "$d/appimagetool-x86_64.AppImage" "$RUNTIME_SHA256" "$d/runtime-x86_64" \
             | sha256sum -c - || { echo "::error::a pinned AppImage tool does not match its SHA-256"; rm -rf "$d"; exit 1; }
       - name: Build archives, the AppImage (with its smoke test), the install scripts and checksums
-        run: scripts/release-build.sh "$TAG" --appimage-tools "$RUNNER_TEMP/appimage-tools" --shell-dir "$RUNNER_TEMP/window" \
-          --go-licence-file "$RUNNER_TEMP/go-licences/THIRD-PARTY-GO.txt" \
-          --licence-file "$RUNNER_TEMP/window-licences/THIRD-PARTY-WINDOW.txt"
+        run: |
+          scripts/release-build.sh "$TAG" --appimage-tools "$RUNNER_TEMP/appimage-tools" --shell-dir "$RUNNER_TEMP/window" \
+            --go-licence-file "$RUNNER_TEMP/go-licences/THIRD-PARTY-GO.txt" \
+            --licence-file "$RUNNER_TEMP/window-licences/THIRD-PARTY-WINDOW.txt"
       - name: Release notes
         run: |
           {
