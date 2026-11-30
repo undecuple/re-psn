@@ -1,5 +1,5 @@
 {
- "version": "0.9.0",
+ "version": "0.10.0",
  "stage": "pre-release",
  "repository": "https://github.com/undecuple/re-psn",
  "go": "1.22",
@@ -1387,63 +1387,17 @@
   "unreleased": {
    "version": "Unreleased",
    "date": "",
-   "sections": {
-    "Added": [
-     "App: the Play page has a Find on my network panel.",
-     "App: while the app's own host runs, the Host page has a Host status panel.",
-     "Release: every server and desktop app archive, and the AppImage, now holds `THIRD-PARTY-GO.txt`, which holds the licence texts of the Go standard library and of each Go module linked into the programs.",
-     "App: while the app's own host runs, the Host page has a What to give friends panel with the listen address as configured and, for a host listening on every interface, this computer's addresses with the port, each ...",
-     "Release: the desktop app archives that hold `re-psn-window` now also hold `THIRD-PARTY-WINDOW.txt`, which holds the licence texts of the Rust crates compiled into the window.",
-     "App: the Play page has a \"Fill from a saved server\" drop-down above the Game server box.",
-     "App: the Play page says what a check found and did not find: a server reached with no title ID or status URL set lists no rooms and now says why, a status page's count of unlisted rooms is shown, a Copy address button ...",
-     "App: a first-run Getting started checklist in the browser interface, shown after the first workspace choice until you skip or finish it (the `[app] setup_done` key; an existing settings file without the key is treated ...",
-     "Docs: `docs/sdk-guide.md`, a developer guide to the SDK in three parts: how the pieces fit, building and the connection lifecycle, blocking and threads, errors and capabilities; rooms, pushes, leaderboards, a mapping ...",
-     "Docs: `docs/code-map.md`, a maintainer's map of the repository with diagrams: the layers and modules of the server, the C and Python clients, the desktop app, the site and tools, and CI and deploy; the main request, ...",
-     "Docs: `scripts/build-docs.sh OUTPUT_DIR` builds the C client reference (`client/psnr.h`, `client/psnr_app.h` and the examples) with Doxygen into a directory outside the repository, using `docs/Doxyfile`, and fails on ..."
-    ],
-    "Changed": [
-     "Docker: `docker/Dockerfile.dockerignore` now also leaves `docker/*.env` out of the image build context, so `docker/re-psn.public.env` (the file that holds the status token) is never sent to the builder.",
-     "CI: the Linux test step now also requires `TestCClientAuth`, `TestCClientCall`, `TestPassVectors`, `TestConnectGateRefusesEveryRequestBeforeAuth` and `TestConnectGateOpensAfterAuth` to run and pass, so a skip or a ...",
-     "Server: a Medius listener address of `0.0.0.0` or `::` now needs the new `-medius-allow-wide` flag (`RE_PSN_MEDIUS_ALLOW_WIDE`), and the server refuses it when this computer has an address that may be reachable from ...",
-     "Server: the `-medius` flag checks and start-up warnings moved out of `main` into `setupMedius`, so tests can reach them.",
-     "Docs: wording corrections found in a read-through.",
-     "Docs: the project text now says the server has no account of its own, instead of \"no accounts\", because a host may optionally require a sign-in pass from a login service it runs itself; the README tagline, the known ...",
-     "Docs: the README header is quieter.",
-     "Docs: six shipped features (the desktop app, its local browser interface, appearance mode, the app framework, portable identities and friends) were marked in progress; they are now `partial` with the release that first ...",
-     "Docs: the README is drawn in the website's dark palette throughout.",
-     "Docs: corrections to the SDK and app pages.",
-     "Docs: corrections to the entry pages.",
-     "Docs: the README and `docker/README.md` name 0.9.0 as the newest release and its image (they still named 0.8.0), and the features list gives `since` 0.9.0 for the three sign-in pass rows and 0.3.0 for the website row, ...",
-     "Docs: corrections to the hosting pages.",
-     "Docs: corrections to the protocol pages.",
-     "Docs: corrections to the developer pages.",
-     "Docs: the client quick start no longer says the C client is two files (it is `psnr.c` and `psnr.h`, plus `psnr_app.c` and `psnr_app.h` for the local trophy SDK), the Python section lists what that client lacks ...",
-     "Docs: the server docs gain a Rooms today section in `docs/architecture.md`, a Handling abuse section in `docs/public-server.md` (the default limits and what an operator can do), a plainer list of the reasons a pass is ...",
-     "Release: the tag build now tests with Go 1.26, the Go line CI uses for the desktop app, instead of whatever the latest stable Go is, and it also runs `go vet` and `go test -race` for the desktop app module and `cargo ..."
-    ],
-    "Fixed": [
-     "Release: the tag build's check that every archive holds `THIRD-PARTY-GO.txt` and the window files no longer reports a file that is there as missing.",
-     "Release: the tag build's step that runs `scripts/release-build.sh` is now a block script.",
-     "Server: the `-medius` listener no longer stops the whole server when one accept fails (for example when the process is out of file descriptors for a moment).",
-     "Client: `psnr_relay_wrap` returns 0 for a payload over `PSNR_RELAY_MAX_PAYLOAD` (65490 bytes, the most a relayed datagram carries) and checks the length before adding the 17-byte header, so a length near `SIZE_MAX` can ...",
-     "Server: a room's member IDs no longer repeat.",
-     "Python client: a socket timeout in the middle of a request now closes the client instead of leaving it half way through a frame, where the next reply would have been read from the wrong place.",
-     "Tests: the desktop window test (`scripts/test-shell-window.sh`) now closes the second shell's own window, found by that shell's process ID, instead of the last window the name search lists, which is not always the ..."
-    ]
-   },
+   "sections": {},
+   "counts": {}
+  },
+  "latest": {
+   "version": "0.10.0",
+   "date": "2026-12-01",
+   "sections": {},
    "counts": {
     "Added": 11,
     "Changed": 18,
     "Fixed": 7
-   }
-  },
-  "latest": {
-   "version": "0.9.0",
-   "date": "2026-11-23",
-   "sections": {},
-   "counts": {
-    "Added": 8,
-    "Changed": 12
    }
   }
  },
@@ -1455,16 +1409,16 @@
   "notice": "Unofficial; not affiliated with Sony. No game files, keys or firmware are in the repository or needed from it. Play only games you own."
  },
  "install": {
-  "release_tag": "v0.9.0",
-  "release_url": "https://github.com/undecuple/re-psn/releases/tag/v0.9.0",
+  "release_tag": "v0.10.0",
+  "release_url": "https://github.com/undecuple/re-psn/releases/tag/v0.10.0",
   "archives": "Archives for Linux (amd64, arm64) and Windows (amd64), and a Linux x86_64 AppImage, all unsigned, with a `SHA256SUMS` file. Check a download on Linux:",
   "verify_unix": [
    "sha256sum -c SHA256SUMS --ignore-missing"
   ],
   "verify_windows": "On Windows, compare the output of `Get-FileHash <archive>` with the line in `SHA256SUMS`.",
   "container": [
-   "docker pull ghcr.io/undecuple/re-psn:0.9.0",
-   "docker run --rm -p 36100:36100 -p 36100:36100/udp ghcr.io/undecuple/re-psn:0.9.0"
+   "docker pull ghcr.io/undecuple/re-psn:0.10.0",
+   "docker run --rm -p 36100:36100 -p 36100:36100/udp ghcr.io/undecuple/re-psn:0.10.0"
   ],
   "container_note": "Podman works the same way. See [docker/README.md](docker/README.md).",
   "source_note": "You need Go 1.22 or newer; a C compiler only for the C client and its tests.",
