@@ -51,6 +51,6 @@ await c.waitFor(`!document.querySelector('#profile-details').hidden`);
 await idle();
 await shot('app-profile');
 
-await page('overview');
+await page('home');
 await shot('app-overview');
 process.exit(0);
