@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-01
+
+Summary: The desktop app can find servers on your network, shows how the host is doing and what to give friends, and fills the Play page from a saved server; releases now carry the licence texts of the Go and window libraries; new docs for the SDK, the repository and the abuse limits; and the Medius listener needs an explicit flag to bind every interface.
+
 ### Added
 - App: the Play page has a Find on my network panel. After one confirmation sentence it sends a single discovery broadcast to this computer's subnets and lists the servers that answer (at most 16, with the name, player count and version each reports); Use fills the Game server box and nothing is saved or contacted until you press Save & check server. The list is kept in memory only and is cleared when settings change.
 - App: while the app's own host runs, the Host page has a Host status panel. Pressing Refresh status reads the host's own status page once and shows players connected, public and unlisted rooms, how long it has run, the limits in force and what it has refused, with the local time it was read. Fields an older host does not send say not reported, a failed read gives a plain message, the access token stays on the app side, and nothing is read until you press the button, and it is never polled.
