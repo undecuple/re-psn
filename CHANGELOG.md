@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+- Docs: the README, `docker/README.md` and the roadmap name 0.10.0 as the newest release and its image (they still named 0.9.0), and the README says the licence-text files are in archives from 0.10.0 on.
+
 ## [0.10.0] - 2026-12-01
 
 Summary: The desktop app can find servers on your network, shows how the host is doing and what to give friends, and fills the Play page from a saved server; releases now carry the licence texts of the Go and window libraries; new docs for the SDK, the repository and the abuse limits; and the Medius listener needs an explicit flag to bind every interface.
