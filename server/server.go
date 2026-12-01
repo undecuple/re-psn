@@ -498,6 +498,17 @@ func (s *Server) run(c *client) {
 	}
 }
 
+// scoreIdentity reads who c is for a score request, in one section under s.mu. It is false when a takeover has cleared the
+// connection's title (commID) or closed its output since the caller last looked, so a score never runs under an empty title.
+func (s *Server) scoreIdentity(c *client) (scorer, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if c.commID == "" || c.outputClosed() {
+		return scorer{}, false
+	}
+	return scorer{c.commID, c.onlineID}, true
+}
+
 func (s *Server) handle(c *client, t byte, p []byte) {
 	r := &reader{b: p}
 	req := r.u32()
@@ -546,9 +557,13 @@ func (s *Server) handle(c *client, t byte, p []byte) {
 
 	switch t {
 	case msgRecordScore, msgGetRanking, msgGetRankingID:
-		s.mu.Lock()
-		who := scorer{c.commID, c.onlineID}
-		s.mu.Unlock()
+		who, ok := s.scoreIdentity(c)
+		if !ok { // a takeover cleared this connection's name after the checks above
+			if !c.outputClosed() {
+				c.send(msgError, errReply(req, errNoHello))
+			}
+			return
+		}
 		c.send(s.scoreRequest(c, who, t, req, r))
 		return
 	}
