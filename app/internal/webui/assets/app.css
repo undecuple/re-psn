@@ -1056,3 +1056,71 @@ th,td,.friend-item,.friend-group>h2 {
 .status-list:empty{
   display:none
 }
+
+/* Terminal panels: the pages sit under a row of tabs, and each panel has a title bar numbered from the top of its page. The
+   numbers come from a CSS counter, so no markup changes. Colour is never the only signal: states keep their symbol and word. */
+.workspace{
+  grid-template-columns:minmax(0,1fr);
+  gap:0;
+  min-height:0
+}
+.navigation{
+  flex-direction:row;
+  flex-wrap:nowrap;
+  align-items:flex-end;
+  gap:.15rem;
+  overflow-x:auto;
+  padding:.8rem 0 0;
+  border-right:0;
+  border-bottom:1px solid var(--frame)
+}
+.navigation .nav-label{display:none}
+.navigation button{
+  flex:0 0 auto;
+  border:0;
+  border-bottom:3px solid transparent;
+  padding:.5rem .9rem;
+  white-space:nowrap
+}
+.navigation button[aria-current="page"]{
+  background:transparent;
+  border-color:transparent transparent var(--accent) transparent;
+  box-shadow:none;
+  color:var(--strong)
+}
+.navigation button[aria-current="page"]::before{content:none}
+.navigation button:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.navigation .nav-note{
+  flex:0 0 auto;
+  margin:0 0 0 auto;
+  padding:.5rem 0 .5rem 1rem;
+  font-size:.7rem;
+  white-space:nowrap
+}
+.pages{padding-top:1.2rem}
+.page{counter-reset:panel}
+.panel{--pad:1.2rem;padding:var(--pad)}
+.table-panel{--pad:0}
+@media(max-width:720px){.panel{--pad:1rem}.table-panel{--pad:0}}
+.panel>.panel-heading:first-child,.panel>h2:first-child{
+  margin:calc(-1 * var(--pad)) calc(-1 * var(--pad)) 1rem;
+  padding:.35rem .9rem;
+  background:var(--hover);
+  border-bottom:1px solid var(--frame);
+  align-self:stretch
+}
+.panel>.panel-heading:first-child h2{font-size:inherit}
+.panel>h2:first-child{font-size:inherit}
+.panel>.panel-heading:first-child h2::before,.panel>h2:first-child::before{
+  counter-increment:panel;
+  content:"> " counter(panel) " - ";
+  color:var(--accent)
+}
+table{font-variant-numeric:tabular-nums}
+th{
+  font-weight:400;
+  color:var(--muted);
+  border-bottom:1px dashed var(--frame)
+}
+
+.table-panel .panel-pad{padding-top:.5rem}
