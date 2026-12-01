@@ -12,6 +12,7 @@ type ownedConn struct {
 	net.Conn
 	server *Server
 	once   sync.Once
+	closed chan struct{} // admission slots live as long as the socket, including a handed-off relay leg
 }
 
 func (c *ownedConn) Close() error {
@@ -20,6 +21,7 @@ func (c *ownedConn) Close() error {
 		c.server.lifeMu.Lock()
 		delete(c.server.owned, c)
 		c.server.lifeMu.Unlock()
+		close(c.closed)
 	})
 	return err
 }

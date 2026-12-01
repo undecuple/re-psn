@@ -229,7 +229,7 @@ func (s *Server) Serve(ln net.Listener) error {
 			conn.Close()
 			return net.ErrClosed
 		}
-		owned := &ownedConn{Conn: conn, server: s}
+		owned := &ownedConn{Conn: conn, server: s, closed: make(chan struct{})}
 		s.owned[owned] = struct{}{}
 		s.handlers.Add(1)
 		s.lifeMu.Unlock()
@@ -255,7 +255,7 @@ func addrLimitKey(a netip.Addr) string {
 // admit works out who the client is, applies the per-address limit and runs
 // the connection. It is a goroutine of its own because a PROXY header has to
 // be read first, and a slow proxy must not stall Accept.
-func (s *Server) admit(conn net.Conn) {
+func (s *Server) admit(conn *ownedConn) {
 	accepted := time.Now() // the sign-in time (connect mode) counts from here, not from the PROXY header or HELLO
 	peer := connAddr(conn)
 	real := peer
@@ -314,6 +314,9 @@ func (s *Server) admit(conn net.Conn) {
 	}
 	s.mu.Unlock()
 	s.run(c)
+	// STREAM_ACCEPT hands its socket to the connecting leg's splice goroutine.
+	// It still occupies a slot until that goroutine closes the actual socket.
+	<-conn.closed
 	s.mu.Lock()
 	s.releaseUnauth(c)
 	s.openConns--
