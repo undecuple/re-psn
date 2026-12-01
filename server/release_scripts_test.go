@@ -902,3 +902,22 @@ func TestReleaseBuildLicenceFile(t *testing.T) {
 		}
 	}
 }
+
+// release-build.sh runs under pipefail. A check that lists an archive and pipes it to `grep -q` can fail although the name is
+// there: grep -q exits at the first match, tar or unzip then dies on the closed pipe and the pipeline reports that failure.
+// The checks use `grep -x ... >/dev/null` (grep reads the whole listing) instead.
+func TestReleaseBuildListingChecksReadAllOutput(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "scripts", "release-build.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, line := range strings.Split(string(data), "\n") {
+		code := line
+		if j := strings.Index(code, "#"); j >= 0 && strings.HasPrefix(strings.TrimSpace(code), "#") {
+			code = code[:j]
+		}
+		if (strings.Contains(code, "tar -t") || strings.Contains(code, "unzip -Z1")) && regexp.MustCompile(`\|\s*grep\s+-[a-zA-Z]*q`).MatchString(code) {
+			t.Errorf("scripts/release-build.sh line %d pipes an archive listing to grep -q (use grep -x ... >/dev/null): %s", i+1, strings.TrimSpace(line))
+		}
+	}
+}

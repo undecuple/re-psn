@@ -115,15 +115,17 @@ for target in windows/amd64 linux/amd64 linux/arm64; do
   fi
 done
 
+# The archive checks below read a listing with `grep -x ... >/dev/null`, never `grep -q`: grep -q stops at the first match, the
+# lister then dies on the closed pipe, and with pipefail a name that is present is reported as missing.
 # Every server and app archive must hold the Go licence texts.
 for target in windows/amd64 linux/amd64 linux/arm64; do
   os="${target%/*}"; arch="${target#*/}"
   for prefix in re-psn re-psn-app; do
     name="$prefix-$tag-$os-$arch"
     if [ "$os" = windows ]; then
-      unzip -Z1 "$dist/$name.zip" | grep -qx "$name/THIRD-PARTY-GO.txt" || { echo "release-build: $name.zip lacks THIRD-PARTY-GO.txt" >&2; exit 1; }
+      unzip -Z1 "$dist/$name.zip" | grep -x "$name/THIRD-PARTY-GO.txt" >/dev/null || { echo "release-build: $name.zip lacks THIRD-PARTY-GO.txt" >&2; exit 1; }
     else
-      tar -tzf "$dist/$name.tar.gz" | grep -qx "$name/THIRD-PARTY-GO.txt" || { echo "release-build: $name.tar.gz lacks THIRD-PARTY-GO.txt" >&2; exit 1; }
+      tar -tzf "$dist/$name.tar.gz" | grep -x "$name/THIRD-PARTY-GO.txt" >/dev/null || { echo "release-build: $name.tar.gz lacks THIRD-PARTY-GO.txt" >&2; exit 1; }
     fi
   done
 done
@@ -134,11 +136,11 @@ if [ -n "$shells" ]; then
     os="${target%/*}"; arch="${target#*/}"
     name="re-psn-app-$tag-$os-$arch"
     if [ "$os" = windows ]; then
-      unzip -Z1 "$dist/$name.zip" | grep -qx "$name/re-psn-window.exe" || { echo "release-build: $name.zip lacks re-psn-window.exe" >&2; exit 1; }
-      unzip -Z1 "$dist/$name.zip" | grep -qx "$name/THIRD-PARTY-WINDOW.txt" || { echo "release-build: $name.zip lacks THIRD-PARTY-WINDOW.txt" >&2; exit 1; }
+      unzip -Z1 "$dist/$name.zip" | grep -x "$name/re-psn-window.exe" >/dev/null || { echo "release-build: $name.zip lacks re-psn-window.exe" >&2; exit 1; }
+      unzip -Z1 "$dist/$name.zip" | grep -x "$name/THIRD-PARTY-WINDOW.txt" >/dev/null || { echo "release-build: $name.zip lacks THIRD-PARTY-WINDOW.txt" >&2; exit 1; }
     else
-      tar -tzf "$dist/$name.tar.gz" | grep -qx "$name/re-psn-window" || { echo "release-build: $name.tar.gz lacks re-psn-window" >&2; exit 1; }
-      tar -tzf "$dist/$name.tar.gz" | grep -qx "$name/THIRD-PARTY-WINDOW.txt" || { echo "release-build: $name.tar.gz lacks THIRD-PARTY-WINDOW.txt" >&2; exit 1; }
+      tar -tzf "$dist/$name.tar.gz" | grep -x "$name/re-psn-window" >/dev/null || { echo "release-build: $name.tar.gz lacks re-psn-window" >&2; exit 1; }
+      tar -tzf "$dist/$name.tar.gz" | grep -x "$name/THIRD-PARTY-WINDOW.txt" >/dev/null || { echo "release-build: $name.tar.gz lacks THIRD-PARTY-WINDOW.txt" >&2; exit 1; }
     fi
   done
 fi
