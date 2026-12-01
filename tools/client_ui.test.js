@@ -52,6 +52,29 @@ test('saved-server routes are fixed local POSTs and nothing else under that pref
   for (const other of ['/api/servers', '/api/servers/', '/api/servers/import/', '/api/servers/../settings', '/api/servers/add?x=1']) await assert.rejects(api.post(other, {}), /Unsupported/);
   assert.equal(calls.length, 8);
 });
+test('game routes are fixed local POSTs and nothing else under that prefix is reachable', async () => {
+  const calls = [], api = ui.makeAPI(token, async (url, options) => {calls.push([url, options]); return json({settings: {mode: 'play'}});});
+  for (const route of ['add', 'remove', 'use']) await api.post('/api/games/' + route, {name: 'g'});
+  assert.deepEqual(calls.map(c => c[0]), ['add', 'remove', 'use'].map(r => '/api/games/' + r));
+  assert.ok(calls.every(c => c[1].method === 'POST' && c[1].redirect === 'error' && c[1].credentials === 'omit' && c[1].headers.Authorization === 'Bearer ' + token));
+  for (const other of ['/api/games', '/api/games/', '/api/games/use/', '/api/games/../settings', '/api/games/add?x=1', '/api/games/export']) await assert.rejects(api.post(other, {}), /Unsupported/);
+  assert.equal(calls.length, 3);
+});
+test('the line for a game holds only a plain address and name, and is empty otherwise', () => {
+  assert.equal(ui.gameLine('play.example.org:36100', 'Gamer_9'), 'PS3_NET_ONLINE=1 PSNR_SERVER=play.example.org:36100 PS3_NP_ONLINE_ID=Gamer_9');
+  assert.equal(ui.gameLine('[::1]:36100', ''), 'PS3_NET_ONLINE=1 PSNR_SERVER=[::1]:36100');
+  for (const bad of ['a;touch x:1', '$(cmd):1', 'a b:1', 'a`id`:1', "a'b:1", 'a"b:1', 'a|b:1', 'a&b:1', 'a\nb:1', '', undefined, 5]) assert.equal(ui.gameLine(bad, ''), '', String(bad));
+  for (const bad of ['ab', 'has space', 'a;b;c', '$(x)abc', 'x'.repeat(17)]) assert.equal(ui.gameLine('h:1', bad), '', bad);
+});
+test('the games panel has the ids the script uses, sits after the saved servers, and runs nothing', () => {
+  const html = fs.readFileSync(path.join(__dirname, '../app/internal/webui/assets/index.html'), 'utf8'), js = fs.readFileSync(path.join(__dirname, '../app/internal/webui/assets/app.js'), 'utf8');
+  for (const id of ['games-panel', 'games-title', 'games-count', 'games-error', 'games-form', 'game-name', 'game-server', 'game-player', 'games-line-box', 'games-line', 'games-line-copy', 'games-line-note', 'games-body']) assert.match(html, new RegExp('id="' + id + '"'));
+  assert.ok(html.indexOf('id="servers-panel"') < html.indexOf('id="games-panel"'));
+  assert.match(html, /<input id="games-line" readonly>/); assert.match(js, /renderGames\(\); renderGameServers\(\);/);
+  // The page only shows the line: it never spawns, fetches or opens anything for a game.
+  const games = js.slice(js.indexOf('// Games: a name'), js.indexOf('async function checkServer'));
+  assert.doesNotMatch(games, /window\.open|location\.|fetch\(|spawn|exec/);
+});
 test('API errors are bounded text, redact capabilities and distinguish an expired session', async () => {
   const api = ui.makeAPI(token, async () => json({error: '<script>bad</script> ' + token}, 400));
   await assert.rejects(api.post('/api/settings', {}), error => error.message === '<script>bad</script> [redacted]');

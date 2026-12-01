@@ -100,6 +100,25 @@ for a running Check all to finish, which takes at most five seconds per server i
 The list is stored in `servers.json` beside `re-psn.ini` (private, mode 0600, replaced atomically). If that file cannot be
 read, the panel says so and leaves the file as it is. Names are shown as plain text.
 
+## Games
+
+Below the saved servers, **Games** remembers which saved server each of your games uses and, if you want, the online ID to
+play under there. **Add game** takes a name you choose (1 to 64 characters), one of your saved servers and an optional online ID
+(3 to 16 letters, digits, `-` or `_`); the list holds at most 64 games and no two share a name. **Use** copies the game's saved
+server and status URL into the Play target and, when the game has an online ID, into your settings; a game with none leaves your
+saved online ID alone. Like **Use** for a server it forgets the status-reader token file when the status URL changes, asks first
+if you have unsaved edits, and contacts nothing: you still press **Save & check server** when you are ready. Then the page shows
+the line to give your game, such as `PS3_NET_ONLINE=1 PSNR_SERVER=play.example.org:36100 PS3_NP_ONLINE_ID=Gamer_9`, with a
+**Copy line** button. The app starts no game and runs nothing from this list: the line is text for you to use. It is built only
+for a plain address (letters, digits, dots, dashes, underscores, colons and square brackets); a saved server with other
+characters in its address cannot be given a game, and if one arrives some other way the page shows no line.
+
+A game points at a saved server by its address and status URL, not by a copy. If you remove that server, the game stays in the
+list marked "Server removed from your saved servers" and **Use** is refused until you add the server again or remove the game.
+
+The list is stored in `games.json` beside `re-psn.ini` (private, mode 0600, replaced atomically). It holds no keys or tokens.
+If that file cannot be read, the panel says so and leaves the file as it is. Names are shown as plain text.
+
 ## Own a local host
 
 ![Host: the app's own server running on 127.0.0.1:37100, with its listen address and relay choice](img/app-host.png)

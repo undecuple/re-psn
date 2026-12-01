@@ -239,6 +239,10 @@ func (s *Server) actionRequest(w http.ResponseWriter, r *http.Request) error {
 			}
 			return err
 		}
+	case "/api/games/add", "/api/games/remove", "/api/games/use":
+		if err := s.gameAction(w, r); err != nil {
+			return err
+		}
 	default:
 		if err := s.role(false); err != nil {
 			return err

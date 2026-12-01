@@ -6,7 +6,7 @@
   // Check all runs 4 servers at a time with 5 s each; 64 unreachable ones take 80 s.
   const CHECK_ALL_MS = 100000;
   const SESSION_KEY = 're-psn-ui-token-v1';
-  const ROUTES = new Set(['/api/settings', '/api/play', '/api/host/start', '/api/host/stop', '/api/host/invite', '/api/host/status', '/api/lan/find', '/api/profile/create', '/api/catalog', '/api/grant', '/api/revoke', '/api/friends', '/api/profile/export', '/api/profile/restore', '/api/shutdown', '/api/servers/add', '/api/servers/remove', '/api/servers/check', '/api/servers/check-all', '/api/servers/use', '/api/servers/export', '/api/servers/preview', '/api/servers/import']);
+  const ROUTES = new Set(['/api/settings', '/api/play', '/api/host/start', '/api/host/stop', '/api/host/invite', '/api/host/status', '/api/lan/find', '/api/profile/create', '/api/catalog', '/api/grant', '/api/revoke', '/api/friends', '/api/profile/export', '/api/profile/restore', '/api/shutdown', '/api/servers/add', '/api/servers/remove', '/api/servers/check', '/api/servers/check-all', '/api/servers/use', '/api/servers/export', '/api/servers/preview', '/api/servers/import', '/api/games/add', '/api/games/remove', '/api/games/use']);
   const personal = mode => mode === 'play' || mode === 'both';
   const hosting = mode => mode === 'host' || mode === 'both';
   function readGuard() { let generation = 0; return {capture: () => generation, invalidate: () => {generation++;}, current: value => value === generation}; }
@@ -210,7 +210,15 @@
     }
     return {state: () => request('/api/state'), post: (path, body = {}) => request(path, body), export: passphrase => request('/api/profile/export', {passphrase}, true)};
   }
-  const exported = {MAX_ARCHIVE, SESSION_KEY, personal, hosting, ageWords, setupSteps, roomsNote, failureHints, copyText, lanPortFrom, lanRows, lanNote, inviteKind, inviteLoopbackOnly, inviteWanted, statusUptime, statusRows, statusKey, readGuard, clean, fragmentToken, takeToken, openSession, catalogBody, base64, clientAddress, localBind, selectedRelay, responseBytes, makeAPI};
+  // The line to give a game, from a server address and an optional online ID, or '' when the address is not a plain host name or
+  // address and port: such an address is never put in a line meant for a shell. The app never runs the line.
+  const plainServer = s => /^[A-Za-z0-9._:\[\]-]+$/.test(s);
+  const plainName = s => /^[A-Za-z0-9_-]{3,16}$/.test(s);
+  function gameLine(server, player) {
+    if (typeof server !== 'string' || !plainServer(server) || (player && !plainName(player))) return '';
+    return 'PS3_NET_ONLINE=1 PSNR_SERVER=' + server + (player ? ' PS3_NP_ONLINE_ID=' + player : '');
+  }
+  const exported = {gameLine, MAX_ARCHIVE, SESSION_KEY, personal, hosting, ageWords, setupSteps, roomsNote, failureHints, copyText, lanPortFrom, lanRows, lanNote, inviteKind, inviteLoopbackOnly, inviteWanted, statusUptime, statusRows, statusKey, readGuard, clean, fragmentToken, takeToken, openSession, catalogBody, base64, clientAddress, localBind, selectedRelay, responseBytes, makeAPI};
   if (typeof module !== 'undefined' && module.exports) module.exports = exported;
   if (typeof document === 'undefined') return;
 
@@ -223,7 +231,7 @@
   let state, api, currentPage = 'overview', busy = false, reading = false, authenticated = false, stopped = false;
   let settingsDirty = false, playDirty = false, hostDirty = false, rawCatalog = '', catalogSequence = 0;
   let lanAsked = false, lanMessage = '', lanSearching = false, lanConfirming = false, lanShown = '';
-  let friendsKey = '', trophiesKey = '', playKey = '', serversKey = '', setupKey = '', setupLeft = false;
+  let friendsKey = '', trophiesKey = '', playKey = '', serversKey = '', gamesKey = '', gameServerKey = '', setupKey = '', setupLeft = false;
   const generations = readGuard();
   function message(value, error = false) { const id = error ? 'error' : 'notice'; text(id, value); show(id, !!value); if (!error) show('error', false); }
   function fail(error) {
@@ -512,6 +520,40 @@
     select.value = kept >= 0 ? String(kept) : '';
     syncPicked();
   }
+  // Games: a name, a saved server and an optional online ID. Use fills the Play target and the online ID; nothing is contacted.
+  const savedGames = () => state.games || {entries: [], error: '', max: 64};
+  function gameButton(label, entry, run) { const b = node('button', label); b.type = 'button'; b.dataset.mutates = ''; b.addEventListener('click', () => action(() => run(entry), null)); return b; }
+  function renderGames() {
+    const list = savedGames(), key = JSON.stringify(list); if (key === gamesKey) return; gamesKey = key;
+    text('games-count', list.entries.length + ' of ' + list.max); text('games-error', list.error); show('games-error', !!list.error);
+    tableRows('games-body', list.entries, 4, 'No games yet. Add one above.', e => {
+      const name = node('span', e.name), server = node('span', e.server_name || 'Server removed from your saved servers');
+      if (e.server_name) { server.append(node('br'), node('span', e.server, 'muted')); }
+      const buttons = node('span', undefined, 'actions');
+      buttons.append(gameButton('Use', e, useGame), gameButton('Remove', e, removeGame));
+      return [name, server, e.player_name || 'App setting', buttons];
+    });
+    controls();
+  }
+  // The server drop-down of the add form: rebuilt only when the saved servers' names or addresses change.
+  function renderGameServers() {
+    const list = savedServers(), entries = (list.entries || []).slice(0, list.max || 64), key = JSON.stringify(entries.map(e => [e.name, e.server, e.status_url || '']));
+    if (key === gameServerKey) return; gameServerKey = key;
+    const select = $('game-server'), chosen = select.value, fragment = document.createDocumentFragment(), prompt = node('option', 'Choose a saved server'); prompt.value = ''; fragment.append(prompt);
+    for (const [i, e] of entries.entries()) { const option = node('option', e.name + ' \u00b7 ' + e.server); option.value = String(i); fragment.append(option); }
+    select.replaceChildren(fragment); select.value = chosen !== '' && Number(chosen) < entries.length ? chosen : '';
+  }
+  async function useGame(e) {
+    if ((playDirty || settingsDirty) && !await confirm('Replace your unsaved edits?', 'Using ' + e.name + ' replaces the Play server, the status URL and possibly your online ID you are editing.', 'Use this game')) return null;
+    const next = await api.post('/api/games/use', {name: e.name}); settingsDirty = playDirty = false; lanAsked = false; lanMessage = '';
+    const line = gameLine(e.server, e.player_name || (next.settings && next.settings.name) || '');
+    $('games-line').value = line; show('games-line-box', !!line);
+    text('games-line-note', line ? '' : 'This server address has characters the app will not put in a command line. Set the address in your game yourself.'); message('Play target is now ' + e.name + (e.player_name ? ' with online ID ' + e.player_name : '') + '. Nothing was contacted. Press Save & check server when you are ready.'); return next;
+  }
+  async function removeGame(e) {
+    if (!await confirm('Remove this game?', e.name + ' is removed from your list. Your saved servers and settings are not changed.', 'Remove')) return null;
+    return api.post('/api/games/remove', {name: e.name});
+  }
   async function checkServer(e) { const next = await api.post('/api/servers/check', ref(e)); message('Checked ' + e.name + '.'); return next; }
   async function useServer(e) {
     if ((playDirty || settingsDirty) && !await confirm('Replace your unsaved edits?', 'Using ' + e.name + ' replaces the Play server and status URL you are editing.', 'Use this server')) return null;
@@ -605,7 +647,7 @@
     text('profile-label', profile ? profile.label : 'Local profile'); $('profile-id').value = profile ? profile.account_id : '';
     text('profile-error', state.profile_error || ''); text('restore-note', profile ? 'A profile already exists here. Restore into a new private profile location using the CLI; this interface never replaces it.' : 'Restore into this new, empty profile. Remote registration and friendships are fetched from each relay after authentication.');
     text('grant-message', state.grant.message || (state.grant.active ? 'Game reporting is enabled. Keep this app running; revoke it when finished.' : 'Local game reporting is off.')); show('grant-path', state.grant.active && !!state.grant.path); text('grant-path', state.grant.active ? 'Private descriptor: ' + state.grant.path : '');
-    fillSettings(); renderPlay(); renderAge(); renderServers(); renderPicker(); renderLan(); renderTrophies(); renderFriends(); navigate(currentPage, false); controls();
+    fillSettings(); renderPlay(); renderAge(); renderServers(); renderPicker(); renderGames(); renderGameServers(); renderLan(); renderTrophies(); renderFriends(); navigate(currentPage, false); controls();
     text('bridge-state', 'Private app session · local state updated'); text('bridge-time', new Date().toLocaleTimeString());
   }
   async function readState(initial = false) {
@@ -682,6 +724,17 @@
   submit('export-form', async () => { try { const passphrase = $('export-passphrase').value; if (passphrase !== $('export-confirm').value) throw new Error('The passphrases do not match.'); const bytes = await api.export(passphrase), url = URL.createObjectURL(new Blob([bytes], {type: 'application/octet-stream'})), link = node('a'); link.href = url; link.download = 're-psn-profile.backup'; document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000); message('Encrypted backup downloaded. Keep its passphrase separately.'); return null; } finally { $('export-passphrase').value = ''; $('export-confirm').value = ''; } });
   submit('restore-form', async () => { try { const file = $('restore-file').files[0]; if (!file || file.size > MAX_ARCHIVE) throw new Error('Choose a bounded encrypted profile backup.'); const archive = base64(new Uint8Array(await file.arrayBuffer())); const result = await api.post('/api/profile/restore', {archive, passphrase: $('restore-passphrase').value}); $('restore-file').value = ''; return result; } finally { $('restore-passphrase').value = ''; } });
   submit('servers-form', async () => { const next = await api.post('/api/servers/add', {name: $('server-name').value.trim(), server: $('server-address').value.trim(), status_url: $('server-status-url').value.trim()}); for (const id of ['server-name', 'server-address', 'server-status-url']) $(id).value = ''; return next; });
+  submit('games-form', async () => {
+    const entries = savedServers().entries || [], chosen = $('game-server').value, e = chosen === '' ? null : entries[Number(chosen)];
+    if (!e) throw new Error('Choose one of your saved servers for this game.');
+    const next = await api.post('/api/games/add', {name: $('game-name').value.trim(), server: e.server, status_url: e.status_url || '', player_name: $('game-player').value.trim()});
+    for (const id of ['game-name', 'game-player']) $(id).value = ''; return next;
+  });
+  $('games-line-copy').addEventListener('click', async () => {
+    const field = $('games-line'), result = await copyText(field.value, navigator.clipboard);
+    if (result === 'copied') { text('games-line-note', 'Line copied.'); return; }
+    field.focus(); field.select(); text('games-line-note', 'Copying was blocked here. The line is selected: press Ctrl+C (Cmd+C on a Mac) to copy it.');
+  });
   $('servers-check-all').addEventListener('click', () => action(checkAllServers, null));
   $('servers-export').addEventListener('click', () => action(exportServers, null));
   $('servers-import-file').addEventListener('change', () => action(importServers, null));

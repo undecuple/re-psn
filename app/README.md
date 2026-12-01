@@ -22,6 +22,7 @@ host component. See the [client guide](../docs/client-ui.md) for normal operatio
 - [Starting from the desktop](#starting-from-the-desktop)
 - [The check command](#the-check-command)
 - [Saved servers file](#saved-servers-file)
+- [Games file](#games-file)
 - [Settings file](#settings-file)
 - [Dependencies](#dependencies)
 - [What the client does not do yet](#what-the-client-does-not-do-yet)
@@ -44,6 +45,7 @@ The app is its own Go 1.26 module, `github.com/undecuple/re-psn/app`. The game s
 | `shell/` | Tauri window program (`re-psn-window`) |
 | `share/` | Desktop entry and icons |
 | `internal/servers/` | Saved-servers list (`servers.json`) |
+| `internal/games/` | Games list (`games.json`) |
 | `cmd/re-psn-app/` | Browser app, terminal interface and CLI commands |
 
 ## Play, Host and Both
@@ -213,6 +215,16 @@ the connection because a partial frame cannot safely be reused.
 host names are lower-cased and default ports dropped. The file is at most 64 KiB, mode 0600, written by atomic replacement,
 and read strictly (unknown fields, a different version or trailing data are refused). An unreadable file is reported and
 never overwritten. Last-check results are not stored. See [Saved servers](../docs/client-ui.md#saved-servers).
+
+## Games file
+
+`games.json` sits beside `re-psn.ini` and holds the Play screen's games list:
+`{"version": 1, "games": [{"name": "...", "server": "host:port", "status_url": "...", "player_name": "..."}]}`. At most 64
+entries and no two with the same name; a name of 1 to 64 characters without control or text-direction characters; `server` and `status_url` the
+address pair of a saved server, valid as in the saved-servers file and made only of letters, digits, dots, dashes, underscores, colons and square brackets; an optional `player_name` that the settings file would accept
+as an online ID (3 to 16 letters, digits, `-` or `_`). The file is at most 64 KiB, mode 0600, written by atomic replacement,
+and read strictly (unknown fields, a different version or trailing data are refused). An unreadable file is reported and never
+overwritten. It holds no keys or tokens, and the app starts no game and runs nothing from it. See [Games](../docs/client-ui.md#games).
 
 ## Settings file
 

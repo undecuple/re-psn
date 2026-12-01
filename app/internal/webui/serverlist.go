@@ -297,12 +297,18 @@ var errNoState = errors.New("response written")
 
 // useServer makes a saved entry the Play target. Like the Settings route, it forgets the status token file when the
 // status URL changes, so a token trusted for one endpoint is never sent to another.
-func (s *Server) useServer(e servers.Entry) error {
+func (s *Server) useServer(e servers.Entry) error { return s.useServerAs(e, "") }
+
+// useServerAs is useServer that also sets the online ID when playerName is not empty; an empty one leaves the saved ID alone.
+func (s *Server) useServerAs(e servers.Entry, playerName string) error {
 	s.mu.Lock()
 	next := *s.file
 	old := s.file.Settings
 	s.mu.Unlock()
 	next.Server, next.StatusURL = e.Server, e.StatusURL
+	if playerName != "" {
+		next.Name = playerName
+	}
 	if old.StatusURL != next.StatusURL {
 		next.StatusTokenFile = ""
 	}

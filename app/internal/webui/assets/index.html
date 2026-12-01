@@ -111,6 +111,14 @@
             <div class="panel-pad"><div class="actions"><button type="button" id="servers-check-all" data-mutates>Check all</button><button type="button" id="servers-export" data-mutates>Export list</button></div>
             <label>Import a list<input type="file" id="servers-import-file" accept=".json,application/json" data-mutates></label></div>
           </div>
+          <div class="panel table-panel" id="games-panel"><div class="panel-heading"><h2 id="games-title">Games</h2><span class="muted" id="games-count">0 of 64</span></div>
+            <div class="panel-pad"><p class="section-note">Remember which saved server each of your games uses, and the online ID to use there. The list stays on this computer. Use fills the Play server and your online ID and contacts nothing. The app does not start or change a game: it shows the line to give it.</p>
+            <p class="callout" id="games-error" role="alert" hidden></p>
+            <form id="games-form"><div class="form-grid"><label>Game<input id="game-name" maxlength="64" autocomplete="off" placeholder="My game"></label><label>Saved server<select id="game-server"><option value="">Choose a saved server</option></select></label><label>Optional online ID for this game<input id="game-player" maxlength="16" autocomplete="off" placeholder="3 to 16 letters, digits, - or _"></label></div>
+            <div class="actions"><button class="primary" type="submit" data-mutates>Add game</button></div></form>
+            <div id="games-line-box" hidden><label>Give your game this line<input id="games-line" readonly></label><div class="actions"><button type="button" id="games-line-copy">Copy line</button></div><p class="muted" id="games-line-note" role="status"></p></div></div>
+            <div class="table-scroll"><table><thead><tr><th scope="col">Game</th><th scope="col">Server</th><th scope="col">Online ID</th><th scope="col">Actions</th></tr></thead><tbody id="games-body"></tbody></table></div>
+          </div>
           <p class="section-note" id="play-message">A successful check is a completed snapshot request, not a live game session.</p>
           <div class="panel table-panel"><div class="panel-heading"><h2>Public rooms</h2><span class="muted">Read-only snapshot</span></div><div class="table-scroll"><table><thead><tr><th scope="col">Room</th><th scope="col">Title</th><th scope="col">Players</th><th scope="col">Members</th></tr></thead><tbody id="rooms-body"></tbody></table></div></div>
           <div class="panel table-panel"><div class="panel-heading"><h2>Leaderboards</h2><span class="muted">Reported scores</span></div><div class="table-scroll"><table><thead><tr><th scope="col">Title / board</th><th scope="col">Entries</th><th scope="col">Leader</th><th scope="col">Best</th></tr></thead><tbody id="boards-body"></tbody></table></div></div>
