@@ -101,6 +101,7 @@ type State struct {
 	ProfileError string          `json:"profile_error"`
 	Grant        Grant           `json:"grant"`
 	Servers      ServerList      `json:"servers"`
+	Games        GameList        `json:"games"`
 	LAN          []LANServer     `json:"lan"` // last "Find on my network" answer: at most 16, memory only, cleared by a settings change
 }
 type Server struct {
@@ -116,6 +117,7 @@ type Server struct {
 	bootstrapExpires time.Time
 	reopenKey        string
 	servers          *serverStore
+	games            *gameStore
 	fetch            tui.Fetcher
 	addrs            addrLister
 	hostSnapshot     func() (host.View, string, string)
@@ -145,7 +147,7 @@ func New(opts Options) (*Server, error) {
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	srv := &Server{servers: newServerStore(opts.ConfigPath), fetch: tui.NativeStatus{}, addrs: interfaceAddresses, stats: tui.FetchHTTPStats, discover: client.Discover, lan: []LANServer{}, opts: opts, file: f, profile: tui.NewProfileSession(opts.ProfileDir), host: host.New(opts.ServerBinary), action: make(chan struct{}, 1), play: Play{Status: "unchecked", Rooms: []Room{}, Boards: []Board{}}, token: hex.EncodeToString(token[:]), bootstrap: hex.EncodeToString(bootstrap[:]), bootstrapExpires: time.Now().Add(time.Minute), reopenKey: hex.EncodeToString(reopen[:]), ctx: ctx, cancel: cancel}
+	srv := &Server{servers: newServerStore(opts.ConfigPath), games: newGameStore(opts.ConfigPath), fetch: tui.NativeStatus{}, addrs: interfaceAddresses, stats: tui.FetchHTTPStats, discover: client.Discover, lan: []LANServer{}, opts: opts, file: f, profile: tui.NewProfileSession(opts.ProfileDir), host: host.New(opts.ServerBinary), action: make(chan struct{}, 1), play: Play{Status: "unchecked", Rooms: []Room{}, Boards: []Board{}}, token: hex.EncodeToString(token[:]), bootstrap: hex.EncodeToString(bootstrap[:]), bootstrapExpires: time.Now().Add(time.Minute), reopenKey: hex.EncodeToString(reopen[:]), ctx: ctx, cancel: cancel}
 	srv.hostSnapshot = func() (host.View, string, string) {
 		url, file := srv.host.StatusSource()
 		return srv.host.View(), url, file
@@ -204,7 +206,7 @@ func (s *Server) state() State {
 	s.mu.Lock()
 	settings, play, lan := s.settings(), s.play, append([]LANServer{}, s.lan...)
 	s.mu.Unlock()
-	out := State{Version: s.opts.Version, Settings: settings, Play: play, Host: s.host.View(), Servers: s.servers.view(), LAN: lan}
+	out := State{Version: s.opts.Version, Settings: settings, Play: play, Host: s.host.View(), Servers: s.servers.view(), Games: s.games.view(s.servers), LAN: lan}
 	if v, err := s.profile.Read(); err == nil {
 		out.Profile = &v
 	} else if !errors.Is(err, framework.ErrNotFound) && !os.IsNotExist(err) {

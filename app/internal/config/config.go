@@ -254,6 +254,9 @@ func ValidateServer(v string) error { return checkServer(v) }
 // ValidateURL reports whether v is an http:// or https:// status URL.
 func ValidateURL(v string) error { return checkURL(v) }
 
+// ValidateName reports whether v is an acceptable online ID.
+func ValidateName(v string) error { return checkName(v) }
+
 // Bytes renders the file: every line as read, known keys with their current
 // values, and known keys that were not in the file added to their section.
 func (f *File) Bytes() ([]byte, error) {

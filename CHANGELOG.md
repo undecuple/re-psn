@@ -6,6 +6,7 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+- App: a Games list on the Play page remembers, for each game you name, which saved server it uses and an optional online ID. Use fills the Play target and the online ID, shows the line to give the game (`PS3_NET_ONLINE=1 PSNR_SERVER=... PS3_NP_ONLINE_ID=...`) and contacts nothing; the app starts no game. The list is `games.json` beside `re-psn.ini` (private, at most 64 games).
 - Docs: the README, `docker/README.md` and the roadmap name 0.10.0 as the newest release and its image (they still named 0.9.0), and the README says the licence-text files are in archives from 0.10.0 on.
 
 ## [0.10.0] - 2026-12-01
