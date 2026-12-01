@@ -351,7 +351,7 @@ test('the picker is redrawn on every state read and resynced when the settings f
 });
 test('the picker markup sits in the Play form, starts empty and hidden-safe, and the heading it focuses is the saved-servers one', () => {
   const html = fs.readFileSync(path.join(__dirname, '../app/internal/webui/assets/index.html'), 'utf8');
-  assert.match(html, /<form id="play-form"[^>]*>\s*<div class="saved-pick" id="play-saved">/);
+  assert.match(html, /<form id="play-form"[^>]*>\s*(?:<h2>[^<]*<\/h2>\s*)?<div class="saved-pick" id="play-saved">/);
   assert.match(html, /<select id="play-saved-select"><option value="">Choose a saved server<\/option><\/select>/);
   assert.match(html, /id="play-saved-empty" hidden>/); assert.match(html, /<button type="button" id="play-saved-manage">/);
   assert.match(html, /<h2 id="servers-title">Saved servers<\/h2>/);
