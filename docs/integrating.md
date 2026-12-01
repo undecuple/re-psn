@@ -254,7 +254,7 @@ or a publisher's backend merely because rooms work.
 2. Call `psnr_dead_reason(c)`. `PSNR_DEAD_PEER_CLOSED` means the server closed the connection (a restart, or a second HELLO
    with the same name from the same IP, which replaces it). `PSNR_DEAD_IO_ERROR` means a read or write failed, and
    `psnr_last_os_error(c)` gives the OS error. `PSNR_DEAD_SEND_TIMEOUT` means a write waited `PSNR_SEND_TIMEOUT_MS` (5 s)
-   for the socket to accept data. `PSNR_DEAD_NOMEM` means an allocation failed.
+   for the socket to accept data. `PSNR_DEAD_NOMEM` means an allocation failed. `PSNR_DEAD_QUEUE_FULL` means more messages were waiting for `psnr_poll` than `PSNR_MAX_QUEUED_MSGS` (4096) or `PSNR_MAX_QUEUED_BYTES` (4 MiB) allow.
 3. Call `psnr_close(c)`.
 4. Connect again with `psnr_connect_timeout`, with the same name or a new one. Use a timeout here so the UI thread is not held.
 5. Rebuild the session state. The new connection is in no room, and the old room membership, member IDs and pending request

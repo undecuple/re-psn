@@ -529,14 +529,44 @@ void psnr_close(psnr_client* c);
  *   IO_ERROR     a read or write failed; psnr_last_os_error says why
  *   NOMEM        an allocation failed
  *   SEND_TIMEOUT one write of a request waited PSNR_SEND_TIMEOUT_MS for writability
+ *   QUEUE_FULL   the messages waiting for psnr_poll passed PSNR_MAX_QUEUED_MSGS or PSNR_MAX_QUEUED_BYTES
  */
 enum psnr_dead_reason {
     PSNR_DEAD_NONE = 0,       /**< the connection is up */
     PSNR_DEAD_PEER_CLOSED,    /**< the server closed the connection */
     PSNR_DEAD_IO_ERROR,       /**< a read or write failed */
     PSNR_DEAD_NOMEM,          /**< an allocation failed */
-    PSNR_DEAD_SEND_TIMEOUT    /**< one write of a request waited PSNR_SEND_TIMEOUT_MS */
+    PSNR_DEAD_SEND_TIMEOUT,   /**< one write of a request waited PSNR_SEND_TIMEOUT_MS */
+    PSNR_DEAD_QUEUE_FULL      /**< more than PSNR_MAX_QUEUED_MSGS messages or PSNR_MAX_QUEUED_BYTES bytes were waiting */
 };
+
+/**
+ * @def PSNR_MAX_QUEUED_MSGS
+ * @brief How many received messages may wait for psnr_poll (or psnr_call, which leaves other messages queued). One more
+ * marks the connection dead (PSNR_DEAD_QUEUE_FULL); the messages already queued can still be read. Define it before including
+ * this header to change it, for both psnr.h and psnr.c.
+ */
+#ifndef PSNR_MAX_QUEUED_MSGS
+#  define PSNR_MAX_QUEUED_MSGS 4096
+#endif
+
+/**
+ * @def PSNR_MAX_QUEUED_BYTES
+ * @brief How many bytes of message data may wait in that queue (the bodies, not the 3-byte frame headers). Over it, the
+ * connection is dead as for PSNR_MAX_QUEUED_MSGS.
+ */
+#ifndef PSNR_MAX_QUEUED_BYTES
+#  define PSNR_MAX_QUEUED_BYTES (4u * 1024u * 1024u)
+#endif
+
+/**
+ * @def PSNR_PUMP_MAX_BYTES
+ * @brief The most one psnr_poll or psnr_call step reads from the socket before it frames what it has and returns, so a
+ * server that never stops sending cannot hold the caller inside one call. What is left stays in the socket for the next call.
+ */
+#ifndef PSNR_PUMP_MAX_BYTES
+#  define PSNR_PUMP_MAX_BYTES (64u * 1024u)
+#endif
 
 /**
  * @brief Gives the reason the connection was lost (see enum psnr_dead_reason).
