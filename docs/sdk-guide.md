@@ -249,7 +249,8 @@ development shell has no CMake); route 1 and the `make` route were.
 
 The program below does what every integration does first, in the order it does it: connect (with a time limit), read what
 the server says about itself, send one request, and close. It is the smallest useful program, and it is a real file that
-compiles under strict `-std=c11 -pedantic` against `psnr.h`.
+compiles under strict `-std=c11 -pedantic` against `psnr.h`. Every whole program in this guide is also a file in
+`client/examples/guide/` (`first.c`, `psnr_util.h`, `lobby.c`, `join_async.c`, `follow.c`, `scores.c`, `unit_test.c`), and `TestGuideExamplesMatchTheGuideAndBuild` keeps each file equal to the text here and builds them.
 
 ```c
 /* first.c - connect, ask what the server offers, list rooms, close.
@@ -4370,4 +4371,4 @@ evidence about your build, not a claim about any game.
 - [integrating.md](integrating.md): choosing an integration path for your port.
 - [sdk.md](sdk.md): the client quick start (build with make or CMake, or use the Python client).
 - [app-framework-api.md](app-framework-api.md): the app framework API.
-- `client/examples/`: `minimal.c`, `app_trophy.c` and `app_trophies.json`, small programs to read next to the chapters.
+- `client/examples/`: `minimal.c`, `app_trophy.c` and `app_trophies.json`, small programs to read next to the chapters, and `guide/`, the guide's own programs as files.

@@ -87,7 +87,7 @@ sits behind one mutex (`Server.mu`, `server/server.go:80`); the score store has 
 | Protocol client (C, no threads) | `client/psnr.c`, `client/psnr.h`. Groups: connect and poll (`psnr_connect`, `psnr_send`, `psnr_poll`, `psnr_call`), decoders for rooms and scores, relay (`psnr_stream_connect`, `psnr_stream_accept`, `psnr_relay_wrap`), discovery (`psnr_discover`), sign-in (`psnr_auth`) |
 | Trophy SDK (C) | `client/psnr_app.c`, `client/psnr_app.h`: `psnr_app_load_grant`, `psnr_app_unlock`, `psnr_app_status`. Independent of `psnr.c` |
 | Python client | `client/python/psnr_client.py` (`Client`); stdlib only; no relay, UDP probe, pass or peer-key support (docstring, :3-4) |
-| Examples | `client/examples/minimal.c`, `client/examples/app_trophy.c`, `client/examples/app_trophies.json` |
+| Examples | `client/examples/minimal.c`, `client/examples/app_trophy.c`, `client/examples/app_trophies.json`, `client/examples/guide/` (the SDK guide's whole programs, checked against it by `server/client_guide_test.go`) |
 | Library build | `client/Makefile`, `client/CMakeLists.txt` (both build the static `libpsnr` from `psnr.c` and `psnr_app.c`; neither defines tests) |
 
 ## Desktop app (`app/`)
