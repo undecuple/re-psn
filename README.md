@@ -176,7 +176,7 @@ Two test players meet in a room and connect directly, and the C client's test le
 Two test players meet in a room and connect directly. They are `lab/natcheck.c`, the NAT lab's player, which does what the
 runtime does for a game (HELLO, probe, room, punch, ping, a stream) without one. Built from a fresh clone with the commands shown.
 
-Captured from a local run on loopback with an early build (the `version=` field shows 0.2.0; the current release is 0.9.0): start the server with the defaults.
+Captured from a local run on loopback with an early build (the `version=` field shows 0.2.0; the current release is 0.10.0): start the server with the defaults.
 
 ```text
 $ ./re-psn
@@ -309,7 +309,7 @@ are pinned; synthetic checks do not certify a title's gameplay or NAT behavior. 
 **Recommended:** download a [release archive or AppImage](#release-archives) from the
 [releases page](https://github.com/undecuple/re-psn/releases) and verify it against `SHA256SUMS`.
 
-Releases are pre-releases for now: the newest, [v0.9.0](https://github.com/undecuple/re-psn/releases/tag/v0.9.0), is on the [releases page](https://github.com/undecuple/re-psn/releases) (see [Release archives](#release-archives)). Its container image is `ghcr.io/undecuple/re-psn:0.9.0` (see [Container](#container)).
+Releases are pre-releases for now: the newest, [v0.10.0](https://github.com/undecuple/re-psn/releases/tag/v0.10.0), is on the [releases page](https://github.com/undecuple/re-psn/releases) (see [Release archives](#release-archives)). Its container image is `ghcr.io/undecuple/re-psn:0.10.0` (see [Container](#container)).
 
 ### Optional quick install (Linux)
 
@@ -362,7 +362,7 @@ Run the tests with `go vet ./...` and `go test ./...` (on Linux with a C compile
 
 ### Container
 
-The 0.9.0 image is on GitHub's container registry for amd64 and arm64: `docker pull ghcr.io/undecuple/re-psn:0.9.0`; 0.8.0, 0.7.0, 0.6.0, 0.5.0, 0.4.0, 0.3.0 and 0.2.0 are still there. It is unsigned, and
+The 0.10.0 image is on GitHub's container registry for amd64 and arm64: `docker pull ghcr.io/undecuple/re-psn:0.10.0`; 0.9.0, 0.8.0, 0.7.0, 0.6.0, 0.5.0, 0.4.0, 0.3.0 and 0.2.0 are still there. It is unsigned, and
 the arm64 image has been built but not run. You can also build it from this repository with Docker or Podman.
 [docker/README.md](docker/README.md) covers ports, the status page and Podman.
 
@@ -382,7 +382,7 @@ It is configured only by `RE_PSN_*` variables.
 ### Release archives
 
 > [!NOTE]
-> [v0.9.0](https://github.com/undecuple/re-psn/releases/tag/v0.9.0) is a pre-release (GitHub marks none as "latest" yet, so use the [releases page](https://github.com/undecuple/re-psn/releases)): archives for Linux (amd64, arm64) and Windows (amd64), and an x86_64 AppImage, all unsigned. The Windows and arm64 binaries are cross-built and have not been run on those systems.
+> [v0.10.0](https://github.com/undecuple/re-psn/releases/tag/v0.10.0) is a pre-release (GitHub marks none as "latest" yet, so use the [releases page](https://github.com/undecuple/re-psn/releases)): archives for Linux (amd64, arm64) and Windows (amd64), and an x86_64 AppImage, all unsigned. The Windows and arm64 binaries are cross-built and have not been run on those systems.
 
 <details>
 <summary>What each release carries, and how to check a download</summary>
@@ -393,7 +393,7 @@ Each release carries `re-psn-vX.Y.Z-windows-amd64.zip`, `re-psn-vX.Y.Z-linux-amd
 install scripts `install.sh` and `install.ps1` ([docs/installing.md](docs/installing.md)), seven assets in all (v0.3.0 has
 five, without the scripts). From v0.5.0 a release adds three archives of the desktop app, `re-psn-app-vX.Y.Z-<os>-<arch>` (same
 three platforms: the `re-psn-app` binary, the matching `re-psn-host` server binary (from v0.7.0), `re-psn-window` (from v0.8.0), `LICENSE`, `NOTICE.md` and the app's README), ten assets in all; the install scripts
-install the app only when asked (`install.sh --app`, `install.ps1 -App`). Archives from the first release after v0.9.0 also hold `THIRD-PARTY-GO.txt`, the licence texts of the Go standard library and modules in the programs. App archives from v0.7.0 on also carry the
+install the app only when asked (`install.sh --app`, `install.ps1 -App`). Archives from v0.10.0 on also hold `THIRD-PARTY-GO.txt`, the licence texts of the Go standard library and modules in the programs. App archives from v0.7.0 on also carry the
 matching `re-psn-host` component, and the installers refuse older archives without it. See [paired update limits](docs/client-ui.md#install-and-update). `SHA256SUMS` lists the archives and the AppImage, and from v0.4.0 the scripts. Check a download with `sha256sum -c SHA256SUMS --ignore-missing` on Linux, or compare the output of
 `Get-FileHash <archive>` with the line in `SHA256SUMS` on Windows.
 

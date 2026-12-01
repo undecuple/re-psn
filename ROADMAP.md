@@ -42,7 +42,7 @@ and still unknown.
 
 ## Done
 
-Merged into main. Releases v0.2.0 to v0.9.0 are tagged. Some lines name the release they first appear in; a line that says it is on main only is not in a tagged release.
+Merged into main. Releases v0.2.0 to v0.10.0 are tagged. Some lines name the release they first appear in; a line that says it is on main only is not in a tagged release.
 
 [Rooms and matchmaking](docs/features.md#rooms-and-matchmaking)
 - [rooms-basic] Create, search, join and leave rooms, with room messages, owner kicks and owner handoff.
