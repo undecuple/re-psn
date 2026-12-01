@@ -86,7 +86,8 @@ func TestGuideExamplesMatchTheGuideAndBuild(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if string(got) != text {
+		// A Windows checkout may turn line feeds into CR LF in the files and in the guide alike: compare without the CRs.
+		if strings.ReplaceAll(string(got), "\r", "") != strings.ReplaceAll(text, "\r", "") {
 			t.Errorf("client/examples/guide/%s differs from the guide's text: copy the guide's block into it", name)
 		}
 	}
@@ -119,8 +120,12 @@ func TestGuideExamplesMatchTheGuideAndBuild(t *testing.T) {
 		return exe
 	}
 	first := build("first", "c11")
-	for _, prog := range []string{"lobby", "join_async", "follow", "scores"} {
-		build(prog, "gnu11")
+	// The four programs that include psnr_util.h call nanosleep, which MinGW does not declare, so on Windows only the two programs
+	// without it are built; the guide's text is POSIX there.
+	if runtime.GOOS != "windows" {
+		for _, prog := range []string{"lobby", "join_async", "follow", "scores"} {
+			build(prog, "gnu11")
+		}
 	}
 	unit := build("unit_test", "gnu11")
 
