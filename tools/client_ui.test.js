@@ -377,7 +377,7 @@ test('inviteLoopbackOnly trusts the server answer and otherwise reads the bind',
 test('inviteWanted asks for addresses only on the Host page with a running host', () => {
   const state = {settings: {mode: 'host'}, host: {running: true, address: '0.0.0.0:36100', started_at: 7}};
   assert.equal(ui.inviteWanted(state, 'host'), '0.0.0.0:36100|7');
-  for (const page of ['overview', 'play', 'settings']) assert.equal(ui.inviteWanted(state, page), '');
+  for (const page of ['home', 'play', 'settings']) assert.equal(ui.inviteWanted(state, page), '');
   assert.equal(ui.inviteWanted({...state, host: {...state.host, running: false}}, 'host'), '');
   assert.equal(ui.inviteWanted({...state, settings: {mode: 'play'}}, 'host'), '');
   assert.equal(ui.inviteWanted({settings: {}, host: {running: true, address: 'x:1'}}, 'host'), '');
@@ -528,4 +528,19 @@ test('the LAN search handler does not fall into another route', () => {
   assert.ok(start > 0 && next > start, 'the shutdown case must follow as its own case');
   assert.doesNotMatch(go.slice(start, next), /host\.Stop|s\.cancel\(\)/);
   assert.equal([...go.matchAll(/case "\/api\/shutdown":/g)].length, 1);
+});
+test('Home is the first page, every nav button has its page, and the status words carry a glyph', () => {
+  const root = path.join(__dirname, '../app/internal/webui/assets'), html = fs.readFileSync(path.join(root, 'index.html'), 'utf8'), js = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
+  const nav = [...html.matchAll(/<button[^>]* data-page="([a-z]+)"[^>]*>/g)].map(m => m[1]);
+  for (const page of new Set(nav)) assert.match(html, new RegExp('<section id="page-' + page + '" class="page"'), page);
+  assert.ok(nav.includes('home') && !nav.includes('overview'));
+  assert.doesNotMatch(html, /page-overview|overview-title/);
+  assert.match(html, /<button type="button" data-page="home">Home<\/button>/);
+  assert.match(js, /currentPage = 'home'/);
+  assert.doesNotMatch(js, /'overview'/);
+  assert.equal(ui.statusWord('reachable'), '● Reachable');
+  assert.equal(ui.statusWord('unavailable'), '✕ Unavailable');
+  assert.equal(ui.statusWord(''), '○ Not checked');
+  assert.equal(ui.hostWord(true), '● Running');
+  assert.equal(ui.hostWord(false), '○ Not running');
 });

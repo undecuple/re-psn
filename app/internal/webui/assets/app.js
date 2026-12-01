@@ -218,7 +218,7 @@
     if (typeof server !== 'string' || !plainServer(server) || (player && !plainName(player))) return '';
     return 'PS3_NET_ONLINE=1 PSNR_SERVER=' + server + (player ? ' PS3_NP_ONLINE_ID=' + player : '');
   }
-  const exported = {gameLine, MAX_ARCHIVE, SESSION_KEY, personal, hosting, ageWords, setupSteps, roomsNote, failureHints, copyText, lanPortFrom, lanRows, lanNote, inviteKind, inviteLoopbackOnly, inviteWanted, statusUptime, statusRows, statusKey, readGuard, clean, fragmentToken, takeToken, openSession, catalogBody, base64, clientAddress, localBind, selectedRelay, responseBytes, makeAPI};
+  const exported = {statusWord, hostWord, gameLine, MAX_ARCHIVE, SESSION_KEY, personal, hosting, ageWords, setupSteps, roomsNote, failureHints, copyText, lanPortFrom, lanRows, lanNote, inviteKind, inviteLoopbackOnly, inviteWanted, statusUptime, statusRows, statusKey, readGuard, clean, fragmentToken, takeToken, openSession, catalogBody, base64, clientAddress, localBind, selectedRelay, responseBytes, makeAPI};
   if (typeof module !== 'undefined' && module.exports) module.exports = exported;
   if (typeof document === 'undefined') return;
 
@@ -228,7 +228,7 @@
   const show = (id, visible) => { $(id).hidden = !visible; };
   const stamp = ms => ms ? new Date(ms).toLocaleString() : 'Not checked';
   const node = (tag, value, className) => { const n = document.createElement(tag); if (value !== undefined) n.textContent = clean(value); if (className) n.className = className; return n; };
-  let state, api, currentPage = 'overview', busy = false, reading = false, authenticated = false, stopped = false;
+  let state, api, currentPage = 'home', busy = false, reading = false, authenticated = false, stopped = false;
   let settingsDirty = false, playDirty = false, hostDirty = false, rawCatalog = '', catalogSequence = 0;
   let lanAsked = false, lanMessage = '', lanSearching = false, lanConfirming = false, lanShown = '';
   let friendsKey = '', trophiesKey = '', playKey = '', serversKey = '', gamesKey = '', gameServerKey = '', setupKey = '', setupLeft = false;
@@ -281,8 +281,8 @@
   }
   function navigate(page, focus = true) {
     if (!state) return;
-    if (['play', 'trophies', 'friends', 'profile'].includes(page) && !personal(state.settings.mode)) page = 'overview';
-    if (page === 'host' && !hosting(state.settings.mode)) page = 'overview';
+    if (['play', 'trophies', 'friends', 'profile'].includes(page) && !personal(state.settings.mode)) page = 'home';
+    if (page === 'host' && !hosting(state.settings.mode)) page = 'home';
     currentPage = page;
     for (const section of document.querySelectorAll('.page')) section.hidden = section.id !== 'page-' + page;
     for (const button of document.querySelectorAll('.navigation [data-page]')) { if (button.dataset.page === page) button.setAttribute('aria-current', 'page'); else button.removeAttribute('aria-current'); }
@@ -350,10 +350,13 @@
     if (!(rows || []).length) { const tr = node('tr'), td = node('td', empty, 'empty'); td.colSpan = count; tr.append(td); fragment.append(tr); }
     target.replaceChildren(fragment);
   }
+  // Status words are a glyph and a word, so they never rely on colour alone.
+  function statusWord(status) { return status === 'reachable' ? '● Reachable' : status === 'unavailable' ? '✕ Unavailable' : '○ Not checked'; }
+  function hostWord(running) { return running ? '● Running' : '○ Not running'; }
   function renderPlay() {
     const p = state.play, key = JSON.stringify(p); if (key === playKey) return; playKey = key;
     const label = p.status === 'reachable' ? 'Reachable' : p.status === 'unavailable' ? 'Unavailable' : 'Not checked';
-    text('play-badge', label); text('overview-play-tag', label);
+    text('play-badge', label); text('overview-play-tag', statusWord(p.status));
     text('overview-play-note', p.checked_at ? 'Checked ' + stamp(p.checked_at) : 'Check explicitly when you are ready.');
     text('play-check-time', p.checked_at ? 'Checked ' + stamp(p.checked_at) + (p.round_trip_ms ? ' · ' + p.round_trip_ms + ' ms' : '') : 'Nothing contacted yet.');
     text('play-message', p.message || 'This is a snapshot check. Your game connects directly.');
@@ -638,7 +641,7 @@
     text('activity-host', 'Host · ' + (state.host.running ? 'running on ' + state.host.address : 'stopped'));
     text('activity-grant', 'Trophies · ' + (state.grant.active ? 'reporting enabled for ' + state.grant.title_id : 'local service off'));
     text('overview-target', state.settings.server || 'No server selected');
-    text('overview-host-tag', state.host.running ? 'Running' : 'Not running'); text('overview-host-address', state.host.address || state.settings.host_address || 'Not configured');
+    text('overview-host-tag', hostWord(state.host.running)); text('overview-host-address', state.host.address || state.settings.host_address || 'Not configured');
     text('overview-host-note', state.host.message || 'No owned server is running.'); text('host-message', state.host.message || 'No host is running.');
     text('host-badge', state.host.running ? 'Running' : state.host.available ? 'Not running' : 'Unavailable'); text('host-address', state.host.address || state.settings.host_address || 'Not configured'); text('host-started', state.host.started_at ? stamp(state.host.started_at) : '—');
     const profile = state.profile;
