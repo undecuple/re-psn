@@ -238,8 +238,11 @@ int psnr_call(psnr_client* c, uint8_t type, const void* body, uint32_t len,
 {
     uint64_t t0 = now_ms();
     uint32_t req = psnr_send(c, type, body, len);
-    uint64_t end = t0 + (uint64_t)timeout_ms;
+    uint64_t end;
     if (!req) return -1;
+    /* The reply wait starts once the request has been sent (see psnr.h); time spent waiting to write is not part of it. t0 stays
+     * before the send so the round trip includes it. */
+    end = now_ms() + (uint64_t)timeout_ms;
     for (;;) {
         pollfd_t pf;
         if (!c->dead) pump(c);
