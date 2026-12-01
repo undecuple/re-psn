@@ -721,8 +721,13 @@ static int pump(psnr_client* c)
 | Sign-in time in connect mode | 30 s from accept | `-require-pass connect` only |
 | Python client | 5.0 s per socket operation | constructor argument `timeout`; no heartbeat thread |
 
-If you override `PSNR_SEND_TIMEOUT_MS`, define it for **both** `psnr.h` and `psnr.c` (for example
+If you override `PSNR_SEND_TIMEOUT_MS`, `PSNR_MAX_QUEUED_MSGS`, `PSNR_MAX_QUEUED_BYTES` or `PSNR_PUMP_MAX_BYTES`, define it for **both** `psnr.h` and `psnr.c` (for example
 `-DPSNR_SEND_TIMEOUT_MS=2000` on every compile), because the library source reads the same macro.
+
+The receive side is bounded too. One `psnr_poll` or `psnr_call` step reads at most `PSNR_PUMP_MAX_BYTES` (64 KiB) from the socket before it
+frames what it has, so a server that never stops sending cannot hold your thread inside one call; the rest stays in the socket for the next
+call. Messages that wait for `psnr_poll` are limited to `PSNR_MAX_QUEUED_MSGS` (4096) and `PSNR_MAX_QUEUED_BYTES` (4 MiB of message data);
+one more marks the connection dead (`PSNR_DEAD_QUEUE_FULL`). A game that polls every frame never gets near either limit.
 
 ### Losing the connection and reconnecting
 
@@ -736,6 +741,7 @@ If you override `PSNR_SEND_TIMEOUT_MS`, define it for **both** `psnr.h` and `psn
 | `PSNR_DEAD_IO_ERROR` (2) | a read or write failed; `psnr_last_os_error(c)` is `errno` (POSIX) or `WSAGetLastError()` (Windows) |
 | `PSNR_DEAD_NOMEM` (3) | an allocation failed |
 | `PSNR_DEAD_SEND_TIMEOUT` (4) | one write waited `PSNR_SEND_TIMEOUT_MS` for the socket to accept data |
+| `PSNR_DEAD_QUEUE_FULL` (5) | more than `PSNR_MAX_QUEUED_MSGS` (4096) messages, or `PSNR_MAX_QUEUED_BYTES` (4 MiB) of their data, were waiting for `psnr_poll`; the queued ones can still be read |
 
 The first failure sticks; later ones are ignored. `psnr_last_os_error` is 0 for a peer close and for timeouts. The server closes
 **without** sending an `ERROR` in these cases (a third refused `AUTH` in a row also closes it, with the `ERROR 10` for that AUTH queued first but not guaranteed to arrive): 90 seconds idle, more than 200 frames per second, an outbound queue over 2048
@@ -4000,6 +4006,7 @@ connection (the old client's next `psnr_poll` returns -1 with `PSNR_DEAD_PEER_CL
 | `client/test_stream.c`, `TestCClientStreamDeadline` | stream deadlines against synthetic responders: fragmented header, stalled body, success, negative timeout, refusal |
 | `client/test_connect_wait.c`, `TestCClientConnectWait` | Linux only. Wraps `connect`, `poll` and `clock_gettime` at link time to inject interrupted calls and a fake clock |
 | `client/test_call_deadline.c`, `TestCClientCallDeadline` | Linux only. Wraps `send`, `poll` and `clock_gettime` with a fake clock to check that `psnr_call`'s reply wait starts after the send |
+| `client/test_queue_bounds.c`, `TestCClientQueueBounds` | Linux only. A child process plays a server that floods pushes; checks that one `psnr_poll` reads at most about `PSNR_PUMP_MAX_BYTES` and that the queue limits end the connection with `PSNR_DEAD_QUEUE_FULL` while the queued messages stay readable. |
 | `client/test_relay_pair.c`, `TestCClientRelayPair` | POSIX only. Two native clients move 65553 bytes each way through the real relay |
 | `TestCClientReportsRTT` (`server/rtt_client_test.go`) | the round trip a client reports reaches the server |
 | `client/python/test_psnr_client.py` | the Python client, against `./server` or the binary named in `PSNR_SERVER`; skips if neither |

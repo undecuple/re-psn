@@ -71,6 +71,7 @@ struct psnr_client {
     uint8_t* rx;          /* bytes received, not yet framed */
     size_t   rx_len, rx_cap;
     node    *head, *tail; /* framed messages waiting for psnr_poll */
+    size_t   q_n, q_bytes; /* how many are queued and the bytes of their data (PSNR_MAX_QUEUED_*) */
     time_t   last_send;
     int      dead;
     uint32_t user_id, token;              /* from HELLO_ACK; UDP probes carry them */
@@ -142,7 +143,9 @@ uint32_t psnr_send(psnr_client* c, uint8_t type, const void* body, uint32_t len)
 /* Pull what the socket has and frame it. -1 once the connection is gone. */
 static int pump(psnr_client* c)
 {
+    size_t got = 0;   /* bytes read from the socket in this call (PSNR_PUMP_MAX_BYTES) */
     for (;;) {
+        if (got >= PSNR_PUMP_MAX_BYTES) break;
         if (c->rx_cap - c->rx_len < 4096) {
             size_t cap = c->rx_cap ? c->rx_cap * 2 : 8192;
             uint8_t* grown = (uint8_t*)realloc(c->rx, cap);
@@ -157,6 +160,7 @@ static int pump(psnr_client* c)
             break;
         }
         c->rx_len += (size_t)k;
+        got += (size_t)k;
     }
 
     size_t off = 0;
@@ -172,6 +176,7 @@ static int pump(psnr_client* c)
             off += 3u + n;
             continue;
         }
+        if (c->q_n >= PSNR_MAX_QUEUED_MSGS || c->q_bytes + (has_req ? n - 4u : n) > PSNR_MAX_QUEUED_BYTES) { mark_dead(c, PSNR_DEAD_QUEUE_FULL, 0); break; }
         node* nd = (node*)calloc(1, sizeof(node));
         if (!nd) { mark_dead(c, PSNR_DEAD_NOMEM, os_error()); break; }
         if (has_req) { nd->m.req = psnr_get32(p); p += 4; n -= 4; }
@@ -182,6 +187,8 @@ static int pump(psnr_client* c)
         memcpy(nd->m.data, p, n);
         if (c->tail) c->tail->next = nd; else c->head = nd;
         c->tail = nd;
+        c->q_n++;
+        c->q_bytes += n;
         off += 3u + psnr_get16(c->rx + off + 1);
     }
     memmove(c->rx, c->rx + off, c->rx_len - off);
@@ -198,6 +205,8 @@ static int take(psnr_client* c, psnr_msg* out, uint32_t want_req)
     if (prev) prev->next = nd->next; else c->head = nd->next;
     if (c->tail == nd) c->tail = prev;
     *out = nd->m;
+    c->q_n--;
+    c->q_bytes -= nd->m.len;
     free(nd);
     return 1;
 }
