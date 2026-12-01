@@ -3999,6 +3999,7 @@ connection (the old client's next `psnr_poll` returns -1 with `PSNR_DEAD_PEER_CL
 | `client/test_auth.c`, `TestCClientAuth` | AUTH against servers with throwaway keys and passes (modes `connect`, `taken`, `relay`, `old`) |
 | `client/test_stream.c`, `TestCClientStreamDeadline` | stream deadlines against synthetic responders: fragmented header, stalled body, success, negative timeout, refusal |
 | `client/test_connect_wait.c`, `TestCClientConnectWait` | Linux only. Wraps `connect`, `poll` and `clock_gettime` at link time to inject interrupted calls and a fake clock |
+| `client/test_call_deadline.c`, `TestCClientCallDeadline` | Linux only. Wraps `send`, `poll` and `clock_gettime` with a fake clock to check that `psnr_call`'s reply wait starts after the send |
 | `client/test_relay_pair.c`, `TestCClientRelayPair` | POSIX only. Two native clients move 65553 bytes each way through the real relay |
 | `TestCClientReportsRTT` (`server/rtt_client_test.go`) | the round trip a client reports reaches the server |
 | `client/python/test_psnr_client.py` | the Python client, against `./server` or the binary named in `PSNR_SERVER`; skips if neither |

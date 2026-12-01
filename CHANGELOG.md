@@ -6,6 +6,7 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+- C client: `psnr_call` now starts its reply wait after the request has been sent, as `psnr.h` says. It started it before the send, so a send that waited for the socket to take the bytes (up to `PSNR_SEND_TIMEOUT_MS` for the header and again for the body) used up part or all of the reply budget; the round trip reported by `psnr_rtt_ms` still includes the send. A fake-clock test (`TestCClientCallDeadline`) fails on the old code.
 - Docs: the whole C programs of the SDK guide (`first.c`, `lobby.c`, `join_async.c`, `follow.c`, `scores.c`, `unit_test.c` and the twelve-part `psnr_util.h`) are now files in `client/examples/guide/`. A new test checks that each file equals the guide's text, builds them with warnings on, runs the decoder test and runs `first` against a live server, so the guide cannot drift from code that compiles.
 - App: a Games list on the Play page remembers, for each game you name, which saved server it uses and an optional online ID. Use fills the Play target and the online ID, shows the line to give the game (`PS3_NET_ONLINE=1 PSNR_SERVER=... PS3_NP_ONLINE_ID=...`) and contacts nothing; the app starts no game. The list is `games.json` beside `re-psn.ini` (private, at most 64 games).
 - Docs: the README, `docker/README.md` and the roadmap name 0.10.0 as the newest release and its image (they still named 0.9.0), and the README says the licence-text files are in archives from 0.10.0 on.
