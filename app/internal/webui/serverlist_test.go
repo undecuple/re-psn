@@ -683,3 +683,194 @@ func TestStaleHistoryKeysPrunedAtLoad(t *testing.T) {
 		t.Fatal("file rewritten with nothing pruned")
 	}
 }
+
+func TestHistorySummaryInRow(t *testing.T) {
+	st := newServerStore(filepath.Join(t.TempDir(), "re-psn.ini"))
+	a, b := servers.Entry{Name: "A", Server: "a.example.org:36100"}, servers.Entry{Name: "B", Server: "b.example.org:36100", StatusURL: "https://b.example.org/status"}
+	if err := st.edit(func(l *servers.List) error { l.Add(a); return l.Add(b) }); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UnixMilli()
+	for _, c := range []Check{
+		{Status: "reachable", CheckedAt: now - 2000, RoundTripMS: 240.4, Rooms: 1},
+		{Status: "unavailable", CheckedAt: now - 1000},
+		{Status: "reachable", CheckedAt: now, RoundTripMS: 17.6, Rooms: 2},
+	} {
+		st.record(servers.Key(a), c)
+	}
+	v := st.view()
+	h := v.Entries[0].History
+	if h.Checks != 3 || h.Reachable != 2 || h.BestMS != 18 || h.WorstMS != 240 || h.LastAt != now/1000*1000 {
+		t.Fatalf("summary %+v", h)
+	}
+	if want := [][2]int{{1, 240}, {0, 0}, {1, 18}}; len(h.Last) != 3 || h.Last[0] != want[0] || h.Last[1] != want[1] || h.Last[2] != want[2] {
+		t.Fatalf("last %v, want oldest first %v", h.Last, want)
+	}
+	// Up to MaxSamples, oldest dropped.
+	for i := 0; i < history.MaxSamples+3; i++ {
+		st.record(servers.Key(a), Check{Status: "reachable", CheckedAt: now, RoundTripMS: float64(i + 1)})
+	}
+	if h := st.view().Entries[0].History; h.Checks != history.MaxSamples || len(h.Last) != history.MaxSamples || h.Last[0][1] != 4 {
+		t.Fatalf("capped summary %+v", h)
+	}
+	// No history: zeros and an empty list, never null.
+	empty := st.view().Entries[1].History
+	if empty.Checks != 0 || empty.LastAt != 0 || empty.BestMS != 0 || empty.Last == nil {
+		t.Fatalf("empty summary %+v", empty)
+	}
+	raw, err := json.Marshal(st.view())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"history":{"checks":0,"reachable":0,"best_ms":0,"worst_ms":0,"last_at":0,"last":[]}`) {
+		t.Fatalf("empty history JSON: %s", raw)
+	}
+	// The summary itself carries no address or status URL.
+	for _, row := range st.view().Entries {
+		hb, _ := json.Marshal(row.History)
+		if strings.Contains(string(hb), "example") || strings.Contains(string(hb), "status") {
+			t.Fatalf("summary names the server: %s", hb)
+		}
+	}
+	if st.view().HistoryError != "" {
+		t.Fatal("working history reported as a problem")
+	}
+}
+
+func TestHistorySummaryWhenHistoryIsOff(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, history.FileName), []byte(`{"version":9,"servers":[]}`), 0o600)
+	st := newServerStore(filepath.Join(dir, "re-psn.ini"))
+	e := servers.Entry{Name: "A", Server: "a.example.org:36100"}
+	st.edit(func(l *servers.List) error { return l.Add(e) })
+	st.record(servers.Key(e), Check{Status: "reachable", CheckedAt: time.Now().UnixMilli(), RoundTripMS: 5})
+	v := st.view()
+	if v.Entries[0].History.Checks != 0 || v.Entries[0].History.Last == nil || !strings.Contains(v.HistoryError, "newer app") {
+		t.Fatalf("%+v", v)
+	}
+	if err := st.clearHistory(true, ""); err == nil || !strings.Contains(err.Error(), "newer app") {
+		t.Fatalf("clear with history off: %v", err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, history.FileName)); string(b) != `{"version":9,"servers":[]}` {
+		t.Fatal("clear touched a newer file")
+	}
+}
+
+func TestClearHistoryRoute(t *testing.T) {
+	f := serveUI(t)
+	saveRole(t, f, "play", nil)
+	f.server.fetch = &fakeFetch{}
+	addServer(t, f, "A", "a.example.org:36100", "", 200)
+	addServer(t, f, "B", "b.example.org:36100", "https://b.example.org/status", 200)
+	for i := 0; i < 2; i++ {
+		callUI(t, f, f.token, "/api/servers/check-all", map[string]string{}, 200)
+	}
+	listPath := servers.PathFor(f.server.opts.ConfigPath)
+	histPath := history.PathFor(f.server.opts.ConfigPath)
+	listBefore, err := os.ReadFile(listPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listInfo, _ := os.Stat(listPath)
+	histBefore, _ := os.ReadFile(histPath)
+	keyA := servers.Key(servers.Entry{Server: "a.example.org:36100"})
+	keyB := servers.Key(servers.Entry{Server: "b.example.org:36100", StatusURL: "https://b.example.org/status"})
+	var saves int32
+	f.server.servers.save = func(path string, b []byte) error { atomic.AddInt32(&saves, 1); return history.WriteFile(path, b) }
+
+	// Without the private session, or in the Host role, nothing is cleared.
+	callUI(t, f, "", "/api/servers/clear-history", map[string]any{"all": true}, 401)
+	callUI(t, f, "not-the-token", "/api/servers/clear-history", map[string]any{"all": true}, 401)
+	saveRole(t, f, "host", nil)
+	callUI(t, f, f.token, "/api/servers/clear-history", map[string]any{"all": true}, 403)
+	saveRole(t, f, "play", nil)
+	// Bodies that name neither, both, or a server not in the list are refused.
+	callUI(t, f, f.token, "/api/servers/clear-history", map[string]any{}, 400)
+	callUI(t, f, f.token, "/api/servers/clear-history", map[string]any{"all": true, "server": "a.example.org:36100"}, 400)
+	callUI(t, f, f.token, "/api/servers/clear-history", map[string]any{"server": "c.example.org:36100"}, 400)
+	callUI(t, f, f.token, "/api/servers/clear-history", map[string]any{"all": true, "extra": 1}, 400)
+	if b, _ := os.ReadFile(histPath); string(b) != string(histBefore) || atomic.LoadInt32(&saves) != 0 {
+		t.Fatal("a refused request changed the history")
+	}
+	if l := serverState(t, f); l.Entries[0].History.Checks != 2 || l.Entries[1].History.Checks != 2 {
+		t.Fatalf("history before clear: %+v", l.Entries)
+	}
+
+	// One server, named the way the row actions name it (upper case is the same server).
+	var st State
+	if err := json.Unmarshal(callUI(t, f, f.token, "/api/servers/clear-history", map[string]any{"server": "A.example.org:36100"}, 200), &st); err != nil {
+		t.Fatal(err)
+	}
+	if st.Servers.Entries[0].History.Checks != 0 || st.Servers.Entries[1].History.Checks != 2 || st.Servers.Entries[0].Check.Status != "reachable" {
+		t.Fatalf("after clearing one: %+v", st.Servers.Entries)
+	}
+	back, err := history.Load(histPath)
+	if err != nil || back.Len() != 1 || len(back.Samples(keyA)) != 0 || len(back.Samples(keyB)) != 2 || atomic.LoadInt32(&saves) != 1 {
+		t.Fatalf("file after clearing one: %v len %d saves %d", err, back.Len(), saves)
+	}
+	// Clearing a server with no history left writes nothing.
+	callUI(t, f, f.token, "/api/servers/clear-history", map[string]any{"server": "a.example.org:36100"}, 200)
+	if atomic.LoadInt32(&saves) != 1 {
+		t.Fatal("an empty clear rewrote the file")
+	}
+
+	// All servers.
+	callUI(t, f, f.token, "/api/servers/clear-history", map[string]any{"all": true}, 200)
+	back, err = history.Load(histPath)
+	if err != nil || back.Len() != 0 || atomic.LoadInt32(&saves) != 2 {
+		t.Fatalf("file after clearing all: %v len %d saves %d", err, back.Len(), saves)
+	}
+	if runtime.GOOS != "windows" {
+		if fi, err := os.Stat(histPath); err != nil || fi.Mode().Perm() != 0o600 {
+			t.Fatalf("history mode after clear: %v", err)
+		}
+	}
+	l := serverState(t, f)
+	if len(l.Entries) != 2 || l.Entries[0].History.Checks != 0 || l.Entries[1].History.Checks != 0 {
+		t.Fatalf("list after clearing all: %+v", l.Entries)
+	}
+	// servers.json is never touched.
+	listAfter, _ := os.ReadFile(listPath)
+	listInfoAfter, _ := os.Stat(listPath)
+	if string(listAfter) != string(listBefore) || !listInfoAfter.ModTime().Equal(listInfo.ModTime()) {
+		t.Fatal("clearing history rewrote servers.json")
+	}
+	// A new app instance reads the cleared history back.
+	if again := newServerStore(f.server.opts.ConfigPath).view(); again.Entries[1].History.Checks != 0 {
+		t.Fatal("cleared history came back")
+	}
+}
+
+func TestClearHistoryFailedWriteIsReported(t *testing.T) {
+	st := newServerStore(filepath.Join(t.TempDir(), "re-psn.ini"))
+	e := servers.Entry{Name: "A", Server: "a.example.org:36100"}
+	st.edit(func(l *servers.List) error { return l.Add(e) })
+	st.record(servers.Key(e), Check{Status: "reachable", CheckedAt: time.Now().UnixMilli(), RoundTripMS: 5})
+	st.flush()
+	save := st.save
+	st.save = func(string, []byte) error { return errors.New("disk full") }
+	// The clear itself succeeds, so the route returns the new state; the panel says the save failed.
+	if err := st.clearHistory(false, servers.Key(e)); err != nil {
+		t.Fatalf("clear with a failed write: %v", err)
+	}
+	if st.hist.Len() != 0 || !st.histDirty {
+		t.Fatal("memory not cleared or not marked for a retry")
+	}
+	v := st.view()
+	if v.Entries[0].History.Checks != 0 || !strings.Contains(v.HistoryError, "could not be saved") || !strings.Contains(v.HistoryError, "tries again") {
+		t.Fatalf("view after a failed write: %+v %q", v.Entries[0].History, v.HistoryError)
+	}
+	// The next successful save, from a later Check, writes the cleared history plus that Check and drops the note.
+	st.save = save
+	st.record(servers.Key(e), Check{Status: "unavailable", CheckedAt: time.Now().UnixMilli()})
+	if err := st.flush(); err != nil {
+		t.Fatal(err)
+	}
+	if v := st.view(); v.HistoryError != "" || v.Entries[0].History.Checks != 1 {
+		t.Fatalf("view after a later save: %+v %q", v.Entries[0].History, v.HistoryError)
+	}
+	back, err := history.Load(st.histPath)
+	if err != nil || len(back.Samples(servers.Key(e))) != 1 || back.Samples(servers.Key(e))[0].Status != history.Unavailable {
+		t.Fatalf("file after a later save: %v", err)
+	}
+}

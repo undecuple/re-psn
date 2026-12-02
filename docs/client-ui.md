@@ -94,8 +94,20 @@ Nothing is contacted until you press a check button. The app never fetches a lis
 directory. Entries on a loopback, private or link-local address (for example `192.168.0.5:36100` or `localhost`) carry a
 "local network address" tag, so you can see when a check would reach inside your own network. A check shows reachable or
 not, when it ran and how many public rooms it saw. The latest result is shown in the app; the last 10 results of each
-server are also kept on this computer, in a small file in the app's settings folder. That file is never sent anywhere, and
-nothing shows it yet. A check never sends the Play
+server are also kept on this computer, in a small file in the app's settings folder. That file is never sent anywhere. The
+keys cannot be read back, but someone who has the file and already knows an address can check whether it is in the list.
+
+The **Recent checks** column shows those kept results: a row of small marks, oldest first, one per check (a low block for
+Fast, a middle block for OK, a full block for Slow, the same bands as the Ping column, and ✕ when the server was not
+reachable), then a plain line such as "Reachable 9 of last 10 · best 18 ms, worst 240 ms" and when the newest one ran
+("Checked 3 min ago"). Screen readers hear the marks as words ("Last 10 checks, oldest first: fast, fast, not reachable, ...").
+A server with no kept results shows a dash. **Clear** on a row deletes that server's kept results; **Clear history** under the
+table first shows a short step on the page that says how many servers it affects, then deletes them all after **Clear all
+history** (**Cancel** or Escape leaves them). Clearing keeps your saved servers and the latest result. Home shows nothing new.
+If the history cannot be saved on this computer, the panel says so and the app tries again after the next Check or change to
+the list.
+If the file was made by a newer app or cannot be read, the panel says so, nothing is shown or cleared and the file is left as
+it is. A check never sends the Play
 status-reader token, and **Use** forgets that token file when the status URL changes, as saving settings does. A status URL
 that answers with a redirect counts as unavailable: it is not followed.
 A check that is cut short (you close the page) records nothing, so it never replaces an earlier result. Stopping the app waits

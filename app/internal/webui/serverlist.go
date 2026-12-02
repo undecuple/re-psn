@@ -34,16 +34,49 @@ type Check struct {
 // ServerRow is one saved server as the page sees it.
 type ServerRow struct {
 	servers.Entry
-	Local bool  `json:"local"` // a loopback, private or link-local address, named literally
-	Check Check `json:"check"`
+	Local   bool           `json:"local"` // a loopback, private or link-local address, named literally
+	Check   Check          `json:"check"`
+	History HistorySummary `json:"history"`
+}
+
+// HistorySummary is what the stored check history says about one saved server, for the page. It holds counts, round trips
+// and the newest check's time only: never an address, a room title or an error. With no history every number is 0.
+type HistorySummary struct {
+	Checks    int      `json:"checks"`
+	Reachable int      `json:"reachable"`
+	BestMS    int      `json:"best_ms"`  // 0 when no check was reachable
+	WorstMS   int      `json:"worst_ms"` // 0 when no check was reachable
+	LastAt    int64    `json:"last_at"`  // newest check, Unix milliseconds; 0 when none
+	Last      [][2]int `json:"last"`     // [status, ms] of up to history.MaxSamples checks, oldest first; status 1 reachable, 0 not
+}
+
+// historySummary computes the page's summary of one server from its stored samples. The caller holds st.mu.
+func (st *serverStore) historySummary(key string) HistorySummary {
+	out := HistorySummary{Last: [][2]int{}}
+	if st.hist == nil {
+		return out
+	}
+	sum, samples := st.hist.Summary(key), st.hist.Samples(key)
+	out.Checks, out.Reachable, out.BestMS, out.WorstMS = sum.Count, sum.Reachable, sum.BestMS, sum.WorstMS
+	if len(samples) > history.MaxSamples {
+		samples = samples[len(samples)-history.MaxSamples:]
+	}
+	for _, s := range samples {
+		out.Last = append(out.Last, [2]int{s.Status, s.MS})
+	}
+	if n := len(samples); n > 0 {
+		out.LastAt = samples[n-1].Time * 1000
+	}
+	return out
 }
 
 // ServerList is the saved-servers part of the app state. Error is set when servers.json is unreadable: the list is then
 // empty and read-only, and the file is left as it is.
 type ServerList struct {
-	Entries []ServerRow `json:"entries"`
-	Error   string      `json:"error"`
-	Max     int         `json:"max"`
+	Entries      []ServerRow `json:"entries"`
+	Error        string      `json:"error"`
+	Max          int         `json:"max"`
+	HistoryError string      `json:"history_error"` // set when the check history file is not used this session
 }
 
 // serverStore holds the list. Its mutex is separate from Server.mu so a slow save never blocks the state snapshot.
@@ -61,6 +94,8 @@ type serverStore struct {
 	histErr   error
 	histDirty bool
 	histSeq   uint64 // numbers each rendered snapshot; guarded by mu
+	// histUnsaved is set when the newest history write failed and cleared when a later one succeeds; the panel says so.
+	histUnsaved bool
 
 	// The disk write runs under wmu alone, never under mu, so the state snapshot never waits on the disk. histWritten is
 	// the newest snapshot number written; an older snapshot arriving late is skipped instead of overwriting a newer one.
@@ -80,7 +115,7 @@ func newServerStore(configPath string) *serverStore {
 	// Keys that no saved server has any more (servers.json restored or edited outside the app) must not fill the cap.
 	if st.hist != nil && st.err == nil {
 		st.pruneHistory()
-		st.flush()
+		_ = st.flush()
 	}
 	return st
 }
@@ -93,20 +128,68 @@ func (st *serverStore) view() ServerList {
 		out.Error = "Saved servers could not be read; the file was left unchanged"
 		return out
 	}
+	out.HistoryError = st.historyProblem()
 	for _, e := range st.list.Entries {
-		c, ok := st.checks[servers.Key(e)]
+		key := servers.Key(e)
+		c, ok := st.checks[key]
 		if !ok {
 			c = Check{Status: "unchecked"}
 		}
-		out.Entries = append(out.Entries, ServerRow{e, servers.LocalNetwork(e), c})
+		out.Entries = append(out.Entries, ServerRow{Entry: e, Local: servers.LocalNetwork(e), Check: c, History: st.historySummary(key)})
 	}
 	return out
+}
+
+// historyProblem is one plain sentence when the history file is not used this session or the last save failed, or "".
+// The caller holds st.mu.
+func (st *serverStore) historyProblem() string {
+	switch {
+	case st.hist != nil && st.histUnsaved:
+		return "Check history could not be saved on this computer. The app tries again after the next Check or change to the list."
+	case st.hist != nil:
+		return ""
+	case errors.Is(st.histErr, history.ErrNewer):
+		return "Check history was made by a newer app and is not used."
+	default:
+		return "Check history could not be read, so it is not used; the file was left unchanged."
+	}
+}
+
+// clearHistory deletes the stored check results of one saved server (key), or of every server when all is set, and writes
+// the history file. The saved list and servers.json are not touched. A failed write is not an error: the history is
+// cleared in memory, the next successful flush saves that, and until then the panel says it could not be saved.
+func (st *serverStore) clearHistory(all bool, key string) error {
+	st.mu.Lock()
+	if st.err != nil {
+		st.mu.Unlock()
+		return errors.New("Saved servers could not be read; fix or remove servers.json first")
+	}
+	if st.hist == nil {
+		msg := st.historyProblem()
+		st.mu.Unlock()
+		return errors.New(msg)
+	}
+	if !all && st.list.Index(key) < 0 {
+		st.mu.Unlock()
+		return errors.New("That server is not in the list")
+	}
+	if all {
+		if st.hist.Prune(nil) {
+			st.histDirty = true
+		}
+	} else if len(st.hist.Samples(key)) > 0 {
+		st.hist.Forget(key)
+		st.histDirty = true
+	}
+	st.mu.Unlock()
+	_ = st.flush()
+	return nil
 }
 
 // edit applies change to a copy of the list and replaces the file before the live list, so a failed save changes nothing.
 func (st *serverStore) edit(change func(*servers.List) error) error {
 	err := st.editLocked(change)
-	st.flush() // outside st.mu: the history disk write never holds the list
+	_ = st.flush() // outside st.mu: the history disk write never holds the list
 	return err
 }
 
@@ -150,19 +233,19 @@ func (st *serverStore) pruneHistory() {
 	}
 }
 
-// flush writes the history if it changed. A failed write is not an error for the caller: the Check result stands and the
-// history stays in memory for this session, marked unsaved so the next flush tries again. The snapshot is rendered under
-// st.mu; the write happens after it is released.
-func (st *serverStore) flush() {
+// flush writes the history if it changed. A failed write is reported but is not an error for a Check: the Check result
+// stands and the history stays in memory for this session, marked unsaved so the next flush tries again. The snapshot is
+// rendered under st.mu; the write happens after it is released.
+func (st *serverStore) flush() error {
 	st.mu.Lock()
 	if st.hist == nil || !st.histDirty {
 		st.mu.Unlock()
-		return
+		return nil
 	}
 	data, err := st.hist.Marshal()
 	if err != nil {
 		st.mu.Unlock()
-		return
+		return err
 	}
 	st.histSeq++
 	seq, path, save := st.histSeq, st.histPath, st.save
@@ -172,16 +255,20 @@ func (st *serverStore) flush() {
 	st.wmu.Lock()
 	var werr error
 	if seq > st.histWritten { // otherwise a newer snapshot is already on disk
-		if werr = save(path, data); werr == nil {
+		werr = save(path, data)
+		if werr == nil {
 			st.histWritten = seq
 		}
-	}
-	st.wmu.Unlock()
-	if werr != nil {
+		// Still under wmu, so the flag follows the newest write. The lock order is always wmu, then mu.
 		st.mu.Lock()
-		st.histDirty = true
+		st.histUnsaved = werr != nil
+		if werr != nil {
+			st.histDirty = true
+		}
 		st.mu.Unlock()
 	}
+	st.wmu.Unlock()
+	return werr
 }
 
 // sentence capitalizes an error from the servers package for display, like the app's other messages.
@@ -267,7 +354,7 @@ func (s *Server) recordProbe(ctx context.Context, e servers.Entry) {
 
 func (s *Server) probeAndRecord(ctx context.Context, e servers.Entry) {
 	s.recordProbe(ctx, e)
-	s.servers.flush()
+	_ = s.servers.flush()
 }
 
 // checkAll probes every entry, a few at a time. The caller holds the app action slot, so two runs never overlap.
@@ -286,7 +373,7 @@ func (s *Server) checkAll(ctx context.Context, entries []servers.Entry) {
 		}(e)
 	}
 	wg.Wait()
-	s.servers.flush()
+	_ = s.servers.flush()
 }
 
 type serverRef struct {
@@ -382,6 +469,20 @@ func (s *Server) serverAction(w http.ResponseWriter, r *http.Request) error {
 			}
 			return nil
 		})
+	case "/api/servers/clear-history":
+		// Deletes stored check results only: the saved list, servers.json and the latest results in memory stay.
+		var q struct {
+			All       bool   `json:"all"`
+			Server    string `json:"server"`
+			StatusURL string `json:"status_url"`
+		}
+		if err := decode(r, &q); err != nil {
+			return err
+		}
+		if q.All == (q.Server != "" || q.StatusURL != "") {
+			return errors.New("Choose one server or all servers")
+		}
+		return s.servers.clearHistory(q.All, servers.Key(servers.Normalize(servers.Entry{Server: q.Server, StatusURL: q.StatusURL})))
 	case "/api/servers/export":
 		if err := decode(r, &struct{}{}); err != nil {
 			return err

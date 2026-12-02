@@ -6,7 +6,7 @@
   // Check all runs 4 servers at a time with 5 s each; 64 unreachable ones take 80 s.
   const CHECK_ALL_MS = 100000;
   const SESSION_KEY = 're-psn-ui-token-v1';
-  const ROUTES = new Set(['/api/settings', '/api/play', '/api/host/start', '/api/host/stop', '/api/host/invite', '/api/host/status', '/api/lan/find', '/api/profile/create', '/api/catalog', '/api/grant', '/api/revoke', '/api/friends', '/api/profile/export', '/api/profile/restore', '/api/shutdown', '/api/servers/add', '/api/servers/remove', '/api/servers/check', '/api/servers/check-all', '/api/servers/use', '/api/servers/export', '/api/servers/preview', '/api/servers/import', '/api/games/add', '/api/games/remove', '/api/games/use']);
+  const ROUTES = new Set(['/api/settings', '/api/play', '/api/host/start', '/api/host/stop', '/api/host/invite', '/api/host/status', '/api/lan/find', '/api/profile/create', '/api/catalog', '/api/grant', '/api/revoke', '/api/friends', '/api/profile/export', '/api/profile/restore', '/api/shutdown', '/api/servers/add', '/api/servers/remove', '/api/servers/check', '/api/servers/check-all', '/api/servers/use', '/api/servers/export', '/api/servers/preview', '/api/servers/import', '/api/servers/clear-history', '/api/games/add', '/api/games/remove', '/api/games/use']);
   const personal = mode => mode === 'play' || mode === 'both';
   const hosting = mode => mode === 'host' || mode === 'both';
   function readGuard() { let generation = 0; return {capture: () => generation, invalidate: () => {generation++;}, current: value => value === generation}; }
@@ -137,6 +137,33 @@
     if (seconds < 3600) return Math.floor(seconds / 60) + ' min ago';
     return 'over an hour ago';
   }
+  // Check history of one saved server, from the summary the app computes from the results it keeps on this computer. The
+  // sparkline is one character per check, oldest first: a block by ping band (the same bands as pingWord) or a cross.
+  const HISTORY_BANDS = [[100, '▂', 'fast'], [250, '▅', 'OK'], [Infinity, '█', 'slow']];
+  function historyRuns(h) { return h && Array.isArray(h.last) ? h.last.filter(r => Array.isArray(r) && r.length === 2).slice(-10) : []; }
+  function historyBand(ms) { const n = Math.max(0, Math.round(Number(ms) || 0)); return HISTORY_BANDS.find(b => n < b[0]); }
+  function historyCount(h) { const n = h ? Number(h.checks) : 0; return Number.isInteger(n) && n > 0 ? n : 0; }
+  function historyLine(h) {
+    const n = historyCount(h); if (!n) return '—';
+    const r = Math.min(n, Math.max(0, Math.floor(Number(h.reachable) || 0)));
+    const head = n === 1 ? (r ? 'Reachable at the one check so far' : 'Not reachable at the one check so far') : 'Reachable ' + r + ' of last ' + n;
+    if (!r) return head;
+    const best = Math.round(Number(h.best_ms) || 0), worst = Math.round(Number(h.worst_ms) || 0);
+    return head + ' · ' + (r === 1 || best === worst ? best + ' ms' : 'best ' + best + ' ms, worst ' + worst + ' ms');
+  }
+  function historySpark(h) { return historyRuns(h).map(([status, ms]) => status === 1 ? historyBand(ms)[1] : '✕').join(''); }
+  function historySparkLabel(h) {
+    const runs = historyRuns(h); if (!runs.length) return '';
+    const words = runs.map(([status, ms]) => status === 1 ? historyBand(ms)[2] : 'not reachable');
+    return runs.length === 1 ? 'Last check: ' + words[0] : 'Last ' + runs.length + ' checks, oldest first: ' + words.join(', ');
+  }
+  function historyAge(h, now) { return h && h.last_at > 0 ? 'Checked ' + ageWords(h.last_at, now) : ''; }
+  // The words of the in-page step before Clear history deletes the results of every saved server.
+  function historyClearWords(entries) {
+    const count = (entries || []).filter(e => historyCount(e && e.history) > 0).length;
+    if (!count) return {count, text: 'There is no check history to clear.'};
+    return {count, text: 'This deletes the kept check results of ' + (count === 1 ? '1 saved server' : count + ' saved servers') + ' on this computer. Your saved servers and their latest result stay.'};
+  }
   // The first-run checklist rows, computed from state only. Nothing here contacts anything: `page` is where the button goes.
   function setupSteps(state) {
     const s = state.settings || {}, host = state.host || {}, play = state.play || {}, steps = [];
@@ -231,7 +258,7 @@
   }
   // Home's Check never reads the Play page's unsaved boxes: with unsaved or invalid edits it sends the person to Play instead.
   const homeCheckGate = (dirty, valid) => dirty || !valid ? 'go-play' : 'check';
-  const exported = {homeCheckGate, filterRooms, nowPlaying, nowPlayingWords, nowPlayingLine, copyAddressNote, copyAddressLabel, statusWord, hostWord, statusTone, pingWord, pingTone, gameLine, MAX_ARCHIVE, SESSION_KEY, personal, hosting, ageWords, setupSteps, roomsNote, failureHints, copyText, lanPortFrom, lanRows, lanNote, inviteKind, inviteLoopbackOnly, inviteWanted, statusUptime, statusSummary, statusRows, statusKey, readGuard, clean, fragmentToken, takeToken, openSession, catalogBody, base64, clientAddress, localBind, selectedRelay, responseBytes, makeAPI};
+  const exported = {homeCheckGate, filterRooms, nowPlaying, nowPlayingWords, nowPlayingLine, copyAddressNote, copyAddressLabel, statusWord, hostWord, statusTone, pingWord, pingTone, gameLine, MAX_ARCHIVE, SESSION_KEY, personal, hosting, ageWords, historyLine, historySpark, historySparkLabel, historyAge, historyClearWords, setupSteps, roomsNote, failureHints, copyText, lanPortFrom, lanRows, lanNote, inviteKind, inviteLoopbackOnly, inviteWanted, statusUptime, statusSummary, statusRows, statusKey, readGuard, clean, fragmentToken, takeToken, openSession, catalogBody, base64, clientAddress, localBind, selectedRelay, responseBytes, makeAPI};
   if (typeof module !== 'undefined' && module.exports) module.exports = exported;
   if (typeof document === 'undefined') return;
 
@@ -243,7 +270,7 @@
   const node = (tag, value, className) => { const n = document.createElement(tag); if (value !== undefined) n.textContent = clean(value); if (className) n.className = className; return n; };
   let state, api, currentPage = 'home', busy = false, reading = false, authenticated = false, stopped = false;
   let settingsDirty = false, playDirty = false, hostDirty = false, rawCatalog = '', catalogSequence = 0;
-  let lanAsked = false, lanMessage = '', lanSearching = false, lanConfirming = false, lanShown = '';
+  let lanAsked = false, lanMessage = '', lanSearching = false, lanConfirming = false, lanShown = '', historyConfirming = false;
   let friendsKey = '', trophiesKey = '', playKey = '', serversKey = '', gamesKey = '', gameServerKey = '', setupKey = '', setupLeft = false;
   const generations = readGuard();
   function message(value, error = false) { const id = error ? 'error' : 'notice'; text(id, value); show(id, !!value); if (!error) show('error', false); }
@@ -548,15 +575,31 @@
     return b;
   }
   function serverButton(label, entry, run) { const b = node('button', label); b.type = 'button'; b.dataset.mutates = ''; b.addEventListener('click', () => action(() => run(entry), null)); return b; }
+  // One line per server: the sparkline (named in words for screen readers), the plain line and how long ago the newest check ran.
+  function serverHistory(h) {
+    if (!historyCount(h)) return '—';
+    const cell = node('span', undefined, 'history'), spark = node('span', historySpark(h), 'spark');
+    spark.setAttribute('role', 'img'); spark.setAttribute('aria-label', historySparkLabel(h));
+    const age = node('span', historyAge(h, Date.now()), 'muted'); age.dataset.historyAt = String(h.last_at || 0);
+    cell.append(spark, ' ', node('span', historyLine(h)), node('br'), age); return cell;
+  }
+  // Runs on every render, so the age moves with each poll without rebuilding the table. There is no timer.
+  function renderHistoryAges() {
+    const now = Date.now();
+    for (const span of $('servers-body').querySelectorAll('[data-history-at]')) { const next = historyAge({last_at: Number(span.dataset.historyAt)}, now); if (span.textContent !== next) span.textContent = next; }
+  }
+  function renderHistoryConfirm() { show('servers-history-confirm', historyConfirming); }
   function renderServers() {
     const list = savedServers(), key = JSON.stringify(list); if (key === serversKey) return; serversKey = key; copyNote('');
     text('servers-count', list.entries.length + ' of ' + list.max); text('servers-error', list.error); show('servers-error', !!list.error);
-    tableRows('servers-body', list.entries, 7, 'No saved servers yet. Add one above.', e => {
+    text('servers-history-note', list.history_error || ''); show('servers-history-note', !!list.history_error);
+    tableRows('servers-body', list.entries, 8, 'No saved servers yet. Add one above.', e => {
       const name = node('span', e.name), address = node('span'), addressText = node('span', e.server); address.append(addressText); if (e.status_url) { address.append(node('br'), node('span', e.status_url, 'muted')); }
       if (e.local) { name.append(' ', node('span', 'local network address', 'tag')); }
       const buttons = node('span', undefined, 'actions');
       buttons.append(copyButton(e, addressText), serverButton('Check', e, checkServer), serverButton('Use', e, useServer), serverButton('Remove', e, removeServer));
-      return [name, address, serverStatus(e.check), e.check.status === 'unavailable' || e.check.status === 'reachable' ? stamp(e.check.checked_at) : 'Never', serverPing(e.check), e.check.status === 'reachable' && !e.check.no_room_list ? String(e.check.rooms) : '—', buttons];
+      if (historyCount(e.history)) { const clear = serverButton('Clear', e, clearServerHistory); clear.setAttribute('aria-label', 'Clear check history of ' + clean(e.name)); buttons.append(clear); }
+      return [name, address, serverStatus(e.check), e.check.status === 'unavailable' || e.check.status === 'reachable' ? stamp(e.check.checked_at) : 'Never', serverPing(e.check), e.check.status === 'reachable' && !e.check.no_room_list ? String(e.check.rooms) : '—', serverHistory(e.history), buttons];
     });
     controls();
   }
@@ -619,6 +662,8 @@
     if (!await confirm('Remove this game?', e.name + ' is removed from your list. Your saved servers and settings are not changed.', 'Remove')) return null;
     return api.post('/api/games/remove', {name: e.name});
   }
+  async function clearServerHistory(e) { const next = await api.post('/api/servers/clear-history', ref(e)); message('Cleared the check history of ' + e.name + '. The server stays in your list.'); return next; }
+  async function clearAllHistory() { const next = await api.post('/api/servers/clear-history', {all: true}); message('Check history cleared. Your saved servers stay.'); return next; }
   async function checkServer(e) { const next = await api.post('/api/servers/check', ref(e)); message('Checked ' + e.name + '.'); return next; }
   async function useServer(e) {
     if ((playDirty || settingsDirty) && !await confirm('Replace your unsaved edits?', 'Using ' + e.name + ' replaces the Play server and status URL you are editing.', 'Use this server')) return null;
@@ -713,7 +758,7 @@
     text('profile-label', profile ? profile.label : 'Local profile'); $('profile-id').value = profile ? profile.account_id : '';
     text('profile-error', state.profile_error || ''); text('restore-note', profile ? 'A profile already exists here. Restore into a new private profile location using the CLI; this interface never replaces it.' : 'Restore into this new, empty profile. Remote registration and friendships are fetched from each relay after authentication.');
     text('grant-message', state.grant.message || (state.grant.active ? 'Game reporting is enabled. Keep this app running; revoke it when finished.' : 'Local game reporting is off.')); show('grant-path', state.grant.active && !!state.grant.path); text('grant-path', state.grant.active ? 'Private descriptor: ' + state.grant.path : '');
-    fillSettings(); renderPlay(); renderAge(); renderServers(); renderPicker(); renderGames(); renderGameServers(); renderLan(); renderTrophies(); renderFriends(); navigate(currentPage, false); controls();
+    fillSettings(); renderPlay(); renderAge(); renderServers(); renderPicker(); renderHistoryAges(); renderHistoryConfirm(); renderGames(); renderGameServers(); renderLan(); renderTrophies(); renderFriends(); navigate(currentPage, false); controls();
     text('bridge-state', 'Private app session · local state updated'); text('bridge-time', new Date().toLocaleTimeString());
   }
   async function readState(initial = false) {
@@ -814,6 +859,17 @@
     field.focus(); field.select(); text('games-line-note', 'Copying was blocked here. The line is selected: press Ctrl+C (Cmd+C on a Mac) to copy it.');
   });
   $('servers-check-all').addEventListener('click', () => action(checkAllServers, null));
+  // Clear history asks on the page first (a step under the button, as the network search does), then clears every server.
+  const closeHistoryConfirm = () => { historyConfirming = false; renderHistoryConfirm(); $('servers-history-clear').focus(); };
+  $('servers-history-clear').addEventListener('click', () => {
+    if (busy || !authenticated || stopped || !state) return;
+    const words = historyClearWords(savedServers().entries);
+    if (!words.count) { historyConfirming = false; renderHistoryConfirm(); message(words.text); return; }
+    text('servers-history-confirm-text', words.text); historyConfirming = true; renderHistoryConfirm(); $('servers-history-go').focus();
+  });
+  $('servers-history-cancel').addEventListener('click', closeHistoryConfirm);
+  $('servers-history-confirm').addEventListener('keydown', e => { if (e.key === 'Escape') closeHistoryConfirm(); });
+  $('servers-history-go').addEventListener('click', () => { historyConfirming = false; renderHistoryConfirm(); action(clearAllHistory, null).then(() => $('servers-history-clear').focus()); });
   $('servers-export').addEventListener('click', () => action(exportServers, null));
   $('servers-import-file').addEventListener('change', () => action(importServers, null));
   $('refresh-state').addEventListener('click', () => readState());

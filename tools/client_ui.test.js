@@ -46,11 +46,11 @@ test('API requests stay on fixed local routes with header authorization and stri
 });
 test('saved-server routes are fixed local POSTs and nothing else under that prefix is reachable', async () => {
   const calls = [], api = ui.makeAPI(token, async (url, options) => {calls.push([url, options]); return json({settings: {mode: 'play'}});});
-  for (const route of ['add', 'remove', 'check', 'check-all', 'use', 'export', 'preview', 'import']) await api.post('/api/servers/' + route, {server: 'h:1'});
-  assert.deepEqual(calls.map(c => c[0]), ['add', 'remove', 'check', 'check-all', 'use', 'export', 'preview', 'import'].map(r => '/api/servers/' + r));
+  for (const route of ['add', 'remove', 'check', 'check-all', 'use', 'export', 'preview', 'import', 'clear-history']) await api.post('/api/servers/' + route, {server: 'h:1'});
+  assert.deepEqual(calls.map(c => c[0]), ['add', 'remove', 'check', 'check-all', 'use', 'export', 'preview', 'import', 'clear-history'].map(r => '/api/servers/' + r));
   assert.ok(calls.every(c => c[1].method === 'POST' && c[1].redirect === 'error' && c[1].credentials === 'omit' && c[1].headers.Authorization === 'Bearer ' + token));
-  for (const other of ['/api/servers', '/api/servers/', '/api/servers/import/', '/api/servers/../settings', '/api/servers/add?x=1']) await assert.rejects(api.post(other, {}), /Unsupported/);
-  assert.equal(calls.length, 8);
+  for (const other of ['/api/servers', '/api/servers/', '/api/servers/import/', '/api/servers/../settings', '/api/servers/add?x=1', '/api/servers/history', '/api/servers/clear-history/']) await assert.rejects(api.post(other, {}), /Unsupported/);
+  assert.equal(calls.length, 9);
 });
 test('game routes are fixed local POSTs and nothing else under that prefix is reachable', async () => {
   const calls = [], api = ui.makeAPI(token, async (url, options) => {calls.push([url, options]); return json({settings: {mode: 'play'}});});
@@ -117,6 +117,51 @@ test('ageWords gives plain elapsed time', () => {
   assert.equal(ui.ageWords(now - 59000, now), '59 s ago');
   assert.equal(ui.ageWords(now - 180000, now), '3 min ago');
   assert.equal(ui.ageWords(now - 3600000, now), 'over an hour ago');
+});
+test('historyLine says how a saved server did over its kept checks, or a dash', () => {
+  assert.equal(ui.historyLine(undefined), '—');
+  assert.equal(ui.historyLine({checks: 0, reachable: 0, best_ms: 0, worst_ms: 0, last_at: 0, last: []}), '—');
+  assert.equal(ui.historyLine({checks: 10, reachable: 9, best_ms: 18, worst_ms: 240}), 'Reachable 9 of last 10 · best 18 ms, worst 240 ms');
+  assert.equal(ui.historyLine({checks: 3, reachable: 0, best_ms: 0, worst_ms: 0}), 'Reachable 0 of last 3');
+  assert.equal(ui.historyLine({checks: 4, reachable: 1, best_ms: 33, worst_ms: 33}), 'Reachable 1 of last 4 · 33 ms');
+  assert.equal(ui.historyLine({checks: 2, reachable: 2, best_ms: 7, worst_ms: 7}), 'Reachable 2 of last 2 · 7 ms');
+  assert.equal(ui.historyLine({checks: 1, reachable: 1, best_ms: 12, worst_ms: 12}), 'Reachable at the one check so far · 12 ms');
+  assert.equal(ui.historyLine({checks: 1, reachable: 0}), 'Not reachable at the one check so far');
+  assert.equal(ui.historyLine({checks: 2, reachable: 5, best_ms: 1, worst_ms: 2}), 'Reachable 2 of last 2 · best 1 ms, worst 2 ms', 'reachable never exceeds checks');
+  assert.equal(ui.historyLine({checks: 'x', reachable: 1}), '—');
+});
+test('historySpark draws one glyph per kept check by ping band and a cross for unreachable, with the same in words', () => {
+  const h = {checks: 6, last: [[1, 18], [1, 99], [1, 100], [1, 249], [0, 0], [1, 250]]};
+  assert.equal(ui.historySpark(h), '▂▂▅▅✕█');
+  assert.equal(ui.historySparkLabel(h), 'Last 6 checks, oldest first: fast, fast, OK, OK, not reachable, slow');
+  assert.equal(ui.historySpark({last: [[1, 0]]}), '▂', 'a sub-millisecond round trip is fast');
+  assert.equal(ui.historySparkLabel({last: [[0, 0]]}), 'Last check: not reachable');
+  assert.equal(ui.historySpark(undefined), ''); assert.equal(ui.historySparkLabel({last: []}), '');
+  assert.equal(ui.historySpark({last: [[1, 5], 'junk', [1]]}), '▂', 'malformed rows are skipped');
+  const many = {last: Array.from({length: 14}, (_, i) => [i % 2, i % 2 ? 300 : 0])};
+  assert.equal([...ui.historySpark(many)].length, 10, 'never more than ten glyphs');
+  assert.doesNotMatch(ui.historySparkLabel(h), /[▂▅█✕]/, 'the spoken form has no glyphs');
+});
+test('historyAge uses ageWords for the newest kept check only', () => {
+  const now = 1_000_000_000;
+  assert.equal(ui.historyAge({last_at: now - 180000}, now), 'Checked 3 min ago');
+  assert.equal(ui.historyAge({last_at: 0}, now), '');
+  assert.equal(ui.historyAge(undefined, now), '');
+});
+test('historyClearWords counts only servers with kept checks', () => {
+  assert.deepEqual(ui.historyClearWords([]), {count: 0, text: 'There is no check history to clear.'});
+  assert.equal(ui.historyClearWords([{history: {checks: 0}}, {}]).count, 0);
+  const one = ui.historyClearWords([{history: {checks: 3}}, {history: {checks: 0}}]);
+  assert.equal(one.count, 1); assert.match(one.text, /of 1 saved server on this computer\. Your saved servers and their latest result stay\./);
+  assert.match(ui.historyClearWords([{history: {checks: 3}}, {history: {checks: 1}}]).text, /of 2 saved servers/);
+});
+test('Clear history is on the Saved servers page with an in-page step, and Home has none', () => {
+  const html = fs.readFileSync(path.join(__dirname, '../app/internal/webui/assets/index.html'), 'utf8'), js = fs.readFileSync(path.join(__dirname, '../app/internal/webui/assets/app.js'), 'utf8');
+  const panel = html.slice(html.indexOf('id="servers-panel"'), html.indexOf('id="games-panel"'));
+  for (const id of ['servers-history-clear', 'servers-history-confirm', 'servers-history-go', 'servers-history-cancel']) assert.ok(panel.includes('id="' + id + '"'), id);
+  assert.match(panel, /<th scope="col">Recent checks<\/th>/);
+  assert.equal((html.match(/servers-history-clear/g) || []).length, 1, 'one Clear history button only');
+  assert.doesNotMatch(js, /window\.confirm|[^.\w]confirm\(\s*['"]Clear/, 'clearing never uses a browser or dialog prompt');
 });
 test('setupSteps computes rows from state alone for each role', () => {
   const play = {settings: {mode: 'play', server: '', status_url: '', name: ''}, host: {running: false, address: ''}, play: {checked_at: 0}};

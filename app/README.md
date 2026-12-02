@@ -226,7 +226,18 @@ count. The `key` is the 64-character lowercase hex SHA-256 of the saved server's
 no names, room titles, error text, addresses or status URLs, and a long address makes no difference. Nothing is sent
 anywhere. At most 64 servers, 64 KiB, mode 0600, written by atomic replacement. Removing a server, or changing its
 address or status URL, deletes its history; renaming it keeps it. A file that is damaged or from a newer app is left as it is and
-history stays off. Nothing shows it yet.
+history stays off, and the Saved servers panel says so. The keys cannot be read back, but someone who has the file and already
+knows an address can check whether it is in the list.
+
+The Saved servers table shows it in a Recent checks column: one character per kept check, oldest first (a low, middle or
+full block for a Fast, OK or Slow ping, a cross for not reachable, named in words for screen readers), a line such as
+"Reachable 9 of last 10 · best 18 ms, worst 240 ms" and how long ago the newest check ran, or a dash with no history. The
+page gets only counts, round trips and the newest time in the saved-servers state, never the file. **Clear** on a row, or
+**Clear history** under the table after a confirmation step on the page, deletes those results (`POST
+/api/servers/clear-history` with `{"server", "status_url"}` or `{"all": true}`, behind the same private session and Play role as
+the other saved-server actions) and rewrites the file; `servers.json` and the latest result in the table are not changed.
+When a write fails, the results stay cleared in the app, the panel says the history could not be saved, and the next
+Check or list change writes the file again.
 
 ## Games file
 
