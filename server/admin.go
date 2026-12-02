@@ -1,9 +1,6 @@
 package main
 
-// EXPERIMENTAL admin API, read-only part. Off unless -admin is set. It has its own listener and its own mux, so the
-// status page never gains new routes, and one token (the read token) that is read from a file. The only route is
-// GET /admin/v1/state, which carries aggregate numbers and no address, player or token. There is no action yet; the
-// state says so ("actions_enabled": false). See docs/admin-api.md.
+// The experimental admin listener serves aggregate state and optional moderation. See docs/admin-api.md.
 
 import (
 	"container/list"
@@ -39,58 +36,86 @@ const (
 
 // adminConfig is what -admin and its companions say.
 type adminConfig struct {
-	Addr          string
-	ReadTokenFile string
-	TLSCert       string
-	TLSKey        string
-	StatusAddr    string // -http, which the admin address must differ from
-	StatusToken   string // -http-token, which the read token must differ from
+	Addr           string
+	ReadTokenFile  string
+	WriteTokenFile string
+	BanFile        string
+	TLSCert        string
+	TLSKey         string
+	StatusAddr     string // -http, which the admin address must differ from
+	StatusToken    string // -http-token, which the read token must differ from
 }
 
 // adminServer is the experimental admin listener.
 type adminServer struct {
-	s      *Server
-	tls    bool
-	ln     net.Listener
-	hs     *http.Server
-	read   atomic.Pointer[[sha256.Size]byte]
-	status *[sha256.Size]byte // digest of -http-token, which the read token must never equal
-	path   string             // the read token file, read again on reload
-	fail   *failTable
+	s          *Server
+	tls        bool
+	ln         net.Listener
+	hs         *http.Server
+	tokens     atomic.Pointer[adminTokens]
+	status     *[sha256.Size]byte
+	readPath   string
+	writePath  string
+	banPath    string
+	moderation *moderation
+	changeMu   sync.Mutex // serializes reloads and moderation actions
+	fail       *failTable
 }
 
-// loadAdminToken reads a token file and returns the SHA-256 of its token. The file must be a regular file of at most
-// 4 KiB that group and others cannot read (on systems with Unix permissions), hold one token of at least 32 printable
-// bytes without spaces and with at least 12 different byte values. Errors name the file and the rule, never the token.
-func loadAdminToken(path string) ([sha256.Size]byte, error) {
-	var zero [sha256.Size]byte
-	// Look before opening: opening a FIFO would block until something writes to it.
-	if li, err := os.Lstat(path); err != nil {
-		return zero, fmt.Errorf("admin token file: %w", err)
-	} else if li.Mode()&os.ModeNamedPipe != 0 {
-		return zero, fmt.Errorf("admin token file %s is not a regular file", path)
+type adminTokens struct {
+	read  [sha256.Size]byte
+	write *[sha256.Size]byte
+}
+
+func readAdminFile(path, what string, max int64, exactMode bool) ([]byte, error) {
+	// Check before opening so a FIFO, including one behind a symlink, cannot block startup or reload.
+	li, err := os.Stat(path)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", what, err)
+	}
+	if !li.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s %s is not a regular file", what, path)
 	}
 	f, err := os.Open(path)
 	if err != nil {
-		return zero, fmt.Errorf("admin token file: %w", err)
+		return nil, fmt.Errorf("%s: %w", what, err)
 	}
 	defer f.Close()
 	fi, err := f.Stat()
 	if err != nil {
-		return zero, fmt.Errorf("admin token file %s: %w", path, err)
+		return nil, fmt.Errorf("%s: %w", what, err)
 	}
 	if !fi.Mode().IsRegular() {
-		return zero, fmt.Errorf("admin token file %s is not a regular file", path)
+		return nil, fmt.Errorf("%s %s is not a regular file", what, path)
 	}
-	if runtime.GOOS != "windows" && fi.Mode().Perm()&0o077 != 0 {
-		return zero, fmt.Errorf("admin token file %s is readable by group or others: chmod 600 it (on a container mount, mount it with mode 0400)", path)
+	if runtime.GOOS != "windows" {
+		if exactMode && fi.Mode().Perm() != 0o600 {
+			return nil, fmt.Errorf("%s %s needs mode 0600", what, path)
+		}
+		if fi.Mode().Perm()&0o077 != 0 {
+			return nil, fmt.Errorf("%s %s is accessible by group or others: chmod 600 it (on a container mount, use mode 0400)", what, path)
+		}
 	}
-	b, err := io.ReadAll(io.LimitReader(f, adminMaxTokenFile+1))
+	b, err := io.ReadAll(io.LimitReader(f, max+1))
 	if err != nil {
-		return zero, fmt.Errorf("admin token file %s: %w", path, err)
+		return nil, fmt.Errorf("%s: %w", what, err)
 	}
-	if len(b) > adminMaxTokenFile {
-		return zero, fmt.Errorf("admin token file %s is larger than %d bytes", path, adminMaxTokenFile)
+	if int64(len(b)) > max {
+		return nil, fmt.Errorf("%s %s is larger than %d bytes", what, path, max)
+	}
+	return b, nil
+}
+
+// loadAdminToken returns the SHA-256 of the read token.
+func loadAdminToken(path string) ([sha256.Size]byte, error) {
+	return loadAdminTokenFile(path, false)
+}
+
+func loadAdminTokenFile(path string, write bool) ([sha256.Size]byte, error) {
+	var zero [sha256.Size]byte
+	b, err := readAdminFile(path, "admin token file", adminMaxTokenFile, write)
+	if err != nil {
+		return zero, err
 	}
 	tok := strings.TrimRight(string(b), "\r\n")
 	if len(tok) < adminMinToken {
@@ -164,19 +189,30 @@ func newAdminServer(s *Server, cfg adminConfig) (*adminServer, error) {
 	if !useTLS && !adminLoopback(host) {
 		return nil, errors.New("-admin on an address that is not loopback needs -admin-tls-cert and -admin-tls-key (loopback means an IP address such as 127.0.0.1 or ::1, or localhost; an empty host, 0.0.0.0, :: and other names are not)")
 	}
-	digest, err := loadAdminToken(cfg.ReadTokenFile)
-	if err != nil {
-		return nil, err
+	if (cfg.WriteTokenFile == "") != (cfg.BanFile == "") {
+		return nil, errors.New("-admin-write-token-file and -admin-ban-file go together")
 	}
-	if cfg.StatusToken != "" && sha256.Sum256([]byte(cfg.StatusToken)) == digest {
-		return nil, errors.New("the admin read token is the same as -http-token: use a separate token")
-	}
-	a := &adminServer{s: s, tls: useTLS, path: cfg.ReadTokenFile, fail: newFailTable(adminTableSize)}
+	a := &adminServer{s: s, tls: useTLS, readPath: cfg.ReadTokenFile, writePath: cfg.WriteTokenFile,
+		banPath: cfg.BanFile, fail: newFailTable(adminTableSize)}
 	if cfg.StatusToken != "" {
 		d := sha256.Sum256([]byte(cfg.StatusToken))
 		a.status = &d
 	}
-	a.read.Store(&digest)
+	tokens, err := a.loadTokens()
+	if err != nil {
+		return nil, err
+	}
+	a.tokens.Store(tokens)
+	if cfg.BanFile != "" {
+		bans, err := loadModerationBans(cfg.BanFile, time.Now())
+		if err != nil {
+			return nil, err
+		}
+		a.moderation = &moderation{bans: bans}
+		s.mu.Lock()
+		s.moderation = a.moderation
+		s.mu.Unlock()
+	}
 	a.hs = &http.Server{
 		Handler:           a.handler(),
 		ReadHeaderTimeout: 5 * time.Second,
@@ -225,17 +261,48 @@ func (a *adminServer) Shutdown(ctx context.Context) error {
 	return err
 }
 
-// reload reads the token file again (SIGHUP). On any error the old token stays in force and the error is returned;
-// on success the old token stops working at once.
+func sameAdminToken(a, b *[sha256.Size]byte) bool {
+	return a != nil && b != nil && subtle.ConstantTimeCompare(a[:], b[:]) == 1
+}
+
+func (a *adminServer) loadTokens() (*adminTokens, error) {
+	read, err := loadAdminToken(a.readPath)
+	if err != nil {
+		return nil, err
+	}
+	if sameAdminToken(&read, a.status) {
+		return nil, errors.New("the admin read token is the same as -http-token: use a separate token")
+	}
+	tokens := &adminTokens{read: read}
+	if a.writePath != "" {
+		write, err := loadAdminTokenFile(a.writePath, true)
+		if err != nil {
+			return nil, err
+		}
+		if sameAdminToken(&write, &read) || sameAdminToken(&write, a.status) {
+			return nil, errors.New("the admin write token must differ from the admin read token and -http-token")
+		}
+		tokens.write = &write
+	}
+	return tokens, nil
+}
+
+// reload validates the new tokens and ban list before replacing either (SIGHUP).
 func (a *adminServer) reload() error {
-	digest, err := loadAdminToken(a.path)
+	a.changeMu.Lock()
+	defer a.changeMu.Unlock()
+	tokens, err := a.loadTokens()
 	if err != nil {
 		return err
 	}
-	if a.status != nil && *a.status == digest {
-		return errors.New("the new admin read token is the same as -http-token: use a separate token")
+	if a.banPath != "" {
+		bans, err := loadModerationBans(a.banPath, time.Now())
+		if err != nil {
+			return err
+		}
+		a.replaceModerationBans(bans)
 	}
-	a.read.Store(&digest)
+	a.tokens.Store(tokens)
 	return nil
 }
 
@@ -269,17 +336,14 @@ func (a *adminServer) hostOK(host string) bool {
 	return err == nil
 }
 
-// authenticated reports whether the request carries the read token in an Authorization: Bearer header. The query
-// string is never looked at. The SHA-256 digests are compared in constant time.
-func (a *adminServer) authenticated(r *http.Request) bool {
+// adminTokenDigest reads the bearer token from the header only.
+func adminTokenDigest(r *http.Request) *[sha256.Size]byte {
 	h := r.Header.Get("Authorization")
 	if len(h) < 7 || !strings.EqualFold(h[:7], "Bearer ") {
-		return false
+		return nil
 	}
-	tok := h[7:]
-	got := sha256.Sum256([]byte(tok))
-	want := a.read.Load()
-	return subtle.ConstantTimeCompare(got[:], want[:]) == 1
+	got := sha256.Sum256([]byte(h[7:]))
+	return &got
 }
 
 // refuse answers 401 (or code) after the failure delay. The one log line carries the socket's remote address and a
@@ -319,13 +383,26 @@ func (a *adminServer) handler() http.Handler {
 			a.refuse(w, r, http.StatusForbidden, "origin or host refused")
 			return
 		}
-		if !a.authenticated(r) {
+		tokens := a.tokens.Load()
+		got := adminTokenDigest(r)
+		read := sameAdminToken(got, &tokens.read)
+		write := sameAdminToken(got, tokens.write)
+		if !read && !write {
 			a.refuse(w, r, http.StatusUnauthorized, "token missing or wrong")
 			return
 		}
-		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		action := r.URL.Path == "/admin/v1/kick" || r.URL.Path == "/admin/v1/ban"
+		if write && action && r.Method == http.MethodPost {
+			a.moderate(w, r, got)
+			return
+		}
+		if !read || (r.Method != http.MethodGet && r.Method != http.MethodHead) {
 			// The caller holds the token: no delay and no failure on its record, only a plain refusal.
-			w.Header().Set("Allow", "GET, HEAD")
+			if action && tokens.write != nil {
+				w.Header().Set("Allow", "POST")
+			} else {
+				w.Header().Set("Allow", "GET, HEAD")
+			}
 			http.Error(w, "forbidden", http.StatusForbidden)
 			return
 		}
@@ -346,9 +423,10 @@ type adminState struct {
 	UDPDrops       udpDropStats `json:"udp_drops"`
 	Bans           adminBans    `json:"bans"`
 	ActionsEnabled bool         `json:"actions_enabled"`
+	Kicks          *uint64      `json:"kicks,omitempty"`
 }
 
-// adminBans is what the read token may know about bans: how many, and when the next one ends. Never an address.
+// NextExpirySeconds is kept for schema 1 compatibility. Moderation reports only the active count.
 type adminBans struct {
 	Count             int  `json:"count"`
 	NextExpirySeconds *int `json:"next_expiry_seconds"`
@@ -367,6 +445,17 @@ func (a *adminServer) state(w http.ResponseWriter, r *http.Request) {
 			MaxReqRate: s.maxReqRate, MaxUDPRate: s.maxUDPRate},
 		TCPRefusals: refusalsJSON{Conns: atomic.LoadUint64(&s.refusedTotal), ConnsPerAddr: atomic.LoadUint64(&s.refusedConns), ReqRate: atomic.LoadUint64(&s.refusedReqRate)},
 		UDPDrops:    s.udpDrops.snapshot(),
+	}
+	if m := a.moderation; m != nil {
+		st.ActionsEnabled = true
+		kicks := m.kicks
+		st.Kicks = &kicks
+		now := time.Now().Unix()
+		for _, expiry := range m.bans {
+			if expiry > now {
+				st.Bans.Count++
+			}
+		}
 	}
 	s.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")

@@ -1152,13 +1152,25 @@
    "flag": "-admin",
    "variable": "RE_PSN_ADMIN",
    "default": "none (off)",
-   "description": "**Experimental.** A read-only admin API on its own address; needs -admin-read-token-file, and an address that is not loopback also needs -admin-tls-cert and -admin-tls-key ([admin-api.md](docs/admin-api.md)); not in v0.5.0"
+   "description": "**Experimental.** An admin API on its own address; needs -admin-read-token-file, and an address that is not loopback also needs -admin-tls-cert and -admin-tls-key ([admin-api.md](docs/admin-api.md)); not in v0.5.0"
   },
   {
    "flag": "-admin-read-token-file",
    "variable": "RE_PSN_ADMIN_READ_TOKEN_FILE",
    "default": "none",
    "description": "File holding the admin read token (at least 32 characters, mode 0600), read again on SIGHUP; not in v0.5.0"
+  },
+  {
+   "flag": "-admin-write-token-file",
+   "variable": "RE_PSN_ADMIN_WRITE_TOKEN_FILE",
+   "default": "none (actions off)",
+   "description": "Separate token file for moderation (mode 0600). Needs -admin-ban-file. Read again on SIGHUP."
+  },
+  {
+   "flag": "-admin-ban-file",
+   "variable": "RE_PSN_ADMIN_BAN_FILE",
+   "default": "none",
+   "description": "Persistent moderation ban file (mode 0600). Needs -admin-write-token-file. Read again on SIGHUP."
   },
   {
    "flag": "-admin-tls-cert",

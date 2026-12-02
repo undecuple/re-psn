@@ -1,44 +1,36 @@
-# Admin API (experimental, read-only)
+# Admin API (experimental)
 
 > [!WARNING]
-> Experimental. It is off unless you start the server with `-admin`, it can only read, and its format may change without
-> notice in a later release. Nothing here can change the server.
+> Experimental. The API is off unless you start the server with `-admin`. Its format may change in a later release.
 
-The admin API is a second HTTP listener, separate from the [status page](running.md), with one route and one token. It is
-meant for a tool such as the desktop app's Server tab to read the server's state from a machine that is not the server.
-Actions (closing a room, kicking a player, banning an address) are planned as separate, later changes behind their own
-setting; this page describes only what exists.
+The admin API runs on a separate listener from the [status page](running.md). Operators can read aggregate server state
+and optionally enable moderation with a separate credential.
 
 ## Turning it on
 
-```sh
-re-psn -admin 127.0.0.1:36102 -admin-read-token-file /etc/re-psn/admin-read.token
-```
+Bind `-admin` to a loopback socket and set `-admin-read-token-file` to the file holding the read token.
 
 | Setting | Meaning |
 |---|---|
 | `-admin ADDR` (`RE_PSN_ADMIN`) | The address to listen on. Off when empty. It must not be the same as `-http`. |
 | `-admin-read-token-file FILE` (`RE_PSN_ADMIN_READ_TOKEN_FILE`) | The read token. Required: no token, no admin listener. |
+| `-admin-write-token-file FILE` (`RE_PSN_ADMIN_WRITE_TOKEN_FILE`) | The separate write token for moderation. Set together with `-admin-ban-file`. |
+| `-admin-ban-file FILE` (`RE_PSN_ADMIN_BAN_FILE`) | The persistent ban list. Set together with `-admin-write-token-file`. |
 | `-admin-tls-cert`, `-admin-tls-key` | A certificate and key. Required when `ADDR` is not loopback. TLS 1.2 or newer, HTTP/1.1 only. |
 
-The server refuses to start, and says which rule, when: the address is not loopback and there is no certificate (loopback
-means an IP address such as `127.0.0.1` or `::1`, or the name `localhost`, which is bound as `127.0.0.1`; an empty host,
-`0.0.0.0`, `::` and any other name are not loopback and need TLS); the address is the status page's; only one of the certificate and key is
-given; the token is not acceptable; or the token is the same as `-http-token` (also checked again on SIGHUP, where the old token
-stays in force). The start log says
-`admin API is experimental` with the address and whether TLS is on, and never the token.
+The server checks these settings at startup. It binds the loopback name to an IPv4 loopback socket and requires TLS
+for wildcard addresses and other names. Both TLS files are required when TLS is enabled.
 
-## The token
+## Tokens
 
-The file holds one line: at least 32 printable characters, no spaces, at least 12 different ones. Make one with
-`head -c 32 /dev/urandom | base64 | tr -d '=\n' > admin-read.token`, then `chmod 600` it. The server refuses a file that
-group or others can read. That check uses Unix file modes: on Windows it is skipped, and on a container secret mount the
-mode may show as 0644, so mount the file with mode 0400 (or the server will refuse it). The token is read from the file
-only, never from the command line.
+Each token file holds a line of at least 32 printable characters with no spaces and at least 12 distinct characters.
+Generate a separate random value for each file. Use mode 0600 for both files. A read-only secret mount with mode
+0400 also works for the read token. These checks apply on systems with Unix file modes. Both tokens must differ from
+the status token and from each other.
 
-Send it as `Authorization: Bearer <token>`. A token in the query string is ignored. Replace the file's content and send the
-server `SIGHUP` to rotate the token without a restart: the old token stops working at once. If the new file is not valid
-(for example half written), the old token stays in force and the log says so.
+Send the read token for state and the write token for actions using the `Authorization: Bearer <token>` header.
+The API reads credentials from the header. Replace the files and send `SIGHUP` to rotate the tokens. When moderation
+is enabled, the same reload validates the ban file. If any file is invalid, the previous tokens and bans stay in force.
 
 ## What you can read
 
@@ -51,23 +43,49 @@ server `SIGHUP` to rotate the token without a restart: the old token stops worki
  "bans":{"count":0,"next_expiry_seconds":null},"actions_enabled":false}
 ```
 
-It holds aggregates only: no address, no player name, no token. `bans.count` is 0 until bans exist. `actions_enabled`
-tells a tool whether this server offers actions; it is `false` today. The public `/api/stats` does not say the admin API
-exists.
+`bans.count` counts active bans across both kinds. `bans.next_expiry_seconds` stays null for schema compatibility.
+`actions_enabled` is true when both moderation files are configured. In that case, `kicks` counts completed kick
+requests since startup. State carries only aggregates and the public status endpoint stays separate.
+
+## Moderation actions
+
+Set both moderation file options to enable actions. Create the ban file with mode 0600 before starting the server.
+Start with an empty file if there are no existing bans. The server needs permission to replace it in its directory.
+
+| Request | JSON body |
+|---|---|
+| `POST /admin/v1/kick` | `user_id` is the numeric connection ID from the game connection. |
+| `POST /admin/v1/ban` | Supply either `address` (one IPv4 or IPv6 address without a port, zone or prefix length; the `/64` form is for the ban file only) or `subject` (a verified pass account). Optionally supply `expires_in_seconds`, an integer from 1 to 2592000, default 86400. |
+
+Both actions return `204` on success and `400` for an invalid body. A kick uses the normal disconnect path. It returns
+`404` if the connection is gone. An IPv4 address ban matches that exact address, including its IPv4-mapped spelling. An
+IPv6 address ban covers the whole `/64` of the address you give, because the server counts one IPv6 `/64` as one source
+for its connection limits; it can affect everyone on that network. A ban of an unspecified (`0.0.0.0`, `::`), loopback,
+multicast or link-local address, in any IPv4-mapped spelling, returns `400`, so a ban cannot lock out local players or a
+local proxy (a hand-edited ban file is not checked for this). Subject bans apply when the server verifies a sign-in pass.
+A successful ban closes matching live player connections and replaces the expiry of any existing ban on the same target.
+Under `-require-pass connect` a connection is not a listed player until its sign-in (AUTH) is accepted, so a ban does not
+close one that is still waiting to sign in. That connection is refused at AUTH instead, with the same reply as a banned
+account, and is closed after the usual 3 refused sign-ins, not at once; a new connection from a banned address is closed at once. A full list
+of 1024 active entries returns `409` for a new target. A body over 4 KiB returns `413`.
+
+The token files and the ban file are checked with the mode of the file they point to, so a symbolic link to a
+regular 0600 file is accepted; saving a ban replaces such a link with a regular file.
+
+The private ban file has one record per line with three space-separated fields: kind (`address` or `subject`), canonical
+target and expiry as Unix seconds. An address target is an IPv4 address or an IPv6 `/64` written as its network prefix,
+for example `2001:db8:1:2::/64`. The server atomically replaces the file when it saves a ban, reads it on startup and
+reloads it on `SIGHUP`. To lift a ban early, remove its record and reload. Expired records are ignored. Action logs include
+the kind and a short opaque ID.
 
 ## How it refuses
 
-- A request without the right token gets `401` with the same body whether the token was missing or wrong, and, so
-  that routes are not revealed, the same `401` for any path. The read token on a request that is not `GET` or `HEAD`
-  gets `403`.
+- A request without a recognized token gets the same `401` for any path. The read token can use `GET` or `HEAD`.
+  The write token can use `POST` on the two action paths. A recognized token used outside its allowed scope gets `403`.
 - A failure costs the client a growing delay (100 ms, doubling, up to 5 s) before the answer, keyed by IPv4 address or IPv6
   `/64`, in a table of fixed size. A request that carries the right token, has no `Origin` header and an acceptable `Host` is never delayed and never
   counted as a failure, even when it is a method the API does not take (that gets a plain `403` at once).
 - Each refusal writes one log line with the socket's remote address and a fixed reason, and nothing the client wrote:
-
-  ```
-  time=... level=WARN msg="admin refused" addr=192.0.2.7 reason="token missing or wrong"
-  ```
 
   This is the line to match with [fail2ban](fail2ban.md); the address is never taken from a header. There is one line per
   refused request with no rate limit of its own, so a flood writes a line per request: let fail2ban or the log pipeline
@@ -77,8 +95,8 @@ exists.
 - Limits: 32 concurrent connections, and at most 8 of them from one source (an IPv4 address or an IPv6 `/64`); a connection
   over a limit is closed at once, so one address cannot fill the cap. A refused request closes its connection, but a refusal
   can be delayed by up to 5 s first, so a few addresses together can still keep the cap full. On a loopback listener
-  (an SSH forward) every local process and every forwarded request share one source, so another local user can lock
-  the admin out of 127.0.0.1. A web page open in the admin's browser can also send requests with an `Origin` header to the
+  (an SSH forward) every local process and every forwarded request share one source, so another local user can block
+  access to the loopback listener. A web page open in the admin's browser can also send requests with an `Origin` header to the
   listener; each is refused and counted against the admin's own address, and while it is delayed it holds one of that
   address's 8 slots (a request with the right token, no `Origin` and an acceptable `Host` is never delayed). Do not expose the port to the internet without a firewall in front. Also 5 s to send headers, 10 s
   to read or write, 8 KiB of headers and 4 KiB of body.
@@ -89,8 +107,3 @@ Keep the admin port off the public interface: bind it to loopback and reach it t
 tunnel, or give it a certificate and put a firewall in front. A token is a password for the server's state; use a
 different one from the status page's. Over an SSH forward every request arrives from one source, so everyone who can use
 the tunnel shares one source's 8 connections and one failure counter; that is fine for a tunnel only you use.
-
-## Not there yet
-
-Actions (close a room, kick a member, ban an address), the ban list, the action token, and the desktop app's Admin view.
-Each is a separate change and will say so here when it ships.

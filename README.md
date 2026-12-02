@@ -413,7 +413,7 @@ re-psn runs with no settings at all. [docs/running.md](docs/running.md) has the 
 
 ### Settings
 
-Each of the 45 flags can also be set as a `RE_PSN_<FLAG>` variable. A flag on the command line wins, then the variable; a value
+Each of the 47 flags can also be set as a `RE_PSN_<FLAG>` variable. A flag on the command line wins, then the variable; a value
 that does not parse stops the server at start.
 
 <details>
@@ -428,8 +428,10 @@ Variables are upper case, with dashes as underscores. Defaults are those of `./r
 | `-udp-addr` | `RE_PSN_UDP_ADDR` | `-addr` | UDP address for game clients, if different |
 | `-http` | `RE_PSN_HTTP` | none (off) | Status page and `/api/stats` on this address, for example `127.0.0.1:36101` |
 | `-http-token` | `RE_PSN_HTTP_TOKEN` | none | Token the status page requires (`Authorization: Bearer`, or `?token=`) |
-| `-admin` | `RE_PSN_ADMIN` | none (off) | **Experimental.** A read-only admin API on its own address; needs `-admin-read-token-file`, and an address that is not loopback also needs `-admin-tls-cert` and `-admin-tls-key` ([admin-api.md](docs/admin-api.md)); not in v0.5.0 |
+| `-admin` | `RE_PSN_ADMIN` | none (off) | **Experimental.** An admin API on its own address; needs `-admin-read-token-file`, and an address that is not loopback also needs `-admin-tls-cert` and `-admin-tls-key` ([admin-api.md](docs/admin-api.md)); not in v0.5.0 |
 | `-admin-read-token-file` | `RE_PSN_ADMIN_READ_TOKEN_FILE` | none | File holding the admin read token (at least 32 characters, mode 0600), read again on SIGHUP; not in v0.5.0 |
+| `-admin-write-token-file` | `RE_PSN_ADMIN_WRITE_TOKEN_FILE` | none (actions off) | Separate token file for moderation (mode 0600). Needs `-admin-ban-file`. Read again on SIGHUP. |
+| `-admin-ban-file` | `RE_PSN_ADMIN_BAN_FILE` | none | Persistent moderation ban file (mode 0600). Needs `-admin-write-token-file`. Read again on SIGHUP. |
 | `-admin-tls-cert` | `RE_PSN_ADMIN_TLS_CERT` | none | Certificate file for the admin listener (TLS 1.2 or newer); not in v0.5.0 |
 | `-admin-tls-key` | `RE_PSN_ADMIN_TLS_KEY` | none | Private key file for the admin listener; not in v0.5.0 |
 | `-max-rooms` | `RE_PSN_MAX_ROOMS` | `1000` | Rooms across all titles |
