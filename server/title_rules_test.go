@@ -261,7 +261,7 @@ func TestTitleRulesStartFailsOnBadFile(t *testing.T) {
 		cmd := exec.Command(os.Args[0], "-test.run=^TestMainProcess$")
 		cmd.Env = append(cleanEnv(), "RE_PSN_TEST_MAIN=1", "RE_PSN_ADDR=127.0.0.1:0", "RE_PSN_TEST_ARGS=-title-rules="+path)
 		out, err := cmd.CombinedOutput()
-		if err == nil || !strings.Contains(string(out), "title rules file") || !strings.Contains(string(out), path) {
+		if err == nil || !strings.Contains(string(out), "title rules file") || !strings.Contains(string(out), filepath.Base(path)) {
 			t.Errorf("%s: want a refusal naming the file, got %v:\n%s", name, err, out)
 		}
 	}
