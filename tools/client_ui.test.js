@@ -630,3 +630,25 @@ test('filterRooms is pure and the filter row is outside the play form', () => {
   const form = html.slice(html.indexOf('<form id="play-form"'), html.indexOf('</form>', html.indexOf('<form id="play-form"')));
   assert.ok(!form.includes('rooms-filter'));
 });
+
+test('Home has a Check button and a Stop host button that reuse the Play and Host handlers', () => {
+  const root = path.join(__dirname, '../app/internal/webui/assets'), html = fs.readFileSync(path.join(root, 'index.html'), 'utf8'), js = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
+  assert.match(html, /<button type="button" id="overview-check" data-mutates>Check<\/button>/);
+  assert.match(html, /<button type="button" id="overview-host-stop" data-mutates hidden>Stop host<\/button>/);
+  assert.match(js, /submit\('play-form', playCheck\);/);
+  const handler = js.slice(js.indexOf("$('overview-check').addEventListener"));
+  assert.match(handler, /homeCheckGate\(playDirty, \$\('play-form'\)\.checkValidity\(\)\) === 'check'\) \{ action\(playCheck\)/);
+  assert.match(handler.slice(0, 500), /navigate\('play'\); message\('The Play page has unsaved or incomplete edits\. Press Save & check server there\.'\)/);
+  assert.match(js, /\$\('host-stop'\)\.addEventListener\('click', \(\) => action\(stopOwnedHost\)\)/);
+  assert.match(js, /\$\('overview-host-stop'\)\.addEventListener\('click', \(\) => action\(stopOwnedHost\)\)/);
+  assert.match(js, /const stopOwnedHost = async \(\) => await confirm\('Stop your hosted server\?'/);
+  assert.match(js, /\$\('overview-host-stop'\)\.hidden = !state\.host\.running/);
+  assert.equal((js.match(/'\/api\/host\/stop'/g) || []).length, 2); // the route list and the one shared handler
+});
+
+test('homeCheckGate checks only a clean, valid Play form and otherwise sends the person to Play', () => {
+  assert.equal(ui.homeCheckGate(false, true), 'check');
+  assert.equal(ui.homeCheckGate(true, true), 'go-play');
+  assert.equal(ui.homeCheckGate(false, false), 'go-play');
+  assert.equal(ui.homeCheckGate(true, false), 'go-play');
+});
