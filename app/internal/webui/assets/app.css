@@ -1132,3 +1132,6 @@ th{
 .tone-good{color:var(--good)}
 .tone-warn{color:var(--warn)}
 .tone-alert{color:var(--alert)}
+
+/* Check history in the Saved servers table: a text sparkline, then the same in words. */
+.history .spark{letter-spacing:.08em;white-space:nowrap}
