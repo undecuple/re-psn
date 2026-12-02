@@ -47,6 +47,7 @@ const (
 )
 
 type Server struct {
+	moderation         *moderation // set by the admin listener when actions are enabled; guarded by mu (moderation.go)
 	log                *slog.Logger
 	relay              bool                       // -relay: carry traffic for players who can't reach each other (relay.go)
 	relayForce         bool                       // -relay-force: with relay, send every stream through it (a test aid)
@@ -277,6 +278,12 @@ func (s *Server) admit(conn *ownedConn) {
 	host := real.String()
 	limitKey := addrLimitKey(real)
 	s.mu.Lock()
+	if s.moderation.banned(addressBan(real), time.Now().Unix()) {
+		s.mu.Unlock()
+		s.limitedWarn("connection refused", "banned", "kind", "address", "id", subTag("address:"+addressBan(real).value))
+		conn.Close()
+		return
+	}
 	if s.maxPerAddr > 0 && s.addrConns[limitKey] >= s.maxPerAddr {
 		s.mu.Unlock()
 		atomic.AddUint64(&s.refusedConns, 1)

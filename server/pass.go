@@ -397,6 +397,12 @@ func (s *Server) handleAuth(c *client, req uint32, r *reader) {
 		deny("scope")
 		return
 	}
+	// A connection opened before an address ban is not listed yet under -require-pass connect, so the ban could not close it:
+	// it is refused here instead.
+	if now := time.Now().Unix(); s.moderation.banned(banTarget{"subject", cl.sub}, now) || s.moderation.banned(addressBan(c.addr), now) {
+		deny("banned")
+		return
+	}
 	if np := s.pass.Load(); np != p && (np.revoked[cl.sub] || np.keys[cl.kid] == nil) { // a reload since the check
 		deny("revoked or key removed")
 		return

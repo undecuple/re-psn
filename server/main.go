@@ -42,8 +42,10 @@ func main() {
 	tcpAddr := flag.String("tcp-addr", envStr("tcp-addr", ""), "TCP address for game clients (default: -addr)")
 	udpAddr := flag.String("udp-addr", envStr("udp-addr", ""), "UDP address for game clients (default: -addr)")
 	httpAddr := flag.String("http", envStr("http", ""), "HTTP status page, /api/stats and /healthz, off unless set (for example 127.0.0.1:36101)")
-	adminAddr := flag.String("admin", envStr("admin", ""), "EXPERIMENTAL read-only admin API on this address, off unless set; needs -admin-read-token-file, and an address that is not loopback also needs -admin-tls-cert and -admin-tls-key (see docs/admin-api.md)")
+	adminAddr := flag.String("admin", envStr("admin", ""), "EXPERIMENTAL admin API on this address, off unless set; needs -admin-read-token-file, and an address that is not loopback also needs -admin-tls-cert and -admin-tls-key (see docs/admin-api.md)")
 	adminRead := flag.String("admin-read-token-file", envStr("admin-read-token-file", ""), "file holding the admin read token (at least 32 characters, mode 0600); read again on SIGHUP")
+	adminWrite := flag.String("admin-write-token-file", envStr("admin-write-token-file", ""), "separate token file for admin actions (at least 32 characters, mode 0600); needs -admin-ban-file; read again on SIGHUP")
+	adminBan := flag.String("admin-ban-file", envStr("admin-ban-file", ""), "persistent admin ban file (mode 0600); needs -admin-write-token-file; read again on SIGHUP")
 	adminCert := flag.String("admin-tls-cert", envStr("admin-tls-cert", ""), "certificate file for the admin listener (TLS 1.2 or newer)")
 	adminKey := flag.String("admin-tls-key", envStr("admin-tls-key", ""), "private key file for the admin listener")
 	httpToken := flag.String("http-token", "", "require this token (Authorization: Bearer, or ?token=) on the status page; set it when -http is not on localhost")
@@ -292,12 +294,12 @@ func main() {
 	var as *adminServer
 	if *adminAddr != "" {
 		as, err = newAdminServer(s, adminConfig{Addr: *adminAddr, ReadTokenFile: *adminRead, TLSCert: *adminCert, TLSKey: *adminKey,
-			StatusAddr: *httpAddr, StatusToken: statusToken})
+			StatusAddr: *httpAddr, StatusToken: statusToken, WriteTokenFile: *adminWrite, BanFile: *adminBan})
 		if err != nil {
 			removePidFile(pidPath)
 			fatal(err)
 		}
-		logger.Warn("admin API is experimental: read-only, one token, no actions", "addr", as.Addr(), "tls", as.tls)
+		logger.Warn("admin API is experimental", "addr", as.Addr(), "tls", as.tls, "actions_enabled", *adminWrite != "")
 		go func() { errc <- as.Serve() }()
 		hup := make(chan os.Signal, 1)
 		signal.Notify(hup, syscall.SIGHUP)
@@ -305,15 +307,15 @@ func main() {
 		go func() {
 			for range hup {
 				if err := as.reload(); err != nil {
-					logger.Warn("admin token reload failed; the previous token stays in force", "err", err)
+					logger.Warn("admin reload failed; the previous settings stay in force", "err", err)
 				} else {
-					logger.Info("admin token reloaded")
+					logger.Info("admin settings reloaded")
 				}
 			}
 		}()
-	} else if *adminRead != "" || *adminCert != "" || *adminKey != "" {
+	} else if *adminRead != "" || *adminWrite != "" || *adminBan != "" || *adminCert != "" || *adminKey != "" {
 		removePidFile(pidPath)
-		fatal(errors.New("-admin-read-token-file, -admin-tls-cert and -admin-tls-key do nothing without -admin"))
+		fatal(errors.New("admin token, ban and TLS files need -admin"))
 	}
 	if med != nil {
 		go func() { errc <- med.Serve() }()
