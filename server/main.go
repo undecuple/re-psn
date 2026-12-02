@@ -76,7 +76,7 @@ func main() {
 	passUnauth := num("pass-max-unauth-conns", defaultMaxUnauth, "with -require-pass connect: connections that have not signed in yet, in total (0 for no limit)")
 	passUnauthAddr := num("pass-max-unauth-per-addr", defaultMaxUnauthPerAddr, "with -require-pass connect: connections that have not signed in yet per remote address; an IPv6 address counts as its /64 (0 for no limit)")
 	noPeer := flag.String("no-peer-titles", "", "comma-separated communication IDs of titles that use no peer traffic: for their players the server answers no UDP probe and does not relay or route (they still use rooms and scores; off unless set)")
-	titleRulesFile := flag.String("title-rules", envStr("title-rules", ""), "JSON file of per-title rules (version 1, mode 0600, at most 64 KiB and 256 titles); read again on SIGHUP. The rules are checked and shown on the status page but not applied to any limit yet (off unless set)")
+	titleRulesFile := flag.String("title-rules", envStr("title-rules", ""), "JSON file of per-title rules (version 1, mode 0600, at most 64 KiB and 256 titles); read again on SIGHUP. peer and relay false turn those off for a title (never on); the room and player limits are shown but not applied yet (off unless set)")
 	name := flag.String("name", "", "server name shown in LAN discovery, at most 24 printable ASCII bytes (default: none)")
 	db := flag.String("db", "off", "score storage: off or memory (both keep scores in memory; no database backend is built yet)")
 	dbFile := flag.String("db-file", "", "read the -db setting from this file instead (it may hold a password)")
@@ -232,7 +232,7 @@ func main() {
 			fatal(err)
 		}
 		s.titleRules.Store(&titleRulesState{rules: rules})
-		logger.Info("title rules", "titles", len(rules.titles), "applied", false)
+		logger.Info("title rules", "titles", len(rules.titles), "applied", "peer and relay")
 		hupRules := make(chan os.Signal, 1)
 		signal.Notify(hupRules, syscall.SIGHUP)
 		go func() {
