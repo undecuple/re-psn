@@ -423,12 +423,23 @@ test('statusUptime says the time in words and not reported for anything odd', ()
 });
 test('statusRows shows missing fields as not reported and a reported zero as a number or no limit', () => {
   const rows = Object.fromEntries(ui.statusRows({clients: 0, rooms: 2, unlisted: 1, uptime_seconds: 90, limits: {max_rooms: 100, max_req_rate: 0}, refusals: {tcp_req_rate: 3}}));
-  assert.equal(rows['Players connected'], '0'); assert.equal(rows['Public rooms'], '2'); assert.equal(rows['Running for (timed by this app)'], '1 minute');
-  assert.equal(rows['Room limit'], '100'); assert.equal(rows['Requests per second limit'], 'no limit'); assert.equal(rows['Rooms per player limit'], 'not reported');
-  assert.equal(rows['Requests refused (rate)'], '3'); assert.equal(rows['UDP packets dropped or refused'], 'not reported');
+  assert.equal(rows['Players online'], '0'); assert.equal(rows['Rooms on the public list'], '2'); assert.equal(rows['Running for (timed by this app)'], '1 minute');
+  assert.equal(rows['Most rooms on the server'], '100'); assert.equal(rows['Most requests per second'], 'no limit'); assert.equal(rows['Most rooms per player'], 'not reported');
+  assert.equal(rows['Requests turned away (too fast)'], '3'); assert.equal(rows['UDP packets dropped or turned away'], 'not reported');
   const none = ui.statusRows({clients: null, limits: null, refusals: null});
   assert.ok(none.length >= 10); assert.equal(none[0][1], 'not reported'); assert.ok(none.every(r => r[1] === 'not reported'));
   assert.equal(ui.statusRows(null).length, none.length);
+});
+test('statusSummary says the limits and uptime in plain words', () => {
+  const sum = ui.statusSummary;
+  assert.equal(sum({limits: {max_rooms: 0, max_player_rooms: 4, max_conns_per_addr: 64}, uptime_seconds: 3 * 3600}), 'This server says it allows any number of rooms in all, 4 rooms per player and 64 connections per address. The app has timed it up for 3 hours.');
+  assert.equal(sum({limits: {max_player_rooms: 1, max_conns_per_addr: 1}}), 'This server says it allows 1 room per player and 1 connection per address.');
+  assert.equal(sum({limits: {max_player_rooms: 0}}), 'This server says it allows any number of rooms per player.');
+  assert.equal(sum({limits: {max_rooms: 1}, uptime_seconds: 1}), 'This server says it allows 1 room in all. The app has timed it up for 1 second.');
+  assert.equal(sum({uptime_seconds: 90}), 'The app has timed it up for 1 minute.');
+  assert.equal(sum({limits: {max_rooms: 2.5, max_player_rooms: 4, max_conns_per_addr: 0.5}}), 'This server says it allows 4 rooms per player.');
+  assert.equal(sum({limits: {max_rooms: 1.5}, uptime_seconds: 60}), 'The app has timed it up for 1 minute.');
+  for (const bad of [null, {}, {limits: null}, {limits: {max_rooms: -1, max_player_rooms: '4', max_conns_per_addr: NaN}}]) assert.equal(sum(bad), '');
 });
 test('statusKey changes when the host stops or restarts', () => {
   const run = {host: {running: true, address: '127.0.0.1:36100', started_at: 5}};
@@ -448,9 +459,13 @@ test('host status is a known route, read only from the button, never polled or l
   const read = js.slice(js.indexOf('async function readState'), js.indexOf('function friendAction'));
   assert.doesNotMatch(read, /[hH]ostStatus/);
 });
+test('the host status caveat excepts the running time, which the app timed itself', () => {
+  const html = fs.readFileSync(path.join(__dirname, '../app/internal/webui/assets/index.html'), 'utf8');
+  assert.match(html, /has not checked it, except the running time, which this app timed itself\./);
+});
 test('the host status markup has the ids the script uses, a status role for the note, and no external address', () => {
   const root = path.join(__dirname, '../app/internal/webui/assets'), html = fs.readFileSync(path.join(root, 'index.html'), 'utf8'), js = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
-  for (const id of ['host-status', 'host-status-title', 'host-status-note', 'host-status-list', 'host-status-refresh']) assert.match(html, new RegExp('id="' + id + '"'));
+  for (const id of ['host-status', 'host-status-title', 'host-status-note', 'host-status-list', 'host-status-summary', 'host-status-refresh']) assert.match(html, new RegExp('id="' + id + '"'));
   assert.match(html, /id="host-status-note" role="status"/); assert.match(html, /id="host-status" hidden/); assert.match(html, />Host status</); assert.match(html, />Refresh status</);
   assert.match(js, /Read at /); assert.doesNotMatch(js, /https?:\/\/(?!www\.w3\.org)/);
 });

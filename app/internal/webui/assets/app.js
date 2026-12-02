@@ -104,12 +104,23 @@
   function statusRows(status) {
     const l = (status && status.limits) || {}, r = (status && status.refusals) || {}, s = status || {};
     return [
-      ['Players connected', statusCount(s.clients)], ['Public rooms', statusCount(s.rooms)], ['Unlisted rooms', statusCount(s.unlisted)],
+      ['Players online', statusCount(s.clients)], ['Rooms on the public list', statusCount(s.rooms)], ['Rooms not on the list', statusCount(s.unlisted)],
       ['Running for (timed by this app)', statusUptime(s.uptime_seconds)],
-      ['Room limit', statusLimit(l.max_rooms)], ['Rooms per player limit', statusLimit(l.max_player_rooms)], ['Connections per address limit', statusLimit(l.max_conns_per_addr)],
-      ['Requests per second limit', statusLimit(l.max_req_rate)], ['UDP packets per second limit', statusLimit(l.max_udp_rate)],
-      ['Connections refused (per address)', statusCount(r.tcp_conns_per_addr)], ['Requests refused (rate)', statusCount(r.tcp_req_rate)], ['UDP packets dropped or refused', statusCount(r.udp_dropped)]
+      ['Most rooms on the server', statusLimit(l.max_rooms)], ['Most rooms per player', statusLimit(l.max_player_rooms)], ['Most connections per address', statusLimit(l.max_conns_per_addr)],
+      ['Most requests per second', statusLimit(l.max_req_rate)], ['Most UDP packets per second', statusLimit(l.max_udp_rate)],
+      ['Connections turned away (too many from one address)', statusCount(r.tcp_conns_per_addr)], ['Requests turned away (too fast)', statusCount(r.tcp_req_rate)], ['UDP packets dropped or turned away', statusCount(r.udp_dropped)]
     ];
+  }
+  // One plain sentence from the limits and uptime the server reported; a field that was not sent (or a limit that is not a whole number) is left out, and '' when nothing was sent.
+  function statusSummary(status) {
+    const l = (status && status.limits) || {}, num = v => Number.isInteger(v) && v >= 0, parts = [];
+    const add = (v, one, many, any) => { if (num(v)) parts.push(v === 0 ? 'any number of ' + any : v + ' ' + (v === 1 ? one : many)); };
+    add(l.max_rooms, 'room in all', 'rooms in all', 'rooms in all'); add(l.max_player_rooms, 'room per player', 'rooms per player', 'rooms per player'); add(l.max_conns_per_addr, 'connection per address', 'connections per address', 'connections per address');
+    const out = [];
+    if (parts.length) out.push('This server says it allows ' + (parts.length > 1 ? parts.slice(0, -1).join(', ') + ' and ' + parts[parts.length - 1] : parts[0]) + '.');
+    const up = statusUptime(status && status.uptime_seconds);
+    if (up !== NOT_REPORTED) out.push('The app has timed it up for ' + up + '.');
+    return out.join(' ');
   }
   // The key a status read belongs to; a different key (the host stopped or restarted) discards it.
   function statusKey(state) { const h = state && state.host; return h && h.running && h.address ? h.address + '|' + (h.started_at || 0) : ''; }
@@ -218,7 +229,7 @@
     if (typeof server !== 'string' || !plainServer(server) || (player && !plainName(player))) return '';
     return 'PS3_NET_ONLINE=1 PSNR_SERVER=' + server + (player ? ' PS3_NP_ONLINE_ID=' + player : '');
   }
-  const exported = {copyAddressNote, copyAddressLabel, statusWord, hostWord, statusTone, pingWord, pingTone, gameLine, MAX_ARCHIVE, SESSION_KEY, personal, hosting, ageWords, setupSteps, roomsNote, failureHints, copyText, lanPortFrom, lanRows, lanNote, inviteKind, inviteLoopbackOnly, inviteWanted, statusUptime, statusRows, statusKey, readGuard, clean, fragmentToken, takeToken, openSession, catalogBody, base64, clientAddress, localBind, selectedRelay, responseBytes, makeAPI};
+  const exported = {copyAddressNote, copyAddressLabel, statusWord, hostWord, statusTone, pingWord, pingTone, gameLine, MAX_ARCHIVE, SESSION_KEY, personal, hosting, ageWords, setupSteps, roomsNote, failureHints, copyText, lanPortFrom, lanRows, lanNote, inviteKind, inviteLoopbackOnly, inviteWanted, statusUptime, statusSummary, statusRows, statusKey, readGuard, clean, fragmentToken, takeToken, openSession, catalogBody, base64, clientAddress, localBind, selectedRelay, responseBytes, makeAPI};
   if (typeof module !== 'undefined' && module.exports) module.exports = exported;
   if (typeof document === 'undefined') return;
 
@@ -431,6 +442,7 @@
     if (hostStatusBusy) note = 'Reading the host\u2019s status.';
     else if (hostStatus && hostStatus.error) note = hostStatus.error;
     else if (ok) note = 'Read at ' + (Number.isFinite(hostStatus.read_at) ? new Date(hostStatus.read_at).toLocaleTimeString([], {hour12: false}) : 'an unknown time') + '. This is a snapshot from your own host, not a live view; press Refresh status to read it again.';
+    const summary = ok ? statusSummary(hostStatus) : ''; text('host-status-summary', summary); show('host-status-summary', !!summary);
     text('host-status-note', note);
     $('host-status-refresh').setAttribute('aria-disabled', String(hostStatusBusy));
   }
