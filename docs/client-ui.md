@@ -75,7 +75,9 @@ needs no extra step to open.
 Below the Play target, **Saved servers** is a list you keep yourself. Add a name, a game `HOST:PORT` and optionally a status
 URL; the list holds at most 64 entries. **Check** asks one server, **Check all** asks every entry (a few at a time, up to
 five seconds each, after a confirmation that says how many), and **Use** copies an entry into the Play target above, which
-you then save and check as usual. **Export list** downloads the list as a small JSON file, and **Import a list** reads one
+you then save and check as usual. **Copy address** puts the entry's game server address on your clipboard and says so; if
+the browser refuses, it selects the address and tells you to press Ctrl+C (Cmd+C on a Mac). It contacts nothing and changes no
+setting. **Export list** downloads the list as a small JSON file, and **Import a list** reads one
 back (yours on another computer, or one a friend sent): a confirmation first says how many entries it will add and how many it
 skips because they are already in your list or the list is full. Imported entries are added as "Not checked"; import contacts
 no server. A file that is not a valid list (an unknown field, another version, a bad address, a status URL with a password, a

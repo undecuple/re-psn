@@ -187,6 +187,17 @@ test('copyText reports copied or manual and never throws', async () => {
   assert.equal(await ui.copyText('play.example.org:36100', {}), 'manual');
   assert.equal(await ui.copyText('', {writeText: async () => {throw new Error('must not be called');}}), 'manual');
 });
+test('Copy address on saved servers: note words, markup id, and no dirty flag or request', () => {
+  assert.equal(ui.copyAddressNote('copied', 'play.example.org:36100'), 'play.example.org:36100 copied.');
+  assert.match(ui.copyAddressNote('manual', 'play.example.org:36100'), /selected: press Ctrl\+C/);
+  const html = fs.readFileSync(path.join(__dirname, '../app/internal/webui/assets/index.html'), 'utf8'), js = fs.readFileSync(path.join(__dirname, '../app/internal/webui/assets/app.js'), 'utf8');
+  assert.equal(ui.copyAddressLabel("Friends' server"), "Copy address of Friends' server");
+  assert.match(html, /id="servers-copy-note" role="status" aria-live="polite" hidden>/);
+  const body = js.slice(js.indexOf('function copyButton'), js.indexOf('function serverButton'));
+  assert.doesNotMatch(body, /Dirty|api\.|fetch|mutates/);
+  assert.match(js, /serversKey = key; copyNote\(''\)/);
+  assert.match(js.slice(js.indexOf('async function removeServer'), js.indexOf('async function checkAllServers')), /copyNote\(''\)/);
+});
 test('the Play helpers and the copy decision make no request', async () => {
   const calls = [], real = globalThis.fetch;
   globalThis.fetch = async url => {calls.push(url); return json({});};
