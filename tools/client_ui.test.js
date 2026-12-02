@@ -590,6 +590,14 @@ test('saved-server status and ping words carry a tone and never rely on colour',
   assert.match(html, /<th scope="col">Status<\/th><th scope="col">Last check<\/th><th scope="col">Ping<\/th><th scope="col">Rooms<\/th>/);
 });
 
+test('Play and Home show the last check\'s ping as a rounded word, only when reachable', () => {
+  const js = fs.readFileSync(path.join(__dirname, '..', 'app', 'internal', 'webui', 'assets', 'app.js'), 'utf8');
+  assert.match(js, /const ping = p\.status === 'reachable' \? pingWord\(p\.round_trip_ms\) : '';/);
+  assert.match(js, /text\('overview-play-note', [^\n]*' · Ping ' \+ ping/);
+  assert.match(js, /text\('play-check-time', [^\n]*' · Ping ' \+ ping/);
+  assert.doesNotMatch(js, /p\.round_trip_ms \+ ' ms'/);
+});
+
 test('filterRooms narrows by title or room id and free slots; nowPlaying totals players', () => {
   const rooms = [{id: 'R1', title: 'Alpha Race', current: 2, max: 4}, {id: 'zed9', title: 'Beta', current: 4, max: 4}, {id: 'R3', title: 'alpha duel', current: 0, max: 2}];
   assert.equal(ui.filterRooms(rooms, '', false).length, 3);

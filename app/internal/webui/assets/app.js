@@ -405,8 +405,9 @@
     const p = state.play, key = JSON.stringify(p); if (key === playKey) return; playKey = key;
     const label = p.status === 'reachable' ? 'Reachable' : p.status === 'unavailable' ? 'Unavailable' : 'Not checked';
     text('play-badge', label); text('overview-play-tag', statusWord(p.status)); $('overview-play-tag').className = ('tag ' + statusTone(p.status)).trim();
-    text('overview-play-note', p.checked_at ? 'Checked ' + stamp(p.checked_at) : 'Check explicitly when you are ready.');
-    text('play-check-time', p.checked_at ? 'Checked ' + stamp(p.checked_at) + (p.round_trip_ms ? ' · ' + p.round_trip_ms + ' ms' : '') : 'Nothing contacted yet.');
+    const ping = p.status === 'reachable' ? pingWord(p.round_trip_ms) : '';
+    text('overview-play-note', p.checked_at ? 'Checked ' + stamp(p.checked_at) + (ping ? ' · Ping ' + ping : '') : 'Check explicitly when you are ready.');
+    text('play-check-time', p.checked_at ? 'Checked ' + stamp(p.checked_at) + (ping ? ' · Ping ' + ping : '') : 'Nothing contacted yet.');
     text('play-message', p.message || 'This is a snapshot check. Your game connects directly.');
     text('overview-now-playing', nowPlayingLine(p));
     renderRooms();
