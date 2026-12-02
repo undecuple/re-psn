@@ -555,7 +555,7 @@
       if (e.local) { name.append(' ', node('span', 'local network address', 'tag')); }
       const buttons = node('span', undefined, 'actions');
       buttons.append(copyButton(e, addressText), serverButton('Check', e, checkServer), serverButton('Use', e, useServer), serverButton('Remove', e, removeServer));
-      return [name, address, serverStatus(e.check), e.check.status === 'unavailable' || e.check.status === 'reachable' ? stamp(e.check.checked_at) : 'Never', serverPing(e.check), e.check.status === 'reachable' ? String(e.check.rooms) : '—', buttons];
+      return [name, address, serverStatus(e.check), e.check.status === 'unavailable' || e.check.status === 'reachable' ? stamp(e.check.checked_at) : 'Never', serverPing(e.check), e.check.status === 'reachable' && !e.check.no_room_list ? String(e.check.rooms) : '—', buttons];
     });
     controls();
   }

@@ -46,6 +46,7 @@ The app is its own Go 1.26 module, `github.com/undecuple/re-psn/app`. The game s
 | `share/` | Desktop entry and icons |
 | `internal/servers/` | Saved-servers list (`servers.json`) |
 | `internal/games/` | Games list (`games.json`) |
+| `internal/history/` | Check history (`check-history.json`) |
 | `cmd/re-psn-app/` | Browser app, terminal interface and CLI commands |
 
 ## Play, Host and Both
@@ -214,7 +215,18 @@ the connection because a partial frame cannot safely be reused.
 `https://` status URL without a user name or password, and no two entries with the same server and status URL once
 host names are lower-cased and default ports dropped. The file is at most 64 KiB, mode 0600, written by atomic replacement,
 and read strictly (unknown fields, a different version or trailing data are refused). An unreadable file is reported and
-never overwritten. Last-check results are not stored. See [Saved servers](../docs/client-ui.md#saved-servers).
+never overwritten. Last-check results are not stored in this file; see Check history below. See [Saved servers](../docs/client-ui.md#saved-servers).
+
+## Check history file
+
+`check-history.json` sits beside `servers.json` and keeps the last 10 finished Check results of each saved server on this
+computer: `{"version": 1, "servers": [{"key": "...", "samples": [[time, status, ms, rooms]]}]}`, where `time` is Unix
+seconds, `status` is 0 (unavailable) or 1 (reachable), `ms` is the round trip (0 unless reachable) and `rooms` is the room
+count. The `key` is the 64-character lowercase hex SHA-256 of the saved server's address and status URL, so the file holds
+no names, room titles, error text, addresses or status URLs, and a long address makes no difference. Nothing is sent
+anywhere. At most 64 servers, 64 KiB, mode 0600, written by atomic replacement. Removing a server, or changing its
+address or status URL, deletes its history; renaming it keeps it. A file that is damaged or from a newer app is left as it is and
+history stays off. Nothing shows it yet.
 
 ## Games file
 
