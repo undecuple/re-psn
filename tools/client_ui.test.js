@@ -589,3 +589,44 @@ test('saved-server status and ping words carry a tone and never rely on colour',
   const html = fs.readFileSync(path.join(__dirname, '..', 'app', 'internal', 'webui', 'assets', 'index.html'), 'utf8');
   assert.match(html, /<th scope="col">Status<\/th><th scope="col">Last check<\/th><th scope="col">Ping<\/th><th scope="col">Rooms<\/th>/);
 });
+
+test('filterRooms narrows by title or room id and free slots; nowPlaying totals players', () => {
+  const rooms = [{id: 'R1', title: 'Alpha Race', current: 2, max: 4}, {id: 'zed9', title: 'Beta', current: 4, max: 4}, {id: 'R3', title: 'alpha duel', current: 0, max: 2}];
+  assert.equal(ui.filterRooms(rooms, '', false).length, 3);
+  assert.deepEqual(ui.filterRooms(rooms, ' ALPHA ', false).map(r => r.id), ['R1', 'R3']);
+  assert.deepEqual(ui.filterRooms(rooms, 'zed', false).map(r => r.id), ['zed9']);
+  assert.deepEqual(ui.filterRooms(rooms, '', true).map(r => r.id), ['R1', 'R3']);
+  assert.deepEqual(ui.filterRooms(rooms, 'beta', true), []);
+  assert.deepEqual(ui.filterRooms(null, 'x', true), []);
+  assert.deepEqual(ui.nowPlaying(rooms), {players: 6, rooms: 3});
+  assert.deepEqual(ui.nowPlaying([]), {players: 0, rooms: 0});
+  assert.equal(ui.nowPlaying(undefined), null);
+  assert.equal(ui.nowPlayingWords(null), 'Not checked');
+  assert.equal(ui.nowPlayingWords({players: 12, rooms: 3}), '12 players in 3 rooms (from the last check)');
+  assert.equal(ui.nowPlayingWords({players: 1, rooms: 1}), '1 player in 1 room (from the last check)');
+});
+test('room filter and now-playing ids exist and the filter sits outside the play form', () => {
+  const html = fs.readFileSync(path.join(__dirname, '../app/internal/webui/assets/index.html'), 'utf8');
+  for (const id of ['rooms-filter', 'rooms-filter-text', 'rooms-filter-free', 'rooms-filter-note', 'overview-now-playing']) assert.match(html, new RegExp('id="' + id + '"'));
+  const form = html.slice(html.indexOf('id="play-form"'), html.indexOf('</form>', html.indexOf('id="play-form"')));
+  assert.doesNotMatch(form, /rooms-filter/);
+});
+
+test('nowPlayingLine counts only a reachable check that read a room list', () => {
+  const room = {id: 'a', current: 2, max: 4}, none = 'No room list from the last check';
+  assert.equal(ui.nowPlayingLine(null), 'Not checked');
+  assert.equal(ui.nowPlayingLine({status: 'unchecked'}), 'Not checked');
+  assert.equal(ui.nowPlayingLine({status: 'unavailable', checked_at: 1, rooms: []}), none);
+  assert.equal(ui.nowPlayingLine({status: 'reachable', checked_at: 1, source: 'game_connection', titled: false, rooms: []}), none);
+  assert.equal(ui.nowPlayingLine({status: 'reachable', checked_at: 1, source: 'status_page', rooms: []}), '0 players in 0 rooms (from the last check)');
+  assert.equal(ui.nowPlayingLine({status: 'reachable', checked_at: 1, source: 'game_connection', titled: true, rooms: [room]}), '2 players in 1 room (from the last check)');
+  assert.equal(ui.nowPlayingLine({status: 'reachable', checked_at: 1, source: 'status_page', rooms: [room, {...room, current: 1}]}), '3 players in 2 rooms (from the last check)');
+  assert.equal(ui.nowPlayingLine({status: 'reachable', checked_at: 1, source: 'status_page', rooms: [{...room, current: 1}]}), '1 player in 1 room (from the last check)');
+});
+
+test('filterRooms is pure and the filter row is outside the play form', () => {
+  assert.deepEqual(ui.filterRooms([{id: 'x', title: 'T', current: 0, max: 1}], 't', true).map(r => r.id), ['x']);
+  const html = fs.readFileSync(path.join(__dirname, '..', 'app/internal/webui/assets/index.html'), 'utf8');
+  const form = html.slice(html.indexOf('<form id="play-form"'), html.indexOf('</form>', html.indexOf('<form id="play-form"')));
+  assert.ok(!form.includes('rooms-filter'));
+});

@@ -229,7 +229,7 @@
     if (typeof server !== 'string' || !plainServer(server) || (player && !plainName(player))) return '';
     return 'PS3_NET_ONLINE=1 PSNR_SERVER=' + server + (player ? ' PS3_NP_ONLINE_ID=' + player : '');
   }
-  const exported = {copyAddressNote, copyAddressLabel, statusWord, hostWord, statusTone, pingWord, pingTone, gameLine, MAX_ARCHIVE, SESSION_KEY, personal, hosting, ageWords, setupSteps, roomsNote, failureHints, copyText, lanPortFrom, lanRows, lanNote, inviteKind, inviteLoopbackOnly, inviteWanted, statusUptime, statusSummary, statusRows, statusKey, readGuard, clean, fragmentToken, takeToken, openSession, catalogBody, base64, clientAddress, localBind, selectedRelay, responseBytes, makeAPI};
+  const exported = {filterRooms, nowPlaying, nowPlayingWords, nowPlayingLine, copyAddressNote, copyAddressLabel, statusWord, hostWord, statusTone, pingWord, pingTone, gameLine, MAX_ARCHIVE, SESSION_KEY, personal, hosting, ageWords, setupSteps, roomsNote, failureHints, copyText, lanPortFrom, lanRows, lanNote, inviteKind, inviteLoopbackOnly, inviteWanted, statusUptime, statusSummary, statusRows, statusKey, readGuard, clean, fragmentToken, takeToken, openSession, catalogBody, base64, clientAddress, localBind, selectedRelay, responseBytes, makeAPI};
   if (typeof module !== 'undefined' && module.exports) module.exports = exported;
   if (typeof document === 'undefined') return;
 
@@ -355,6 +355,28 @@
     } catch {}
     return 'manual';
   }
+  // Client-side only: narrows the rooms already fetched by Check. Nothing is contacted, saved or marked as an edit.
+  function filterRooms(rooms, text, freeOnly) {
+    const q = String(text || '').trim().toLowerCase();
+    return (rooms || []).filter(r => (!q || String(r.title || '').toLowerCase().includes(q) || String(r.id || '').toLowerCase().includes(q)) && (!freeOnly || r.current < r.max));
+  }
+  // Players across the public rooms of the last Check; null when there is no snapshot.
+  function nowPlaying(rooms) {
+    if (!Array.isArray(rooms)) return null;
+    return {players: rooms.reduce((n, r) => n + (Number.isFinite(r.current) ? r.current : 0), 0), rooms: rooms.length};
+  }
+  function nowPlayingWords(np) {
+    if (!np) return 'Not checked';
+    return np.players + (np.players === 1 ? ' player in ' : ' players in ') + np.rooms + (np.rooms === 1 ? ' room' : ' rooms') + ' (from the last check)';
+  }
+  // The Home card line. Counts only when the last check was reachable and actually read a room list (a status page, or a
+  // title ID for the game connection; the same facts roomsNote uses), so a server that was not reached, or a check with
+  // no title ID or status URL, is never shown as an empty server.
+  function nowPlayingLine(p) {
+    if (!p || !p.checked_at) return 'Not checked';
+    const listed = p.status === 'reachable' && (p.source === 'status_page' || !!p.titled) && Array.isArray(p.rooms);
+    return listed ? nowPlayingWords(nowPlaying(p.rooms)) : 'No room list from the last check';
+  }
   function tableRows(id, rows, count, empty, cells) {
     const target = $(id), fragment = document.createDocumentFragment();
     for (const row of rows || []) { const tr = node('tr'); for (const value of cells(row)) { const td = node('td'); if (value instanceof Node) td.append(value); else td.textContent = clean(value); tr.append(td); } fragment.append(tr); }
@@ -369,6 +391,12 @@
   // Latency bands for the Ping column: under 100 ms is Fast, under 250 ms is OK, anything more is Slow.
   function pingWord(ms) { const n = Math.round(Number(ms)); if (!(n > 0)) return ''; return n + ' ms · ' + (n < 100 ? 'Fast' : n < 250 ? 'OK' : 'Slow'); }
   function pingTone(ms) { const n = Math.round(Number(ms)); return !(n > 0) ? '' : n < 100 ? 'tone-good' : n < 250 ? 'tone-warn' : 'tone-alert'; }
+  function renderRooms() {
+    const all = state.play.rooms || [], text_ = $('rooms-filter-text').value, free = $('rooms-filter-free').checked;
+    const shown = filterRooms(all, text_, free), filtering = !!text_.trim() || free;
+    tableRows('rooms-body', shown, 4, all.length && filtering ? 'No rooms match this filter.' : 'No room snapshot. Check a server to load its public rooms.', r => [r.id, r.title, r.current + '/' + r.max, (r.members || []).join(', ')]);
+    text('rooms-filter-note', filtering && all.length ? 'Showing ' + shown.length + ' of ' + all.length : '');
+  }
   function renderPlay() {
     const p = state.play, key = JSON.stringify(p); if (key === playKey) return; playKey = key;
     const label = p.status === 'reachable' ? 'Reachable' : p.status === 'unavailable' ? 'Unavailable' : 'Not checked';
@@ -376,7 +404,8 @@
     text('overview-play-note', p.checked_at ? 'Checked ' + stamp(p.checked_at) : 'Check explicitly when you are ready.');
     text('play-check-time', p.checked_at ? 'Checked ' + stamp(p.checked_at) + (p.round_trip_ms ? ' · ' + p.round_trip_ms + ' ms' : '') : 'Nothing contacted yet.');
     text('play-message', p.message || 'This is a snapshot check. Your game connects directly.');
-    tableRows('rooms-body', p.rooms, 4, 'No room snapshot. Check a server to load its public rooms.', r => [r.id, r.title, r.current + '/' + r.max, (r.members || []).join(', ')]);
+    text('overview-now-playing', nowPlayingLine(p));
+    renderRooms();
     const hints = failureHints(p), list = $('play-hints-list'); list.replaceChildren(...hints.map(h => node('li', h))); show('play-hints', hints.length > 0);
     const target = $('play-copy-text'); if (target.value !== clean(p.address)) target.value = clean(p.address); text('play-copy-note', ''); show('play-copy', !!p.address);
     tableRows('boards-body', p.boards, 4, 'No leaderboard snapshot available.', b => [b.title + ' / ' + b.id, b.entries, b.leader || '—', b.best || '—']);
@@ -703,6 +732,8 @@
     if (result === 'copied') { text('play-copy-note', 'Address copied.'); return; }
     field.focus(); field.select(); text('play-copy-note', 'Copying was blocked here. The address is selected: press Ctrl+C (Cmd+C on a Mac) to copy it.');
   });
+  // The rooms filter sits outside the play form, so typing in it is not an edit and never reaches the handler below.
+  $('rooms-filter').addEventListener('input', renderRooms);
   // The picker's own input event fires before its change event, while the fields still hold the old text, so it must not resync here.
   $('play-form').addEventListener('input', event => { playDirty = true; if (event.target.id !== 'play-saved-select') syncPicked(); });
   $('play-saved-select').addEventListener('change', async () => {
