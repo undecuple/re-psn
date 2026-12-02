@@ -194,7 +194,7 @@ func (s *Server) endStream(ls *liveStream) {
 // stream goes through the relay, whoever the two are, so a test can use it
 // from one network.
 func (s *Server) relayStream(target, viewer *client) bool {
-	if s.noPeer[target.commID] || s.noPeer[viewer.commID] {
+	if s.relayOffPair(target.commID, viewer.commID) {
 		return false
 	}
 	if s.relay && s.relayForce {
@@ -279,7 +279,7 @@ func (s *Server) streamLeg(conn net.Conn, t byte, p []byte) (handedOff bool) {
 	from, to := s.clients[user], s.clients[toUser] // not listed before AUTH under -require-pass connect: a stream from a connection not signed in is not found
 	ok := r.err == nil && from != nil && from.token == token && to != nil && to.commID != "" && sharesRoom(from, to)
 	noPass := ok && s.requireRelayPass && !(from.passAllows(scopeRelay, time.Now()) && to.passAllows(scopeRelay, time.Now()))
-	off := ok && (s.noPeer[from.commID] || s.noPeer[to.commID])
+	off := ok && s.relayOffPair(from.commID, to.commID)
 	var st *stream
 	var ls *liveStream
 	if ok && !off && !noPass {
@@ -432,7 +432,7 @@ func (s *Server) relayUDP(pc net.PacketConn, pkt []byte, sender *net.UDPAddr) {
 	s.mu.Lock()
 	src, dst := s.clients[from], s.clients[toID] // as above: a connection not signed in is not listed, so its datagrams are dropped as unauthorized
 	valid := src != nil && src.token == token && dst != nil && sharesRoom(src, dst)
-	off := valid && (s.noPeer[src.commID] || s.noPeer[dst.commID]) // checked before the endpoint: a listed title never has one
+	off := valid && s.relayOffPair(src.commID, dst.commID) // checked before the endpoint: a peer-off title never has one
 	noPass := valid && !off && s.requireRelayPass && !(src.passAllows(scopeRelay, time.Now()) && dst.passAllows(scopeRelay, time.Now()))
 	ok := valid && !off && !noPass && dst.udpPort != 0
 	mismatch := false

@@ -105,7 +105,7 @@ func (s *Server) serveUDP(pc net.PacketConn, now func() time.Time) error {
 		s.mu.Lock()
 		c := s.clients[id] // under -require-pass connect a player is listed only after AUTH, so before it this is a drop as "unauthorized"
 		ok = c != nil && c.commID != "" && c.token == token
-		off := ok && s.noPeer[c.commID]
+		off := ok && s.peerOff(c.commID)
 		mismatch := ok && !off && !s.udpAnySource && c.ip != [4]byte(ip)
 		if ok && !off && !mismatch {
 			copy(c.udpIP[:], ip)
@@ -118,7 +118,7 @@ func (s *Server) serveUDP(pc net.PacketConn, now func() time.Time) error {
 		}
 		s.mu.Unlock()
 		if off {
-			s.log.Debug("UDP probe ignored: the title is in -no-peer-titles", "client", id)
+			s.log.Debug("UDP probe ignored: peer traffic is off for the title (-no-peer-titles or -title-rules)", "client", id)
 			continue
 		}
 		if mismatch {

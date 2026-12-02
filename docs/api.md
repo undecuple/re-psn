@@ -121,7 +121,7 @@ client's `psnr_poll` sends a HEARTBEAT every 20 seconds.
 
 | Type | Name | Payload (after `req`) |
 |---|---|---|
-| 0x81 | HELLO_ACK | `user_id u32` `public_ip [4]` `token u32` (the token UDP PROBEs carry; 0.3 on) `flags u8` (bit 0: the server relays; 0.3 on. Clear for a title in `-no-peer-titles`, after 0.5.0. bit 1: invite-only rooms, see below; 0.4 on. bit 2: the server issues peer keys, see "Peer keys"; after 0.4. bit 3: a pass is needed to connect, `-require-pass connect`, and `token` is 0 until AUTH; a hint only, see [Connect mode](#connect-mode)) |
+| 0x81 | HELLO_ACK | `user_id u32` `public_ip [4]` `token u32` (the token UDP PROBEs carry; 0.3 on) `flags u8` (bit 0: the server relays; 0.3 on. Clear for a title in `-no-peer-titles`, after 0.5.0, or with a `-title-rules` entry with `peer` or `relay` false, after 0.10.0. bit 1: invite-only rooms, see below; 0.4 on. bit 2: the server issues peer keys, see "Peer keys"; after 0.4. bit 3: a pass is needed to connect, `-require-pass connect`, and `token` is 0 until AUTH; a hint only, see [Connect mode](#connect-mode)) |
 | 0x94 | CAPS | `bits u32` `version blob`: which features the server offers this player (bits below), and the server version text |
 | 0x93 | OK | — (to AUTH under `-require-pass connect`: `token u32`, the UDP token; read it only if 4 more bytes are there) |
 | 0x8F | ERROR | `code u32` |
@@ -134,10 +134,10 @@ client's `psnr_poll` sends a HEARTBEAT every 20 seconds.
 | 1 | scores | always: record and read scores |
 | 2 | room codes | always: invite-only rooms and join by code |
 | 3 | peer keys | always: PEER_AUTH and PEER_KEY pushes |
-| 4 | probe | the server answers a UDP PROBE from this player's P2P socket; clear for a title in `-no-peer-titles` |
-| 5 | relay | the server relays streams and datagrams for this player: `-relay` is on and the title is not in `-no-peer-titles` |
+| 4 | probe | the server answers a UDP PROBE from this player's P2P socket; clear for a title in `-no-peer-titles` or with a `-title-rules` entry with `peer` false |
+| 5 | relay | the server relays streams and datagrams for this player: `-relay` is on, the title is not in `-no-peer-titles` and its `-title-rules` entry sets neither `peer` nor `relay` false |
 | 6 | discover | the server answers LAN discovery (`-discover`) |
-| 7 | pass for relay | `-relay` and `-require-pass relay` are on and the title is not in `-no-peer-titles` (before AUTH under `-require-pass connect` this is the only bit GET_CAPS shows, and its version text is empty): the relay needs a pass (see [Sign-in passes](#sign-in-passes)); bit 5 stays clear until one with the `relay` scope is accepted |
+| 7 | pass for relay | `-relay` and `-require-pass relay` are on, the title is not in `-no-peer-titles` and its `-title-rules` entry sets neither `peer` nor `relay` false (before AUTH under `-require-pass connect` this is the only bit GET_CAPS shows, and its version text is empty): the relay needs a pass (see [Sign-in passes](#sign-in-passes)); bit 5 stays clear until one with the `relay` scope is accepted |
 
 A clear bit means the server does not offer the feature to this player. Ignore bits you do not know: later versions may add them. GET_CAPS before HELLO gets ERROR 7 (no hello). A server that predates GET_CAPS answers it with ERROR 1 (bad request); treat that as "nothing reported". The relay bit repeats HELLO_ACK's bit 0.
 

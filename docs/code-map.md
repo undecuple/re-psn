@@ -194,7 +194,7 @@ flowchart LR
 ```
 
 Relaying is opt-in (`-relay`). `relayStream` (`server/relay.go`) decides per pair whether a viewer is told to use the
-relay (never under `-no-peer-titles`, always under `-relay-force`, otherwise only when the target has probed, sits behind a NAT and is not on the viewer's
+relay (never under `-no-peer-titles` or a `-title-rules` entry with `peer` or `relay` false, via `relayOffPair`, always under `-relay-force`, otherwise only when the target has probed, sits behind a NAT and is not on the viewer's
 network; all of it needs `-relay`). The client side is `stream_leg` in `client/psnr.c`. `splice` ends a stream on idle or a write timeout; a pass that lapses or is revoked is handled outside it
 (`streamCutReason`, `rearmStreams`). The UDP side goes `serveUDP` to `relayUDP` after token, room-share, pass and source
 checks. Direct paths use PROBE and PUNCH datagrams; the server records each client's observed UDP endpoint

@@ -55,7 +55,7 @@ RE_PSN_LOG_FILE=/var/lib/psnr/re-psn.log
 | `-relay` | off unless you can give the bandwidth | See below. |
 | `-relay-idle` | keep `600` | Closes a relay stream with no bytes either way. A stream that keeps moving has no byte cap. |
 | `-relay-force` | off | A test setting. |
-| `-no-peer-titles` | list titles that use no peer traffic | Those titles get no UDP probe and no relay, so nobody can use your server to carry their traffic. |
+| `-no-peer-titles` | list titles that use no peer traffic | Those titles get no UDP probe and no relay, so nobody can use your server to carry their traffic. A `-title-rules` file does the same per title with `peer: false`, or turns off only the relay with `relay: false`. |
 | `-udp-any-source` | off | It turns off the check that a UDP probe or relayed datagram comes from the player's own address, and weakens spoof protection. Turn it on only for a known multi-WAN or carrier NAT problem. |
 | `-discover` | off | LAN discovery has no use on the internet. |
 | `-medius` | off | No Medius protocol is implemented. |
@@ -73,7 +73,7 @@ bandwidth. On a public server, think before you turn it on:
   cap. Limit it outside the process (your provider's bandwidth cap, or traffic shaping on the host) and watch `relay_bytes`
   in `/api/stats`.
 - **Anyone who joins a room can use it** with the other room members.
-- **Titles that do not need it** can be excluded with `-no-peer-titles`.
+- **Titles that do not need it** can be excluded with `-no-peer-titles`, or with `relay: false` in `-title-rules`.
 - It carries any payload that fits one UDP datagram; see [Real-time titles such as rollback](api.md#real-time-titles-such-as-rollback).
 
 Without the relay, players who cannot punch through their routers cannot connect to each other. That is a reasonable choice

@@ -25,7 +25,7 @@ test('game rules table shows the rules as written, only with a rules file, and n
   const {ruleTable} = require('../server/status.js');
   assert.equal(ruleTable({}), null); assert.equal(ruleTable({limits: {max_conns: 0}}), null);
   const t = ruleTable({limits: {title_rules_state: 'loaded', title_rules: [{defaults: true, max_player_rooms: 4}, {title: 'NPWR00002_00', label: '[Game]', peer: false, relay: true, max_rooms: 50, note: 'secret'}]}});
-  assert.match(t.header, /✓ Loaded/); assert.deepEqual(t.rows[0], ['All other games', 'Server default', 'Server default', '4', 'Server default', 'Server default']);
+  assert.match(t.header, /✓ Loaded/); assert.match(t.header, /Peer and Relay apply/); assert.deepEqual(t.rows[0], ['All other games', 'Server default', 'Server default', '4', 'Server default', 'Server default']);
   assert.deepEqual(t.rows[1], ['[Game]', '50', 'Server default', 'Server default', '✕ Off', '✓ On']); assert.doesNotMatch(JSON.stringify(t), /secret/);
   assert.match(ruleTable({limits: {title_rules_state: 'reload_failed'}}).header, /✕ Reload failed/);
 });

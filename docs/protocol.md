@@ -147,7 +147,7 @@ HELLO_ACK `flags`:
 
 | Bit | Value | Set when |
 |---|---|---|
-| 0 | 0x01 | `-relay` is on and the title is not in `-no-peer-titles` |
+| 0 | 0x01 | `-relay` is on, the title is not in `-no-peer-titles` and its `-title-rules` entry sets neither `peer` nor `relay` false |
 | 1 | 0x02 | always |
 | 2 | 0x04 | always: the server issues peer keys |
 | 3 | 0x08 | `-require-pass connect` is on; `token` is then 0 |
@@ -272,10 +272,10 @@ software version text (here `0.9.0`).
 | 1 | 0x02 | scores | always |
 | 2 | 0x04 | room codes | always |
 | 3 | 0x08 | peer keys | always |
-| 4 | 0x10 | probe | the title is not in `-no-peer-titles` |
-| 5 | 0x20 | relay | `-relay`, the title is not in `-no-peer-titles`, and, under `-require-pass relay`, this player's pass has the `relay` scope and has not lapsed |
+| 4 | 0x10 | probe | the title is not in `-no-peer-titles` and its `-title-rules` entry does not set `peer` false |
+| 5 | 0x20 | relay | `-relay`, the title is not in `-no-peer-titles`, its `-title-rules` entry sets neither `peer` nor `relay` false, and, under `-require-pass relay`, this player's pass has the `relay` scope and has not lapsed |
 | 6 | 0x40 | discover | `-discover` |
-| 7 | 0x80 | pass needed for relay | `-relay`, `-require-pass relay`, and the title is not in `-no-peer-titles` |
+| 7 | 0x80 | pass needed for relay | `-relay`, `-require-pass relay`, the title is not in `-no-peer-titles` and its `-title-rules` entry sets neither `peer` nor `relay` false |
 
 Bit 7 needs `-relay` as well as `-require-pass relay`. Under connect mode, before AUTH, `bits` is 0x80 or 0 and the
 version blob is empty; the whole set is returned after AUTH.
@@ -446,12 +446,13 @@ P2P socket so the server sees that socket's public mapping.
    repeats until a PROBE_REPLY arrives, and SHOULD repeat about every 15 s while online to keep the router mapping
    open. This interval is guidance, not a protocol rule.
 2. The server accepts the probe when: it is at least 17 bytes (bytes after 17 are ignored), the user is registered, the
-   token matches, the title is not in `-no-peer-titles`, and the source IPv4 address equals the player's TCP address
+   token matches, the title is not in `-no-peer-titles` (nor has a `-title-rules` entry with `peer` false), and the source IPv4 address equals the player's TCP address
    (unless `-udp-any-source`). It then records the probe's source address and port and `local_ip` for the player and
    answers PROBE_REPLY with the source address and port it saw.
 3. Anything else is dropped without a reply and counted under a reason (`unauthorized`, `source_mismatch`,
    `malformed`, and so on). A PROBE from an IPv6 source is counted `malformed`. Except that a probe from a player of a
-   title in `-no-peer-titles` is dropped silently and counted under no reason.
+   title in `-no-peer-titles` (or with a `-title-rules` entry with `peer` false) is dropped silently and counted under no reason. A
+   `-title-rules` entry with only `relay` false leaves the probe working.
 4. The server does not expire the record.
 
 A PUNCH sent to the server is counted `malformed` and not answered. PUNCH is for peers: a few of them sent to the address
@@ -483,7 +484,7 @@ The relay needs `-relay`. It carries game traffic between two players that share
 ### 10.1 ROUTE
 
 On join, the server sends ROUTE for each pair, both ways. Bit 0 is set for a pair when the title of neither is in
-`-no-peer-titles` and either `-relay-force` is on, or the target has probed, the probe's source address differs from the
+`-no-peer-titles` or has a `-title-rules` entry with `peer` or `relay` false, and either `-relay-force` is on, or the target has probed, the probe's source address differs from the
 `local_ip` it sent, and the two are not on one public address. A missing or unusable `local_ip` counts as different.
 ROUTE is computed at join time only and is not sent again: a member who has not probed yet when someone joins gets bit 0
 clear. A title that needs a current answer MUST work it out itself.
@@ -508,7 +509,7 @@ one.
 |---|---|
 | 1 | frame too short |
 | 2 | everything else: bad token, not a room mate, unknown or already taken `stream_id`, B did not accept in 10 s. Under connect mode an unsigned connection is not listed, so a leg from it gets 2 |
-| 9 | a well-formed leg on a server without `-relay`; or, with `-relay`, a STREAM_CONNECT that every other check allowed but whose title (the sender's or the target's) is in `-no-peer-titles`. A listed title's leg that fails an earlier check gets that check's code, 2 for example |
+| 9 | a well-formed leg on a server without `-relay`; or, with `-relay`, a STREAM_CONNECT that every other check allowed but whose title (the sender's or the target's) is in `-no-peer-titles` or has a `-title-rules` entry with `peer` or `relay` false. A listed title's leg that fails an earlier check gets that check's code, 2 for example |
 | 10 | the pass `-require-pass relay` needs is missing or lapsed, or a pass of either player no longer counts (revoked account, removed key) |
 
 A stream from a player to themselves is not rejected when they share a room with themselves (untested). The idle limit is
@@ -548,7 +549,7 @@ ERROR (0x8F): `req u32` `code u32`.
 | 6 | limit reached | a room limit or a per-player room limit; a join or SET_ROOM_DATA that would not fit one ROOM_JOINED; a failed room-code random source; a score store limit or failure |
 | 7 | no hello | any request, HEARTBEAT, AUTH, GET_CAPS and unknown types included, before HELLO; AUTH in connect mode if the connection was taken over |
 | 8 | name taken | HELLO (or AUTH under connect mode) when another address holds the name, case-insensitively |
-| 9 | no relay | a stream leg on a server without `-relay`, or a STREAM_CONNECT for a title in `-no-peer-titles` that passed every other check (see [10.2](#102-streams)) |
+| 9 | no relay | a stream leg on a server without `-relay`, or a STREAM_CONNECT for a title in `-no-peer-titles` (or with a `-title-rules` entry with `peer` or `relay` false) that passed every other check (see [10.2](#102-streams)) |
 | 10 | pass | AUTH refused (not guaranteed for the third refusal in a row, see [6.5](#65-auth-0x05)); a stream leg without the pass `-require-pass relay` needs; any request but HELLO, AUTH, HEARTBEAT, GET_CAPS before sign-in under connect mode |
 
 0 and 11 and above are unassigned. A client MUST treat an unknown code as a general failure. The C client also has

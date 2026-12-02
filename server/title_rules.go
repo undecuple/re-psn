@@ -10,8 +10,9 @@ import (
 	"strconv"
 )
 
-// Per-title rules (-title-rules FILE). This step only reads, checks and shows the file: no rule is applied to any
-// limit yet, so a server with a rules file behaves exactly like one without.
+// Per-title rules (-title-rules FILE). The peer and relay switches apply (peerOff, relayOff); the room and player
+// limits are read, checked and shown but not applied yet. Rules only turn things off: peer or relay true never
+// undoes -no-peer-titles or a relay that is off for the whole server.
 //
 // The file is one JSON object, at most maxRulesFile bytes and maxRuleTitles titles. Unknown fields, duplicate keys,
 // a wrong version, a value out of range or anything after the object reject the whole file. A zero or nil field
@@ -255,6 +256,66 @@ func (s *Server) reloadTitleRules(path string) error {
 	}
 	s.titleRules.Store(&titleRulesState{rules: r})
 	return nil
+}
+
+// rulesNow is the current rules snapshot, nil without a rules file. A decision reads it once and works from that one
+// value, so a SIGHUP reload between two reads can never combine two files; the reload applies to the next decision,
+// and what was decided before (a HELLO_ACK, a route, an open stream) stays.
+func (s *Server) rulesNow() *titleRules {
+	if st := s.titleRules.Load(); st != nil {
+		return st.rules
+	}
+	return nil
+}
+
+// ruleIn is the rule in force for a title in rs: its own entry when the file has one, else the defaults. ok is false
+// without a rules file (rs nil), or when the title has no entry and the file no defaults.
+func ruleIn(rs *titleRules, commID string) (titleRule, bool) {
+	if rs == nil {
+		return titleRule{}, false
+	}
+	if r, ok := rs.titles[commID]; ok {
+		return r, true
+	}
+	return rs.defaults, rs.hasDefaults
+}
+
+// peerRelayOffIn answers both switches for a title from one snapshot rs. peer: the server keeps out of this title's
+// peer traffic (no UDP probe, no relay, no relay route), for a title in -no-peer-titles or whose rule has peer false.
+// relay: the relay carries nothing for this title, when peer is true or the rule has relay false; the UDP probe still
+// works when only the relay is off. Whether the relay runs at all (-relay) is checked by the callers. The caller holds
+// s.mu (noPeer is read under it).
+func (s *Server) peerRelayOffIn(rs *titleRules, commID string) (peer, relay bool) {
+	r, ok := ruleIn(rs, commID)
+	peer = s.noPeer[commID] || (ok && r.Peer != nil && !*r.Peer)
+	relay = peer || (ok && r.Relay != nil && !*r.Relay)
+	return peer, relay
+}
+
+// peerRelayOff is peerRelayOffIn on the current snapshot, read once. The caller holds s.mu.
+func (s *Server) peerRelayOff(commID string) (peer, relay bool) {
+	return s.peerRelayOffIn(s.rulesNow(), commID)
+}
+
+// peerOff is the peer half of peerRelayOff. The caller holds s.mu.
+func (s *Server) peerOff(commID string) bool {
+	peer, _ := s.peerRelayOff(commID)
+	return peer
+}
+
+// relayOff is the relay half of peerRelayOff. The caller holds s.mu.
+func (s *Server) relayOff(commID string) bool {
+	_, relay := s.peerRelayOff(commID)
+	return relay
+}
+
+// relayOffPair says the relay carries nothing between titles a and b: relayOff for either, both read from one
+// snapshot. The caller holds s.mu.
+func (s *Server) relayOffPair(a, b string) bool {
+	rs := s.rulesNow()
+	_, offA := s.peerRelayOffIn(rs, a)
+	_, offB := s.peerRelayOffIn(rs, b)
+	return offA || offB
 }
 
 // titleRuleJSON is one row of the rules shown on the status page: the rules as written, never the note. Zero or

@@ -71,7 +71,7 @@ type limitsJSON struct {
 	MaxReqRate      int `json:"max_req_rate"`
 	MaxUDPRate      int `json:"max_udp_rate"`
 
-	// With -title-rules: whether the file is loaded and the rules as written (read only; no rule is applied yet).
+	// With -title-rules: whether the file is loaded and the rules as written (peer and relay apply; the limits are not applied yet).
 	TitleRulesState string          `json:"title_rules_state,omitempty"` // "loaded" or "reload_failed"
 	TitleRules      []titleRuleJSON `json:"title_rules,omitempty"`
 }

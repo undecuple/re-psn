@@ -1264,10 +1264,10 @@ the server answers `CAPS`, a `u32` of bits and a blob with its version text. The
 | `PSNR_CAP_SCORES` | 1 | always: record and read scores |
 | `PSNR_CAP_ROOM_CODES` | 2 | always: invite-only rooms and join by code |
 | `PSNR_CAP_PEER_KEYS` | 3 | always: `PEER_AUTH` and `PEER_KEY` pushes |
-| `PSNR_CAP_PROBE` | 4 | the server answers a UDP probe from this player's P2P socket; clear for a title in `-no-peer-titles` |
-| `PSNR_CAP_RELAY` | 5 | `-relay` is on and the title is not in `-no-peer-titles`; with `-require-pass relay`, only after a pass with relay scope is accepted |
+| `PSNR_CAP_PROBE` | 4 | the server answers a UDP probe from this player's P2P socket; clear for a title in `-no-peer-titles` or with a `-title-rules` entry with `peer` false |
+| `PSNR_CAP_RELAY` | 5 | `-relay` is on, the title is not in `-no-peer-titles` and has no `-title-rules` entry with `peer` or `relay` false; with `-require-pass relay`, only after a pass with relay scope is accepted |
 | `PSNR_CAP_DISCOVER` | 6 | the server answers LAN discovery (`-discover`) |
-| `PSNR_CAP_PASS_RELAY` | 7 | `-relay` plus `-require-pass relay`, and the title is not in `-no-peer-titles`: the relay needs a pass; a hint |
+| `PSNR_CAP_PASS_RELAY` | 7 | `-relay` plus `-require-pass relay`, and the title is not in `-no-peer-titles` and has no `-title-rules` entry with `peer` or `relay` false: the relay needs a pass; a hint |
 
 Bits 8 and up are reserved. A clear bit means "not offered to this player". `GET_CAPS` before HELLO gets `ERROR 7`. Under
 `-require-pass connect`, before `AUTH` is accepted `GET_CAPS` shows only bit 7 (or 0) and an empty version. A plain 0.9.0 server
@@ -1277,7 +1277,7 @@ answered `0x1f` with the version text `0.9.0`; the Python client's `caps()` retu
 ### `psnr_relay_available` is not the relay capability
 
 `psnr_relay_available(c)` reflects HELLO_ACK bit 0, which is a per-title flag ("this server relays this title": set when the server runs `-relay` and the title is not in
-`-no-peer-titles`). It is not whether **this player** may use the relay: with `-require-pass relay` bit 0 can be set while `PSNR_CAP_RELAY` is clear. Decide with the capability
+`-no-peer-titles` and has no `-title-rules` entry with `peer` or `relay` false). It is not whether **this player** may use the relay: with `-require-pass relay` bit 0 can be set while `PSNR_CAP_RELAY` is clear. Decide with the capability
 bit and treat `PSNR_CAP_PASS_RELAY` as a hint that a pass is needed. Use `psnr_relay_available` only as a fallback for a server
 that does not answer `GET_CAPS`.
 
@@ -3036,7 +3036,7 @@ The probe also shares the server's per-source UDP budget (`-max-udp-rate`, 1000 
 default), which is shared by every player behind one public address, so do not probe in a busy loop.
 
 **Why a probe gets no reply.** The server drops the packet silently unless all of these hold: it is at least 17 bytes;
-the user is registered; the token matches; the title is not in `-no-peer-titles`; and the packet's IPv4 source address
+the user is registered; the token matches; the title is not in `-no-peer-titles` and has no `-title-rules` entry with `peer` false; and the packet's IPv4 source address
 equals the address of the player's TCP connection (unless the operator started the server with `-udp-any-source`). In
 connect mode (chapter 14) a probe before AUTH is also dropped. A refused probe is counted, not answered: see the drop
 counters in section 16.5. Bytes after the 17th are ignored. A probe from a client connected over IPv6 is counted as malformed.
@@ -3173,7 +3173,7 @@ You decide. The server only advises, with the **ROUTE** push.
   TCP connection, so open the stream through the relay.
 - A title that must not relay simply never wraps a datagram and never opens a relay stream.
 
-The server sends ROUTE only if it runs with `-relay` (and neither title is in `-no-peer-titles`). It arrives through
+The server sends ROUTE only if it runs with `-relay` (and neither title is in `-no-peer-titles` or has a `-title-rules` entry with `peer` or `relay` false). It arrives through
 `psnr_poll` as type `0xA7`, request id 0, 13 bytes: `room_id` u64, `user` u32, `flags` u8. `user` is the **other**
 member the route is about, and the flags are for your view of that member. Ignore flag bits you do not know.
 
@@ -3211,7 +3211,7 @@ What a ROUTE result and the surrounding observations mean:
 | ROUTE flags `0` | Streams to that user can go direct. Computed once at join. It does not promise that a stream will work, and a stream through the relay is still served if you ask for one. |
 | ROUTE flags `1` | The target has probed, its probe came from an address different from the `local_ip` it reported (a missing `local_ip` counts as different), and the two of you are not on one public address; or the server runs `-relay-force` (testing only). |
 | ROUTE flags `0` right after a join, but the peer is behind a strict NAT | The route is computed **once**, at join. A member who had not probed yet gets bit 0 clear and nothing corrects it later. A title that needs a current answer must decide itself. |
-| No ROUTE push at all | The server runs without `-relay`, or one of the titles is in `-no-peer-titles`. |
+| No ROUTE push at all | The server runs without `-relay`, or one of the titles is in `-no-peer-titles` or has a `-title-rules` entry with `peer` or `relay` false. |
 | `psnr_relay_available` is 1 | The server has a relay. It says nothing about **you**. |
 | `PSNR_CAP_RELAY` (GET_CAPS bit 5) set | This player may use the relay now. With `-require-pass relay` it stays clear until a pass with the relay scope is accepted (chapter 14). |
 | Probe reply endpoint equals your HELLO port | Your router did not rewrite the port (or you are on loopback). |
@@ -3286,7 +3286,7 @@ the server's UDP address **from your peer socket**. The server forwards it from 
 endpoint, as `PSNR` `0x03` | `from_user` u32 | payload (9 bytes plus the payload). An empty payload is forwarded as 9 bytes.
 
 The forward happens only when the sender and the target are both registered, the token matches, they share a room, neither
-title is in `-no-peer-titles`, the passes allow it (with `-require-pass relay`), the target has probed, and the sender's
+title is in `-no-peer-titles` or has a `-title-rules` entry with `peer` or `relay` false, the passes allow it (with `-require-pass relay`), the target has probed, and the sender's
 IPv4 source equals its TCP address (unless `-udp-any-source`). Otherwise the datagram is **dropped without a reply**. The
 only evidence is a counter in `/api/stats` (section 16.5).
 
@@ -3441,7 +3441,7 @@ from the return value:
 |---|---|
 | 1 | The first frame was too short. |
 | 2 | Anything else: bad token, not a roommate, an unknown or already taken stream id, the target did not accept in 10 s, a connection that is not signed in (connect mode), or the target is not found. |
-| 9 | The server runs without `-relay`, or either title is in `-no-peer-titles`. |
+| 9 | The server runs without `-relay`, or either title is in `-no-peer-titles` or has a `-title-rules` entry with `peer` or `relay` false. |
 | 10 | A pass is needed under `-require-pass relay` and is missing or lapsed (or revoked, or the key was removed). |
 
 To find the cause, look at `GET_CAPS` (bit 5 and bit 7), then the server log. A stream between two players who share no room
@@ -4132,7 +4132,7 @@ The server writes structured text (`-log-format json` is available; `-log-file` 
 | WARN | `relay stream closed stream=N reason="pass expired"` (or `pass key removed`, `pass revoked`) | a stream ended with its pass |
 | DEBUG | `P2P socket seen client=N addr=ip:port local=ip` | the server **accepted** a probe |
 | DEBUG | `relay stream stream=N from=A to=B vport=V` | a stream was set up |
-| DEBUG | `UDP probe ignored: the title is in -no-peer-titles` | the server will not help this title with peer traffic |
+| DEBUG | `UDP probe ignored: peer traffic is off for the title (-no-peer-titles or -title-rules)` | the server will not help this title with peer traffic |
 
 UDP drops have **no per-packet log line**; read the counters instead. Some warnings are limited to one a second and then
 carry `skipped_since_last_line`. Full list: [running.md, Logging](running.md#logging).
@@ -4261,7 +4261,7 @@ This extends the short table in [integrating.md](integrating.md#troubleshooting)
 | Symptom | Likely cause | Check |
 |---|---|---|
 | `psnr_connect` returns `NULL` | a comm_id over 12 bytes or an online_id over 16 (not cut, refused); the connect policy refused (`psnr_connect_error()` is 1000); the name is taken (8); DNS or TCP failure; no HELLO_ACK in the time allowed | `psnr_connect_error()`, then the server log for `hello refused`; use a numeric IPv4 host |
-| Connected, probe never answered | probe sent from another socket than the announced one; wrong or zero token (connect mode before AUTH); the UDP source differs from the TCP address; the title is in `-no-peer-titles`; UDP blocked; rate limit | `udp_drops`, the WARN `UDP probe refused`, `verified` on the room, DEBUG `P2P socket seen` |
+| Connected, probe never answered | probe sent from another socket than the announced one; wrong or zero token (connect mode before AUTH); the UDP source differs from the TCP address; the title is in `-no-peer-titles` or has a `-title-rules` entry with `peer` false; UDP blocked; rate limit | `udp_drops`, the WARN `UDP probe refused`, `verified` on the room, DEBUG `P2P socket seen` |
 | Peers see `127.0.0.1` or a wrong address | a loopback connection; the member had not probed when you read its entry; an IPv6 client (address `0.0.0.0`) | the member-endpoint rule in section 11.3; read the entry again after the peer's probe |
 | A direct packet never arrives | the peer did not punch; a symmetric NAT; the filter dropped it before the game saw it | the receive order in section 11.5; try the relay |
 | A relayed datagram never arrives | the target never probed; no shared room; no `-relay`; a missing pass; a wrong or stale token; source mismatch | `udp_drops` (`unauthorized`, `relay_disabled`, `relay_no_pass`, `source_mismatch`); `relay_bytes` flat |

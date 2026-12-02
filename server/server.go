@@ -64,7 +64,7 @@ type Server struct {
 	relayIdle          time.Duration              // -relay-idle: close a relay stream with no bytes either way for this long (0: never)
 	lanPublic          [4]byte                    // -lan-public-addr: address announced for LAN members to viewers outside the LAN (zero: off)
 
-	titleRules atomic.Pointer[titleRulesState] // -title-rules: read and shown, not yet applied; nil without the flag (title_rules.go)
+	titleRules atomic.Pointer[titleRulesState] // -title-rules: peer and relay applied, limits only shown; nil without the flag (title_rules.go)
 
 	httpToken string // -http-token: required by the status page when set (api.go)
 
@@ -715,7 +715,7 @@ func (s *Server) helloAck(c *client, req uint32, commID string, token uint32, ex
 	w.bytes(c.ip[:])
 	w.u32(token)
 	flags := extra
-	if s.relay && !s.noPeer[commID] {
+	if s.relay && !s.relayOff(commID) {
 		flags |= 1 // the relay is available
 	}
 	flags |= 2 // invite-only rooms (room codes)
