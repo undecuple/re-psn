@@ -150,7 +150,7 @@ A clear bit means the server does not offer the feature to this player. Ignore b
 | 3 | room full |
 | 4 | not the room owner |
 | 5 | not in that room, or no such room: every room request that names a room id, except JOIN_ROOM, answers 5 for an unknown room; JOIN_ROOM answers 2; JOIN_BY_CODE answers 2 for an unknown code |
-| 6 | limit reached: the server's room limit, or the player is already in `-max-player-rooms` rooms; for a score request, the server's score store failed or a title, board or player limit was reached (see [Leaderboards](#leaderboards)); for JOIN_ROOM, JOIN_BY_CODE or SET_ROOM_DATA, the room's state would not fit one ROOM_JOINED reply (see Rooms) |
+| 6 | limit reached: the server's room limit, or the player is already in `-max-player-rooms` rooms; for CREATE_ROOM, the title's `max_rooms` or `max_player_rooms`, or a `max` above its `max_room_size`, in the operator's `-title-rules` file; for JOIN_ROOM or JOIN_BY_CODE, the title's `max_player_rooms`; for a score request, the server's score store failed or a title, board or player limit was reached (see [Leaderboards](#leaderboards)); for JOIN_ROOM, JOIN_BY_CODE or SET_ROOM_DATA, the room's state would not fit one ROOM_JOINED reply (see Rooms) |
 | 7 | no HELLO yet |
 | 8 | name taken (HELLO; under `-require-pass connect`, AUTH): another player on this server has it |
 | 9 | no relay (STREAM_*): the server runs without `-relay` |
@@ -572,7 +572,9 @@ This is a separate listener, off unless `-http` names an address (for example
 
 `/api/stats` also reports, for an operator watching a server: `version`, `relay` (whether `-relay` is on), `relay_bytes` (payload the
 relay has carried since start; not interface traffic, so it is not a bandwidth figure), `limits` (`max_rooms`, `max_player_rooms`,
-`max_conns`, `max_conns_per_addr`, `max_req_rate`, `max_udp_rate`; 0 means no limit) and `tcp_refusals` (`conns`, connections turned
+`max_conns`, `max_conns_per_addr`, `max_req_rate`, `max_udp_rate`; 0 means no limit; with `-title-rules` also `title_rules_state`,
+`loaded` or `reload_failed`, `title_rules`, the rules as written, one entry per title plus one marked `defaults`, and
+`title_rules_shown_only`, the rule fields read and shown but not applied, now `["max_players"]`) and `tcp_refusals` (`conns`, connections turned
 away because `-max-conns` were already open; `conns_per_addr`, connections turned
 away for too many from one address; `req_rate`, connections closed for sending requests too fast). Counts are since start and reset
 when the server restarts. They are aggregate: no address and no player appears in these fields. Servers before this change do not

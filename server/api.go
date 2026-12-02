@@ -71,9 +71,10 @@ type limitsJSON struct {
 	MaxReqRate      int `json:"max_req_rate"`
 	MaxUDPRate      int `json:"max_udp_rate"`
 
-	// With -title-rules: whether the file is loaded and the rules as written (peer and relay apply; the limits are not applied yet).
+	// With -title-rules: whether the file is loaded and the rules as written (peer, relay and the room limits apply; max_players is shown only).
 	TitleRulesState string          `json:"title_rules_state,omitempty"` // "loaded" or "reload_failed"
 	TitleRules      []titleRuleJSON `json:"title_rules,omitempty"`
+	TitleRulesShown []string        `json:"title_rules_shown_only,omitempty"` // fields read and shown but not applied: max_players
 }
 
 // refusalsJSON counts TCP connections turned away since start.
@@ -177,6 +178,7 @@ func (s *Server) snapshot() statsJSON {
 			st.Limits.TitleRulesState = "reload_failed"
 		}
 		st.Limits.TitleRules = ts.rules.statusRows()
+		st.Limits.TitleRulesShown = []string{"max_players"}
 	}
 	for _, c := range s.clients {
 		if c.commID != "" && c.udpPort != 0 {

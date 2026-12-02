@@ -546,7 +546,7 @@ ERROR (0x8F): `req u32` `code u32`.
 | 3 | room full | JOIN_ROOM or JOIN_BY_CODE when members equal `max` |
 | 4 | not owner | SET_ROOM_DATA, KICK_MEMBER, SET_ROOM_ACCESS by a member who is not the owner |
 | 5 | not in room | LEAVE_ROOM, SET_ROOM_DATA, ROOM_MESSAGE, KICK_MEMBER, SET_ROOM_ACCESS, GET_ROOM_ACCESS for a room that does not exist or that the caller is not in |
-| 6 | limit reached | a room limit or a per-player room limit; a join or SET_ROOM_DATA that would not fit one ROOM_JOINED; a failed room-code random source; a score store limit or failure |
+| 6 | limit reached | a room limit or a per-player room limit, the server's or a title's from `-title-rules` (`max_rooms`, `max_player_rooms`); a CREATE_ROOM `max` above the title's `max_room_size`; a join or SET_ROOM_DATA that would not fit one ROOM_JOINED; a failed room-code random source; a score store limit or failure |
 | 7 | no hello | any request, HEARTBEAT, AUTH, GET_CAPS and unknown types included, before HELLO; AUTH in connect mode if the connection was taken over |
 | 8 | name taken | HELLO (or AUTH under connect mode) when another address holds the name, case-insensitively |
 | 9 | no relay | a stream leg on a server without `-relay`, or a STREAM_CONNECT for a title in `-no-peer-titles` (or with a `-title-rules` entry with `peer` or `relay` false) that passed every other check (see [10.2](#102-streams)) |
@@ -597,7 +597,7 @@ being exactly these.
 | Outbound queue per connection | 2048 frames or 128 KiB |
 | Request rate | 200 a second per connection (`-max-req-rate`) |
 | Connections | 4096 total (`-max-conns`), 32 per address (`-max-conns-per-addr`) |
-| Rooms | 1000 total (`-max-rooms`), 8 per player (`-max-player-rooms`) |
+| Rooms | 1000 total (`-max-rooms`), 8 per player (`-max-player-rooms`); per title, lower with `-title-rules` (`max_rooms`, `max_room_size`, `max_player_rooms`) |
 | Wrong room codes | 5 per connection or 20 per address in 60 s |
 | Refused AUTH in a row | 3 |
 | Sign-in time (connect mode) | 30 s from accept |

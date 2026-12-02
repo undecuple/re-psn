@@ -64,7 +64,7 @@ type Server struct {
 	relayIdle          time.Duration              // -relay-idle: close a relay stream with no bytes either way for this long (0: never)
 	lanPublic          [4]byte                    // -lan-public-addr: address announced for LAN members to viewers outside the LAN (zero: off)
 
-	titleRules atomic.Pointer[titleRulesState] // -title-rules: peer and relay applied, limits only shown; nil without the flag (title_rules.go)
+	titleRules atomic.Pointer[titleRulesState] // -title-rules: peer, relay and room limits applied, max_players only shown; nil without the flag (title_rules.go)
 
 	httpToken string // -http-token: required by the status page when set (api.go)
 
@@ -95,6 +95,7 @@ type Server struct {
 	statsCache *snapshotCache // the status page and /api/stats share one snapshot per second (api.go); nil: every request builds its own
 
 	maxPlayerRooms int                        // rooms one player may be in at once
+	titleRooms     map[string]int             // open rooms per communication ID, under mu; kept by roomAdded and roomRemoved (title_rules.go)
 	maxConns       int                        // open connections in total, players and relay legs (0: no limit)
 	maxPerAddr     int                        // open connections per remote address
 	maxReqRate     int                        // requests per second per connection
@@ -190,6 +191,7 @@ func NewServer(maxRooms int, verbose bool) *Server {
 		maxUnauth:        defaultMaxUnauth,
 		maxUnauthPerAddr: defaultMaxUnauthPerAddr,
 		unauthByAddr:     map[string]int{},
+		titleRooms:       map[string]int{},
 		started:          time.Now(),
 
 		maxPlayerRooms: 8,

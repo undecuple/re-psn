@@ -1182,7 +1182,7 @@ treat any unknown code as a general failure.
 | `PSNR_E_ROOM_FULL` | 3 | the room is at capacity |
 | `PSNR_E_NOT_OWNER` | 4 | an owner-only request from a non-owner |
 | `PSNR_E_NOT_IN_ROOM` | 5 | every other room request that names an unknown room, or a room you are not in |
-| `PSNR_E_LIMIT` | 6 | the server's room limit (`-max-rooms`, default 1000) or the per-player limit (`-max-player-rooms`, default 8); a room state that would not fit one `ROOM_JOINED`; a score store limit or failure |
+| `PSNR_E_LIMIT` | 6 | the server's room limit (`-max-rooms`, default 1000) or the per-player limit (`-max-player-rooms`, default 8), or the title's `max_rooms`, `max_room_size` or `max_player_rooms` in the operator's `-title-rules` file; a room state that would not fit one `ROOM_JOINED`; a score store limit or failure |
 | `PSNR_E_NO_HELLO` | 7 | any request before HELLO |
 | `PSNR_E_NAME_TAKEN` | 8 | HELLO with a name held from another address |
 | `PSNR_E_NO_RELAY` | 9 | a relay request to a server without `-relay` |

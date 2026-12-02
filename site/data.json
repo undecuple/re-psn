@@ -1290,7 +1290,7 @@
    "flag": "-title-rules",
    "variable": "RE_PSN_TITLE_RULES",
    "default": "none",
-   "description": "File of per-title rules (JSON, version 1, mode 0600, read again on SIGHUP). peer and relay false turn those off for a title (never on); the room and player limits are shown but not applied yet. See [running.md](docs/running.md)"
+   "description": "File of per-title rules (JSON, version 1, mode 0600, read again on SIGHUP). peer and relay false turn those off for a title (never on); max_rooms, max_room_size and max_player_rooms apply, never above the server's own limits; max_players is shown only, not applied. See [running.md](docs/running.md)"
   },
   {
    "flag": "-pass-key-file",

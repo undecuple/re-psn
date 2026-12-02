@@ -21,18 +21,19 @@
       ['Request-rate refusals', count(refusals.req_rate)]
     ];
   }
-  // The "Game rules" table: only with a rules file. The rules are shown as written; Peer and Relay apply, the room limits not yet.
+  // The "Game rules" table: only with a rules file. The rules are shown as written; Peer, Relay and the room limits
+  // apply (never above the server's own), Players is shown only.
   function ruleTable(data) {
     const limits = data.limits || {};
     const state = limits.title_rules_state;
     if (state !== 'loaded' && state !== 'reload_failed') return null;
     const num = value => Number.isInteger(value) && value > 0 ? String(value) : 'Server default';
     const sw = value => value === true ? '✓ On' : value === false ? '✕ Off' : 'Server default';
-    const header = state === 'loaded' ? 'Rules file: ✓ Loaded (Peer and Relay apply; the room limits are not applied yet)'
-      : 'Rules file: ✕ Reload failed (still using the last good rules; Peer and Relay apply, the room limits not yet)';
+    const header = state === 'loaded' ? 'Rules file: ✓ Loaded (Peer, Relay, Rooms, Room size and Per player apply; Players is shown only, not applied)'
+      : 'Rules file: ✕ Reload failed (still using the last good rules; Peer, Relay, Rooms, Room size and Per player apply; Players is shown only)';
     const list = Array.isArray(limits.title_rules) ? limits.title_rules : [];
     const rows = list.map(r => [r.defaults === true ? 'All other games' : (typeof r.label === 'string' && r.label ? r.label : String(r.title || '')),
-      num(r.max_rooms), num(r.max_room_size), num(r.max_player_rooms), sw(r.peer), sw(r.relay)]);
+      num(r.max_rooms), num(r.max_room_size), num(r.max_player_rooms), sw(r.peer), sw(r.relay), num(r.max_players)]);
     return {header, rows};
   }
   const slots = ['page', 'surface', 'text', 'muted', 'accent', 'good', 'warn', 'bad'];
