@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/undecuple/re-psn/app/internal/client"
+	"github.com/undecuple/re-psn/app/internal/history"
 	"github.com/undecuple/re-psn/app/internal/servers"
 	"github.com/undecuple/re-psn/app/internal/tui"
 )
@@ -410,5 +411,275 @@ func TestServerImportStopsAtTheCap(t *testing.T) {
 	callUI(t, f, f.token, "/api/servers/import", map[string]string{"file": importFile}, 200)
 	if n := len(serverState(t, f).Entries); n != servers.MaxEntries {
 		t.Errorf("%d entries, want %d", n, servers.MaxEntries)
+	}
+}
+
+func TestCheckAppendsHistory(t *testing.T) {
+	st := newServerStore(filepath.Join(t.TempDir(), "re-psn.ini"))
+	e := servers.Entry{Name: "A", Server: "10.0.0.2:36100"}
+	if err := st.edit(func(l *servers.List) error { return l.Add(e) }); err != nil {
+		t.Fatal(err)
+	}
+	key := servers.Key(e)
+	st.record(key, Check{Status: "reachable", CheckedAt: time.Now().UnixMilli(), RoundTripMS: 37.6, Rooms: 3})
+	st.record(key, Check{Status: "unavailable", CheckedAt: time.Now().UnixMilli()})
+	st.record(key, Check{Status: "unchecked"})
+	st.record("other\n", Check{Status: "reachable", CheckedAt: time.Now().UnixMilli()})
+	st.flush()
+	back, err := history.Load(history.PathFor(st.path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := back.Samples(key)
+	if len(got) != 2 || got[0].MS != 38 || got[0].Rooms != 3 || got[1].Status != history.Unavailable || back.Len() != 1 {
+		t.Fatalf("samples %+v", got)
+	}
+}
+
+func TestRenameKeepsHistory(t *testing.T) {
+	st := newServerStore(filepath.Join(t.TempDir(), "re-psn.ini"))
+	e := servers.Entry{Name: "A", Server: "10.0.0.2:36100"}
+	st.edit(func(l *servers.List) error { return l.Add(e) })
+	st.record(servers.Key(e), Check{Status: "reachable", CheckedAt: time.Now().UnixMilli(), RoundTripMS: 5})
+	st.edit(func(l *servers.List) error { l.Entries[0].Name = "B"; return nil })
+	if len(st.hist.Samples(servers.Key(e))) != 1 {
+		t.Fatal("rename lost history")
+	}
+}
+
+func TestAddressEditDropsHistory(t *testing.T) {
+	st := newServerStore(filepath.Join(t.TempDir(), "re-psn.ini"))
+	e := servers.Entry{Name: "A", Server: "10.0.0.2:36100"}
+	st.edit(func(l *servers.List) error { return l.Add(e) })
+	st.record(servers.Key(e), Check{Status: "reachable", CheckedAt: time.Now().UnixMilli(), RoundTripMS: 5})
+	st.flush()
+	st.edit(func(l *servers.List) error { l.Entries[0].Server = "10.0.0.3:36100"; return nil })
+	back, err := history.Load(history.PathFor(st.path))
+	if err != nil || back.Len() != 0 || st.hist.Len() != 0 {
+		t.Fatalf("history kept: %v %d", err, back.Len())
+	}
+}
+
+func TestRemoveServerPrunesHistory(t *testing.T) {
+	st := newServerStore(filepath.Join(t.TempDir(), "re-psn.ini"))
+	a, b := servers.Entry{Name: "A", Server: "10.0.0.2:36100"}, servers.Entry{Name: "B", Server: "10.0.0.3:36100"}
+	st.edit(func(l *servers.List) error { l.Add(a); return l.Add(b) })
+	for _, e := range []servers.Entry{a, b} {
+		st.record(servers.Key(e), Check{Status: "reachable", CheckedAt: time.Now().UnixMilli(), RoundTripMS: 5})
+	}
+	st.flush()
+	st.edit(func(l *servers.List) error { l.Remove(servers.Key(a)); return nil })
+	back, _ := history.Load(history.PathFor(st.path))
+	if back.Len() != 1 || len(back.Samples(servers.Key(b))) != 1 {
+		t.Fatalf("history after remove: %d", back.Len())
+	}
+}
+
+func TestHistoryFailureDoesNotFailCheck(t *testing.T) {
+	dir := t.TempDir()
+	st := newServerStore(filepath.Join(dir, "re-psn.ini"))
+	e := servers.Entry{Name: "A", Server: "10.0.0.2:36100"}
+	st.edit(func(l *servers.List) error { return l.Add(e) })
+	var calls int
+	st.save = func(string, []byte) error { calls++; return errors.New("disk full") }
+	st.record(servers.Key(e), Check{Status: "reachable", CheckedAt: time.Now().UnixMilli(), RoundTripMS: 5})
+	st.flush()
+	if calls != 1 {
+		t.Fatalf("the save was attempted %d times, want 1", calls)
+	}
+	if v := st.view(); v.Entries[0].Check.Status != "reachable" || len(st.hist.Samples(servers.Key(e))) != 1 {
+		t.Fatal("check or memory copy lost")
+	}
+	st.flush() // still marked unsaved, so the next flush tries again
+	if calls != 2 {
+		t.Fatalf("a failed save was not retried: %d calls", calls)
+	}
+	// A real failure too: a folder where the file belongs.
+	st.save = history.WriteFile
+	os.Mkdir(st.histPath, 0o700)
+	os.WriteFile(filepath.Join(st.histPath, "x"), nil, 0o600)
+	st.flush()
+	if st.view().Entries[0].Check.Status != "reachable" {
+		t.Fatal("check lost")
+	}
+}
+
+func TestCheckAllWritesOnce(t *testing.T) {
+	f := serveUI(t)
+	saveRole(t, f, "play", nil)
+	f.server.fetch = &fakeFetch{}
+	var entries []servers.Entry
+	for i := 0; i < 5; i++ {
+		e := servers.Entry{Name: "s", Server: "h" + strconv.Itoa(i) + ".example.org:1"}
+		addServer(t, f, e.Name, e.Server, "", 200)
+		entries = append(entries, e)
+	}
+	var mu sync.Mutex
+	var saves int
+	f.server.servers.save = func(path string, b []byte) error {
+		mu.Lock()
+		saves++
+		mu.Unlock()
+		return history.WriteFile(path, b)
+	}
+	f.server.checkAll(context.Background(), entries)
+	mu.Lock()
+	n := saves
+	mu.Unlock()
+	if n != 1 {
+		t.Fatalf("a batch of %d checks saved the history %d times, want 1", len(entries), n)
+	}
+	if got := f.server.servers.hist.Len(); got != 5 {
+		t.Fatalf("%d servers have history", got)
+	}
+}
+
+func TestCancelledProbeAddsNothing(t *testing.T) {
+	st := newServerStore(filepath.Join(t.TempDir(), "re-psn.ini"))
+	e := servers.Entry{Name: "A", Server: "10.0.0.2:36100"}
+	st.edit(func(l *servers.List) error { return l.Add(e) })
+	var saves int
+	st.save = func(string, []byte) error { saves++; return nil }
+	s := &Server{servers: st, fetch: &fakeFetch{hold: time.Hour}}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, record := s.probe(ctx, e); record {
+		t.Fatal("a cancelled probe asked to be recorded")
+	}
+	s.probeAndRecord(ctx, e)
+	if n := len(st.hist.Samples(servers.Key(e))); n != 0 || st.hist.Len() != 0 || saves != 0 {
+		t.Fatalf("a cancelled probe left %d samples, %d servers, %d saves", n, st.hist.Len(), saves)
+	}
+}
+
+func TestImportReplacesPrunes(t *testing.T) {
+	st := newServerStore(filepath.Join(t.TempDir(), "re-psn.ini"))
+	a, b, c := servers.Entry{Name: "A", Server: "10.0.0.2:36100"}, servers.Entry{Name: "B", Server: "10.0.0.3:36100"}, servers.Entry{Name: "C", Server: "10.0.0.4:36100"}
+	st.edit(func(l *servers.List) error { l.Add(a); return l.Add(b) })
+	for _, e := range []servers.Entry{a, b} {
+		st.record(servers.Key(e), Check{Status: "reachable", CheckedAt: time.Now().UnixMilli(), RoundTripMS: 5})
+	}
+	st.flush()
+	// A replacing import keeps B and brings C; A is gone.
+	if err := st.edit(func(l *servers.List) error { l.Entries = []servers.Entry{b, c}; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	back, err := history.Load(history.PathFor(st.path))
+	if err != nil || back.Len() != 1 || len(back.Samples(servers.Key(b))) != 1 || len(back.Samples(servers.Key(a))) != 0 {
+		t.Fatalf("history after replace: %v %d", err, back.Len())
+	}
+}
+
+func TestHistoryWriteNeverGoesBackwards(t *testing.T) {
+	st := newServerStore(filepath.Join(t.TempDir(), "re-psn.ini"))
+	e := servers.Entry{Name: "A", Server: "10.0.0.2:36100"}
+	st.edit(func(l *servers.List) error { return l.Add(e) })
+	var wrote []int
+	st.save = func(_ string, b []byte) error { wrote = append(wrote, len(b)); return nil }
+	st.record(servers.Key(e), Check{Status: "reachable", CheckedAt: time.Now().UnixMilli(), RoundTripMS: 5})
+	st.flush()
+	st.histWritten = st.histSeq + 10 // pretend a newer snapshot is already on disk
+	st.record(servers.Key(e), Check{Status: "reachable", CheckedAt: time.Now().UnixMilli(), RoundTripMS: 6})
+	st.flush()
+	if len(wrote) != 1 {
+		t.Fatalf("an older snapshot was written over a newer one: %v", wrote)
+	}
+	// The write waits on the disk, never on the state snapshot.
+	st.histWritten = 0
+	gate, started := make(chan struct{}), make(chan struct{})
+	st.save = func(string, []byte) error { close(started); <-gate; return nil }
+	st.record(servers.Key(e), Check{Status: "reachable", CheckedAt: time.Now().UnixMilli(), RoundTripMS: 7})
+	done := make(chan struct{})
+	go func() { st.flush(); close(done) }()
+	<-started
+	viewed := make(chan struct{})
+	go func() { st.view(); close(viewed) }()
+	select {
+	case <-viewed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("view waited on the history write")
+	}
+	close(gate)
+	<-done
+}
+
+func TestBadHistoryFileTurnsHistoryOff(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "check-history.json")
+	os.WriteFile(path, []byte(`{"version":9,"servers":[]}`), 0o600)
+	st := newServerStore(filepath.Join(dir, "re-psn.ini"))
+	e := servers.Entry{Name: "A", Server: "10.0.0.2:36100"}
+	st.edit(func(l *servers.List) error { return l.Add(e) })
+	st.record(servers.Key(e), Check{Status: "reachable", CheckedAt: time.Now().UnixMilli(), RoundTripMS: 5})
+	st.flush()
+	if b, _ := os.ReadFile(path); string(b) != `{"version":9,"servers":[]}` || st.hist != nil || st.view().Entries[0].Check.Status != "reachable" {
+		t.Fatal("bad history file was touched or broke the check")
+	}
+}
+
+func TestReachableWithoutRoomListStoresNoRooms(t *testing.T) {
+	st := newServerStore(filepath.Join(t.TempDir(), "re-psn.ini"))
+	e := servers.Entry{Name: "A", Server: "10.0.0.2:36100"}
+	if err := st.edit(func(l *servers.List) error { return l.Add(e) }); err != nil {
+		t.Fatal(err)
+	}
+	key := servers.Key(e)
+	st.record(key, Check{Status: "reachable", CheckedAt: time.Now().UnixMilli(), RoundTripMS: 4, NoRoomList: true})
+	st.record(key, Check{Status: "reachable", CheckedAt: time.Now().UnixMilli(), RoundTripMS: 4, Rooms: 0})
+	got := st.hist.Samples(key)
+	if len(got) != 2 || got[0].Rooms != history.NoRooms || got[1].Rooms != 0 {
+		t.Fatalf("samples %+v", got)
+	}
+}
+
+func TestProbeWithoutRoomsIsNoRoomList(t *testing.T) {
+	srv := &Server{fetch: emptyRooms{}}
+	c, ok := srv.probe(context.Background(), servers.Entry{Server: "10.0.0.2:36100"})
+	if !ok || c.Status != "reachable" || !c.NoRoomList {
+		t.Fatalf("%+v", c)
+	}
+}
+
+type emptyRooms struct{}
+
+func (emptyRooms) Fetch(context.Context, tui.Query) (tui.Snapshot, error) {
+	return tui.Snapshot{RTT: time.Millisecond}, nil
+}
+
+func TestStaleHistoryKeysPrunedAtLoad(t *testing.T) {
+	dir := t.TempDir()
+	cfg := filepath.Join(dir, "re-psn.ini")
+	live := servers.Entry{Name: "A", Server: "10.0.0.2:36100"}
+	if err := servers.Save(servers.PathFor(cfg), &servers.List{Entries: []servers.Entry{live}}); err != nil {
+		t.Fatal(err)
+	}
+	old := &history.Store{}
+	now := time.Now().Add(-time.Minute).Unix()
+	for i := 0; i < history.MaxServers; i++ {
+		old.Add("stale"+strconv.Itoa(i), history.Sample{Time: now, Status: history.Reachable, MS: 5, Rooms: 1})
+	}
+	if err := history.Save(history.PathFor(cfg), old); err != nil {
+		t.Fatal(err)
+	}
+	st := newServerStore(cfg)
+	if st.hist.Len() != 0 {
+		t.Fatalf("stale keys kept: %d", st.hist.Len())
+	}
+	back, err := history.Load(history.PathFor(cfg))
+	if err != nil || back.Len() != 0 {
+		t.Fatalf("not written: %v %d", err, back.Len())
+	}
+	st.record(servers.Key(live), Check{Status: "reachable", CheckedAt: time.Now().UnixMilli(), RoundTripMS: 3})
+	if len(st.hist.Samples(servers.Key(live))) != 1 {
+		t.Fatal("Add never recorded")
+	}
+	// A matching file is not rewritten.
+	st.flush()
+	before, _ := os.Stat(history.PathFor(cfg))
+	time.Sleep(10 * time.Millisecond)
+	newServerStore(cfg)
+	after, _ := os.Stat(history.PathFor(cfg))
+	if !after.ModTime().Equal(before.ModTime()) {
+		t.Fatal("file rewritten with nothing pruned")
 	}
 }

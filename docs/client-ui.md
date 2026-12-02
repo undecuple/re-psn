@@ -93,7 +93,9 @@ save one further down the page. **Manage saved servers** jumps to the list below
 Nothing is contacted until you press a check button. The app never fetches a list from anywhere, and there is no central
 directory. Entries on a loopback, private or link-local address (for example `192.168.0.5:36100` or `localhost`) carry a
 "local network address" tag, so you can see when a check would reach inside your own network. A check shows reachable or
-not, when it ran and how many public rooms it saw; those results are kept in memory only. A check never sends the Play
+not, when it ran and how many public rooms it saw. The latest result is shown in the app; the last 10 results of each
+server are also kept on this computer, in a small file in the app's settings folder. That file is never sent anywhere, and
+nothing shows it yet. A check never sends the Play
 status-reader token, and **Use** forgets that token file when the status URL changes, as saving settings does. A status URL
 that answers with a redirect counts as unavailable: it is not followed.
 A check that is cut short (you close the page) records nothing, so it never replaces an earlier result. Stopping the app waits
