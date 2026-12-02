@@ -70,6 +70,10 @@ type limitsJSON struct {
 	MaxConnsPerAddr int `json:"max_conns_per_addr"`
 	MaxReqRate      int `json:"max_req_rate"`
 	MaxUDPRate      int `json:"max_udp_rate"`
+
+	// With -title-rules: whether the file is loaded and the rules as written (read only; no rule is applied yet).
+	TitleRulesState string          `json:"title_rules_state,omitempty"` // "loaded" or "reload_failed"
+	TitleRules      []titleRuleJSON `json:"title_rules,omitempty"`
 }
 
 // refusalsJSON counts TCP connections turned away since start.
@@ -166,6 +170,13 @@ func (s *Server) snapshot() statsJSON {
 		Limits: limitsJSON{MaxRooms: s.maxRooms, MaxPlayerRooms: s.maxPlayerRooms, MaxConns: s.maxConns, MaxConnsPerAddr: s.maxPerAddr,
 			MaxReqRate: s.maxReqRate, MaxUDPRate: s.maxUDPRate},
 		TCPRefusals: refusalsJSON{Conns: atomic.LoadUint64(&s.refusedTotal), ConnsPerAddr: atomic.LoadUint64(&s.refusedConns), ReqRate: atomic.LoadUint64(&s.refusedReqRate)},
+	}
+	if ts := s.titleRules.Load(); ts != nil {
+		st.Limits.TitleRulesState = "loaded"
+		if ts.reloadFailed {
+			st.Limits.TitleRulesState = "reload_failed"
+		}
+		st.Limits.TitleRules = ts.rules.statusRows()
 	}
 	for _, c := range s.clients {
 		if c.commID != "" && c.udpPort != 0 {

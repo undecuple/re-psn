@@ -21,6 +21,20 @@
       ['Request-rate refusals', count(refusals.req_rate)]
     ];
   }
+  // The "Game rules" table: only with a rules file. The rules are shown as written; none is applied to a limit yet.
+  function ruleTable(data) {
+    const limits = data.limits || {};
+    const state = limits.title_rules_state;
+    if (state !== 'loaded' && state !== 'reload_failed') return null;
+    const num = value => Number.isInteger(value) && value > 0 ? String(value) : 'Server default';
+    const sw = value => value === true ? '✓ On' : value === false ? '✕ Off' : 'Server default';
+    const header = state === 'loaded' ? 'Rules file: ✓ Loaded (shown only, not applied yet)'
+      : 'Rules file: ✕ Reload failed (still using the last good rules, which are not applied yet)';
+    const list = Array.isArray(limits.title_rules) ? limits.title_rules : [];
+    const rows = list.map(r => [r.defaults === true ? 'All other games' : (typeof r.label === 'string' && r.label ? r.label : String(r.title || '')),
+      num(r.max_rooms), num(r.max_room_size), num(r.max_player_rooms), sw(r.peer), sw(r.relay)]);
+    return {header, rows};
+  }
   const slots = ['page', 'surface', 'text', 'muted', 'accent', 'good', 'warn', 'bad'];
   const hex = value => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
   function contrast(a, b) {
@@ -63,7 +77,7 @@
     }
     return clean;
   }
-  if (typeof module !== 'undefined' && module.exports) module.exports = {contrast, colourError, settings, parseStats, statusRole, hostRows};
+  if (typeof module !== 'undefined' && module.exports) module.exports = {contrast, colourError, settings, parseStats, statusRole, hostRows, ruleTable};
   if (typeof document === 'undefined') return;
 
   const root = document.documentElement;
@@ -177,6 +191,17 @@
       dt.textContent = label; dd.textContent = value; row.append(dt, dd); fragment.append(row);
     }
     byID('host-metrics').replaceChildren(fragment);
+    const rules = ruleTable(data), panel = byID('rules-panel');
+    panel.hidden = !rules;
+    if (!rules) return;
+    byID('rules-state').textContent = rules.header;
+    const body = document.createDocumentFragment();
+    for (const values of rules.rows) {
+      const tr = document.createElement('tr');
+      values.forEach((value, i) => { const td = document.createElement('td'); td.textContent = value; if (i === 0) td.className = 'identifier'; tr.append(td); });
+      body.append(tr);
+    }
+    byID('rules-body').replaceChildren(body);
   }
   tabs.forEach((tab, index) => {
     tab.addEventListener('click', () => selectTab(tab));

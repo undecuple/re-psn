@@ -1275,6 +1275,12 @@
    "description": "Comma-separated communication IDs of titles that use no peer traffic. For their players the server answers no UDP probe, relays nothing and routes nothing, and HELLO_ACK says the relay is off; rooms and scores work as usual. Other titles are unaffected; not in v0.5.0"
   },
   {
+   "flag": "-title-rules",
+   "variable": "RE_PSN_TITLE_RULES",
+   "default": "none",
+   "description": "File of per-title rules (JSON, version 1, mode 0600, read again on SIGHUP). Read, checked and shown on the status page only; no rule is applied to a limit yet. See [running.md](docs/running.md)"
+  },
+  {
    "flag": "-pass-key-file",
    "variable": "RE_PSN_PASS_KEY_FILE",
    "default": "none",

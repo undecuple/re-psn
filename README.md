@@ -413,7 +413,7 @@ re-psn runs with no settings at all. [docs/running.md](docs/running.md) has the 
 
 ### Settings
 
-Each of the 44 flags can also be set as a `RE_PSN_<FLAG>` variable. A flag on the command line wins, then the variable; a value
+Each of the 45 flags can also be set as a `RE_PSN_<FLAG>` variable. A flag on the command line wins, then the variable; a value
 that does not parse stops the server at start.
 
 <details>
@@ -449,6 +449,7 @@ Variables are upper case, with dashes as underscores. Defaults are those of `./r
 | `-relay-idle` | `RE_PSN_RELAY_IDLE` | `600` | With `-relay`, close a relay stream after this many seconds with no bytes in either direction (0: never); not in v0.5.0 |
 | `-relay-force` | `RE_PSN_RELAY_FORCE` | off | With `-relay`, send every stream through the relay, even between players who could connect directly. For testing the relay from one network; uses the host's bandwidth |
 | `-no-peer-titles` | `RE_PSN_NO_PEER_TITLES` | none | Comma-separated communication IDs of titles that use no peer traffic. For their players the server answers no UDP probe, relays nothing and routes nothing, and HELLO_ACK says the relay is off; rooms and scores work as usual. Other titles are unaffected; not in v0.5.0 |
+| `-title-rules` | `RE_PSN_TITLE_RULES` | none | File of per-title rules (JSON, version 1, mode 0600, read again on SIGHUP). Read, checked and shown on the status page only; no rule is applied to a limit yet. See [running.md](docs/running.md) |
 | `-pass-key-file` | `RE_PSN_PASS_KEY_FILE` | none | File of public keys that sign-in passes are checked against (one `<kid> <base64url key>` per line, mode 0600, read again on SIGHUP); needs `-pass-issuer` and `-pass-audience`. See [Sign-in passes](docs/api.md#sign-in-passes) |
 | `-pass-issuer` | `RE_PSN_PASS_ISSUER` | none | The issuer a pass must carry exactly (needs `-pass-key-file`) |
 | `-pass-audience` | `RE_PSN_PASS_AUDIENCE` | none | The audience a pass must carry exactly, so a pass made for another server is refused (needs `-pass-key-file`) |

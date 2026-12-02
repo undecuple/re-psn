@@ -48,6 +48,15 @@
       <div class="file-head"><h2 id="host-heading"><span aria-hidden="true">// </span>Host observation</h2><span>read-only · no administrative authority</span></div>
       <p class="host-note">Selecting Host changes this browser's view only. Starting, stopping and configuring a server require its operator's local controls.</p>
       <dl id="host-metrics" class="host-metrics"><div><dt>Snapshot</dt><dd>Refresh to load host counters.</dd></div></dl>
+      <div id="rules-panel" hidden>
+        <div class="file-head"><h2 id="rules-heading"><span aria-hidden="true">// </span>Game rules</h2><span id="rules-state"></span></div>
+        <div class="table-scroll" role="region" aria-label="Game rules table" tabindex="0">
+          <table><caption class="sr-only">Rules per game from the rules file</caption>
+            <thead><tr><th scope="col">Game</th><th scope="col">Rooms</th><th scope="col">Room size</th><th scope="col">Per player</th><th scope="col">Peer</th><th scope="col">Relay</th></tr></thead>
+            <tbody id="rules-body"></tbody>
+          </table>
+        </div>
+      </div>
     </section>
     <div id="overview-view" role="tabpanel" aria-labelledby="overview-tab" tabindex="0">
     <section id="rooms-panel" aria-labelledby="rooms-heading" tabindex="0">

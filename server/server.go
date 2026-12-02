@@ -63,6 +63,8 @@ type Server struct {
 	relayIdle          time.Duration              // -relay-idle: close a relay stream with no bytes either way for this long (0: never)
 	lanPublic          [4]byte                    // -lan-public-addr: address announced for LAN members to viewers outside the LAN (zero: off)
 
+	titleRules atomic.Pointer[titleRulesState] // -title-rules: read and shown, not yet applied; nil without the flag (title_rules.go)
+
 	httpToken string // -http-token: required by the status page when set (api.go)
 
 	lifeMu   sync.Mutex
