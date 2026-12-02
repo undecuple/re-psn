@@ -25,8 +25,9 @@ import (
 const FileName = "servers.json"
 
 const (
-	// Version is the file format version.
-	Version = 1
+	// Version is the file format version that supports watching rooms.
+	Version               = 2
+	versionWithoutPartner = 1
 	// MaxEntries is the most servers a list may hold.
 	MaxEntries = 64
 	// MaxFileBytes is the largest list file the app reads or imports.
@@ -35,11 +36,12 @@ const (
 	MaxNameRunes = 64
 )
 
-// Entry is one server. StatusURL may be empty.
+// Entry is one server. StatusURL may be empty unless Partner is set.
 type Entry struct {
 	Name      string `json:"name"`
 	Server    string `json:"server"`
 	StatusURL string `json:"status_url,omitempty"`
+	Partner   bool   `json:"partner,omitempty"`
 }
 
 // List is the user's servers, in the order they were added.
@@ -60,7 +62,9 @@ func Key(e Entry) string { return e.Server + "\n" + e.StatusURL }
 // case without a trailing dot; in the status URL the scheme in lower case and the default port (80 for http, 443 for https)
 // dropped. A field it cannot parse is only trimmed, and Validate then rejects it.
 func Normalize(e Entry) Entry {
-	e = Entry{Name: strings.TrimSpace(e.Name), Server: strings.TrimSpace(e.Server), StatusURL: strings.TrimSpace(e.StatusURL)}
+	e.Name = strings.TrimSpace(e.Name)
+	e.Server = strings.TrimSpace(e.Server)
+	e.StatusURL = strings.TrimSpace(e.StatusURL)
 	if host, port, err := net.SplitHostPort(e.Server); err == nil {
 		e.Server = net.JoinHostPort(strings.TrimSuffix(strings.ToLower(host), "."), canonPort(port))
 	}
@@ -110,12 +114,19 @@ func Validate(e Entry) error {
 	if err := config.ValidateServer(e.Server); err != nil {
 		return err
 	}
+	if e.Partner && e.StatusURL == "" {
+		return errors.New("watching rooms requires a status URL")
+	}
 	if e.StatusURL != "" {
 		if err := config.ValidateURL(e.StatusURL); err != nil {
 			return err
 		}
-		if u, err := url.Parse(e.StatusURL); err != nil || u.User != nil {
+		u, err := url.Parse(e.StatusURL)
+		if err != nil || u.User != nil {
 			return errors.New("the status URL must not contain a user name or password")
+		}
+		if e.Partner && u.Scheme != "https" && !LocalNetwork(Entry{StatusURL: e.StatusURL}) {
+			return errors.New("watching rooms requires an HTTPS status URL outside your local network")
 		}
 	}
 	return nil
@@ -195,7 +206,7 @@ func localHost(h string) bool {
 	return ip != nil && (ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified())
 }
 
-// Parse reads a list from r. It accepts only this package's own format: the right version, known fields only, valid
+// Parse reads a list from r. It accepts only this package's own format: versions 1 and 2, known fields only, valid
 // entries, no duplicates, at most MaxEntries entries and MaxFileBytes bytes, and nothing after the JSON value.
 func Parse(r io.Reader) (*List, error) {
 	data, err := io.ReadAll(io.LimitReader(r, MaxFileBytes+1))
@@ -207,7 +218,13 @@ func Parse(r io.Reader) (*List, error) {
 	}
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
-	var f fileFormat
+	var f struct {
+		Version int `json:"version"`
+		Servers []struct {
+			Entry
+			PartnerValue json.RawMessage `json:"partner"` // Detect presence even when the value is false or null.
+		} `json:"servers"`
+	}
 	if err := dec.Decode(&f); err != nil {
 		return nil, fmt.Errorf("the server list is not valid: %w", err)
 	}
@@ -217,15 +234,25 @@ func Parse(r io.Reader) (*List, error) {
 	if _, err := dec.Token(); err != io.EOF {
 		return nil, errors.New("the server list has data after its end")
 	}
-	if f.Version != Version {
-		return nil, fmt.Errorf("the server list has version %d; this app reads version %d", f.Version, Version)
+	if f.Version != versionWithoutPartner && f.Version != Version {
+		return nil, fmt.Errorf("the server list has version %d; this app reads versions %d and %d", f.Version, versionWithoutPartner, Version)
 	}
 	if len(f.Servers) > MaxEntries {
 		return nil, fmt.Errorf("the server list holds more than %d servers", MaxEntries)
 	}
 	l := &List{}
-	for i, e := range f.Servers {
-		e = Normalize(e)
+	for i, saved := range f.Servers {
+		e := Normalize(saved.Entry)
+		if saved.PartnerValue != nil {
+			if f.Version == versionWithoutPartner {
+				return nil, fmt.Errorf("server %d has a room watching setting that requires version %d", i+1, Version)
+			}
+			var partner *bool
+			if err := json.Unmarshal(saved.PartnerValue, &partner); err != nil || partner == nil {
+				return nil, fmt.Errorf("server %d has an invalid room watching setting", i+1)
+			}
+			e.Partner = *partner
+		}
 		if err := Validate(e); err != nil {
 			return nil, fmt.Errorf("server %d: %w", i+1, err)
 		}
@@ -243,7 +270,14 @@ func (l *List) Marshal() ([]byte, error) {
 	if servers == nil {
 		servers = []Entry{}
 	}
-	b, err := json.MarshalIndent(fileFormat{Version: Version, Servers: servers}, "", "  ")
+	version := versionWithoutPartner
+	for _, e := range servers {
+		if e.Partner {
+			version = Version
+			break
+		}
+	}
+	b, err := json.MarshalIndent(fileFormat{Version: version, Servers: servers}, "", "  ")
 	if err != nil {
 		return nil, err
 	}

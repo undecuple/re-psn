@@ -258,7 +258,7 @@
   }
   // Home's Check never reads the Play page's unsaved boxes: with unsaved or invalid edits it sends the person to Play instead.
   const homeCheckGate = (dirty, valid) => dirty || !valid ? 'go-play' : 'check';
-  const exported = {homeCheckGate, filterRooms, nowPlaying, nowPlayingWords, nowPlayingLine, copyAddressNote, copyAddressLabel, statusWord, hostWord, statusTone, pingWord, pingTone, gameLine, MAX_ARCHIVE, SESSION_KEY, personal, hosting, ageWords, historyLine, historySpark, historySparkLabel, historyAge, historyClearWords, setupSteps, roomsNote, failureHints, copyText, lanPortFrom, lanRows, lanNote, inviteKind, inviteLoopbackOnly, inviteWanted, statusUptime, statusSummary, statusRows, statusKey, readGuard, clean, fragmentToken, takeToken, openSession, catalogBody, base64, clientAddress, localBind, selectedRelay, responseBytes, makeAPI};
+  const exported = {homeCheckGate, filterRooms, nowPlaying, nowPlayingWords, nowPlayingLine, copyAddressNote, copyAddressLabel, statusWord, hostWord, statusTone, pingWord, pingTone, gameLine, MAX_ARCHIVE, SESSION_KEY, personal, hosting, ageWords, historyLine, historySpark, historySparkLabel, historyAge, historyClearWords, setupSteps, roomsNote, failureHints, copyText, lanPortFrom, lanRows, lanNote, inviteKind, inviteLoopbackOnly, inviteWanted, statusUptime, statusSummary, statusRows, statusKey, readGuard, clean, fragmentToken, takeToken, openSession, catalogBody, base64, clientAddress, localBind, selectedRelay, responseBytes, makeAPI, serverFormBody};
   if (typeof module !== 'undefined' && module.exports) module.exports = exported;
   if (typeof document === 'undefined') return;
 
@@ -558,6 +558,28 @@
   }
   const savedServers = () => state.servers || {entries: [], error: '', max: 64};
   const ref = e => ({server: e.server, status_url: e.status_url || ''});
+  let editingServer = null;
+  function serverFormBody({name, server, statusURL, watching}, replace) {
+    const body = {name: name.trim(), server: server.trim(), status_url: statusURL.trim(), partner: watching};
+    if (replace) body.replace = replace;
+    return body;
+  }
+  function resetServerForm() {
+    editingServer = null;
+    $('servers-form').reset();
+    text('server-save', 'Add server');
+    show('server-edit-cancel', false);
+  }
+  function editServer(e) {
+    editingServer = ref(e);
+    $('server-name').value = e.name;
+    $('server-address').value = e.server;
+    $('server-status-url').value = editingServer.status_url;
+    $('server-watch-rooms').checked = e.partner === true;
+    text('server-save', 'Save changes');
+    show('server-edit-cancel', true);
+    $('server-name').focus();
+  }
   function serverStatus(c) { return node('span', statusWord(c.status), statusTone(c.status)); }
   function serverPing(c) { const word = c.status === 'reachable' ? pingWord(c.round_trip_ms) : ''; return word ? node('span', word, pingTone(c.round_trip_ms)) : '—'; }
   // The words shown after Copy address: what was copied, or how to copy by hand when the browser refused.
@@ -596,8 +618,10 @@
     tableRows('servers-body', list.entries, 8, 'No saved servers yet. Add one above.', e => {
       const name = node('span', e.name), address = node('span'), addressText = node('span', e.server); address.append(addressText); if (e.status_url) { address.append(node('br'), node('span', e.status_url, 'muted')); }
       if (e.local) { name.append(' ', node('span', 'local network address', 'tag')); }
+      if (e.partner) { name.append(node('br'), node('span', 'Watching rooms')); }
       const buttons = node('span', undefined, 'actions');
-      buttons.append(copyButton(e, addressText), serverButton('Check', e, checkServer), serverButton('Use', e, useServer), serverButton('Remove', e, removeServer));
+      const edit = serverButton('Edit', e, editServer); edit.setAttribute('aria-label', 'Edit ' + clean(e.name));
+      buttons.append(copyButton(e, addressText), serverButton('Check', e, checkServer), serverButton('Use', e, useServer), edit, serverButton('Remove', e, removeServer));
       if (historyCount(e.history)) { const clear = serverButton('Clear', e, clearServerHistory); clear.setAttribute('aria-label', 'Clear check history of ' + clean(e.name)); buttons.append(clear); }
       return [name, address, serverStatus(e.check), e.check.status === 'unavailable' || e.check.status === 'reachable' ? stamp(e.check.checked_at) : 'Never', serverPing(e.check), e.check.status === 'reachable' && !e.check.no_room_list ? String(e.check.rooms) : '—', serverHistory(e.history), buttons];
     });
@@ -846,7 +870,18 @@
   $('friend-request-form').addEventListener('submit', e => { e.preventDefault(); friendAction('request', $('friend-id').value.trim()); });
   submit('export-form', async () => { try { const passphrase = $('export-passphrase').value; if (passphrase !== $('export-confirm').value) throw new Error('The passphrases do not match.'); const bytes = await api.export(passphrase), url = URL.createObjectURL(new Blob([bytes], {type: 'application/octet-stream'})), link = node('a'); link.href = url; link.download = 're-psn-profile.backup'; document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000); message('Encrypted backup downloaded. Keep its passphrase separately.'); return null; } finally { $('export-passphrase').value = ''; $('export-confirm').value = ''; } });
   submit('restore-form', async () => { try { const file = $('restore-file').files[0]; if (!file || file.size > MAX_ARCHIVE) throw new Error('Choose a bounded encrypted profile backup.'); const archive = base64(new Uint8Array(await file.arrayBuffer())); const result = await api.post('/api/profile/restore', {archive, passphrase: $('restore-passphrase').value}); $('restore-file').value = ''; return result; } finally { $('restore-passphrase').value = ''; } });
-  submit('servers-form', async () => { const next = await api.post('/api/servers/add', {name: $('server-name').value.trim(), server: $('server-address').value.trim(), status_url: $('server-status-url').value.trim()}); for (const id of ['server-name', 'server-address', 'server-status-url']) $(id).value = ''; return next; });
+  submit('servers-form', async () => {
+    const body = serverFormBody({
+      name: $('server-name').value,
+      server: $('server-address').value,
+      statusURL: $('server-status-url').value,
+      watching: $('server-watch-rooms').checked
+    }, editingServer);
+    const next = await api.post('/api/servers/add', body);
+    resetServerForm();
+    return next;
+  });
+  $('server-edit-cancel').addEventListener('click', () => { resetServerForm(); $('server-name').focus(); });
   submit('games-form', async () => {
     const entries = savedServers().entries || [], chosen = $('game-server').value, e = chosen === '' ? null : entries[Number(chosen)];
     if (!e) throw new Error('Choose one of your saved servers for this game.');

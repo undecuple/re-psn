@@ -80,8 +80,21 @@ the browser refuses, it selects the address and tells you to press Ctrl+C (Cmd+C
 setting. **Export list** downloads the list as a small JSON file, and **Import a list** reads one
 back (yours on another computer, or one a friend sent): a confirmation first says how many entries it will add and how many it
 skips because they are already in your list or the list is full. Imported entries are added as "Not checked"; import contacts
-no server. A file that is not a valid list (an unknown field, another version, a bad address, a status URL with a password, a
+no server. A file that is not a valid list (an unknown field, an unsupported version, a bad address, a status URL with a password, a
 duplicate, more than 64 entries or 64 KiB) is refused whole and changes nothing.
+
+Use **Edit** on a row to change a saved server in place; **Cancel** leaves it as it was. A name change keeps the server's
+last check and check history. Changing its game server address or status URL makes it a different entry: its last check and
+its check history are deleted, and it shows "Not checked" until the next Check. Games that use the server move to the new
+address and status URL, so their **Use** keeps working. A game needs a plain address (letters, digits, dots, dashes, colons
+and square brackets), so an edit to any other address is refused while a game uses that server.
+
+When adding or editing a server, **Show this server's rooms** saves your choice and marks the row "Watching rooms". Nothing
+reads that choice yet: it contacts no server and shows no new rooms. The box starts unchecked for new entries. It requires an
+HTTPS status URL and also accepts HTTP if the status URL is on your local network. **Import a list** leaves the box
+unchecked for each imported server. While any entry has the box checked, `servers.json` and an exported list are written as
+version 2, which older app builds refuse whole (they report the saved servers as unreadable and leave the file unchanged).
+Uncheck every box before going back to an older build or sending your list to someone who uses one.
 
 Once you have saved a server, the Play form also has a **Fill from a saved server** drop-down above the Game server box. Choosing an
 entry fills the Game server and Optional status URL boxes (an entry with no status URL clears that box) and says so; it

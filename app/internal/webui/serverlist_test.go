@@ -103,6 +103,53 @@ func TestServerListAddRemoveAndPersist(t *testing.T) {
 	}
 }
 
+func TestEditKeepsOrDropsPartner(t *testing.T) {
+	f := serveUI(t)
+	saveRole(t, f, "play", nil)
+	ff := &fakeFetch{}
+	f.server.fetch = ff
+	e := servers.Entry{Name: "Watch", Server: "play.example.org:36100", StatusURL: "https://play.example.org/status", Partner: true}
+	callUI(t, f, f.token, "/api/servers/add", e, 200)
+	check := func(want servers.Entry) {
+		t.Helper()
+		if rows := serverState(t, f).Entries; len(rows) != 1 || rows[0].Entry != want || rows[0].Check.Status != "unchecked" {
+			t.Fatalf("list has %+v, want %+v without a check", rows, want)
+		}
+		if rows := newServerStore(f.server.opts.ConfigPath).view().Entries; len(rows) != 1 || rows[0].Entry != want {
+			t.Fatalf("reloaded %+v, want %+v", rows, want)
+		}
+	}
+	check(e)
+	edit := map[string]any{
+		"replace": serverRef{Server: e.Server, StatusURL: e.StatusURL},
+		"name":    "Renamed", "server": e.Server, "status_url": "https://play.example.org/new-status",
+	}
+	callUI(t, f, f.token, "/api/servers/add", edit, 200)
+	e.Name, e.StatusURL = "Renamed", "https://play.example.org/new-status"
+	check(e)
+
+	edit["replace"] = serverRef{Server: e.Server, StatusURL: e.StatusURL}
+	edit["status_url"] = "http://play.example.org/new-status"
+	// Without a partner field the edit keeps watching on, so a public HTTP status URL is refused too.
+	if b := callUI(t, f, f.token, "/api/servers/add", edit, 400); !strings.Contains(string(b), "requires an HTTPS status URL") {
+		t.Errorf("want a plain HTTPS requirement when the kept choice is on, got %s", b)
+	}
+	check(e)
+	edit["partner"] = true
+	b := callUI(t, f, f.token, "/api/servers/add", edit, 400)
+	if !strings.Contains(string(b), "requires an HTTPS status URL") {
+		t.Errorf("want a plain HTTPS requirement, got %s", b)
+	}
+	check(e)
+	edit["partner"] = false
+	callUI(t, f, f.token, "/api/servers/add", edit, 200)
+	e.StatusURL, e.Partner = "http://play.example.org/new-status", false
+	check(e)
+	if len(ff.queries) != 0 {
+		t.Errorf("adding or editing contacted %d servers", len(ff.queries))
+	}
+}
+
 func TestServerListNeedsTokenAndPlayRole(t *testing.T) {
 	f := serveUI(t)
 	saveRole(t, f, "host", nil)
@@ -378,11 +425,35 @@ func TestServerImportPreviewsThenAddsAndContactsNothing(t *testing.T) {
 	callUI(t, f, f.token, "/api/servers/import", map[string]string{"file": importFile}, 400) // nothing new left
 }
 
+func TestImportClearsPartner(t *testing.T) {
+	f := serveUI(t)
+	saveRole(t, f, "play", nil)
+	ff := &fakeFetch{}
+	f.server.fetch = ff
+	const file = `{"version":2,"servers":[{"name":"Watch","server":"play.example.org:36100","status_url":"https://play.example.org/status","partner":true}]}`
+	request := map[string]string{"file": file}
+	var preview map[string]int
+	if err := json.Unmarshal(callUI(t, f, f.token, "/api/servers/preview", request, 200), &preview); err != nil || preview["add"] != 1 {
+		t.Fatalf("preview %v, %v; want one addition", preview, err)
+	}
+	callUI(t, f, f.token, "/api/servers/import", request, 200)
+	if rows := serverState(t, f).Entries; len(rows) != 1 || rows[0].Partner || rows[0].Check.Status != "unchecked" {
+		t.Fatalf("imported rows %+v, want one unchecked entry with watching off", rows)
+	}
+	b, err := os.ReadFile(servers.PathFor(f.server.opts.ConfigPath))
+	if err != nil || !strings.Contains(string(b), `"version": 1`) || strings.Contains(string(b), `"partner"`) {
+		t.Fatalf("saved list %s, %v; want version 1 with watching off", b, err)
+	}
+	if len(ff.queries) != 0 {
+		t.Errorf("import and preview contacted %d servers", len(ff.queries))
+	}
+}
+
 func TestServerImportRefusesBadFilesAndChangesNothing(t *testing.T) {
 	f := serveUI(t)
 	saveRole(t, f, "play", nil)
 	addServer(t, f, "Old", "old.example.org:1", "", 200)
-	bad := []string{``, `nope`, `{"version": 2, "servers": []}`, `{"version": 1, "servers": [{"name":"a","server":"h:1","token_file":"/x"}]}`,
+	bad := []string{``, `nope`, `{"version": 3, "servers": []}`, `{"version": 1, "servers": [{"name":"a","server":"h:1","token_file":"/x"}]}`,
 		`{"version": 1, "servers": [{"name":"a","server":"h:1","status_url":"https://u:p@h/s"}]}`,
 		`{"version": 1, "servers": [{"name":"a","server":"h:1"},{"name":"b","server":"H:1"}]}`,
 		`{"version": 1, "servers": []} trailing`, `{"version": 1, "servers": [], "pad": "` + strings.Repeat("x", servers.MaxFileBytes) + `"}`}

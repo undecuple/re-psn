@@ -130,3 +130,41 @@ func TestGameRefusesAServerThatIsNotPlain(t *testing.T) {
 		t.Errorf("a game was added for a server that is not plain: %+v", l.Entries)
 	}
 }
+
+func TestServerEditMovesItsGames(t *testing.T) {
+	f := serveUI(t)
+	saveRole(t, f, "play", map[string]any{"name": "Original1", "server": "old.example.org:1"})
+	addServer(t, f, "A", "play.example.org:36100", "https://play.example.org/status", 200)
+	addServer(t, f, "B", "other.example.org:1", "", 200)
+	addGame(t, f, "Uses A", "play.example.org:36100", "https://play.example.org/status", "", 200)
+	addGame(t, f, "Uses B", "other.example.org:1", "", "", 200)
+	edit := func(server, statusURL string, want int) []byte {
+		t.Helper()
+		return callUI(t, f, f.token, "/api/servers/add", map[string]any{
+			"replace": serverRef{Server: "play.example.org:36100", StatusURL: "https://play.example.org/status"},
+			"name":    "A", "server": server, "status_url": statusURL,
+		}, want)
+	}
+	// A game's server must stay plain, so this edit is refused and changes nothing.
+	if b := edit("a;b.example.org:1", "https://play.example.org/status", 400); !strings.Contains(string(b), "A game uses this server") {
+		t.Errorf("want the game named as the reason, got %s", b)
+	}
+	if rows := serverState(t, f).Entries; rows[0].Server != "play.example.org:36100" {
+		t.Fatalf("a refused edit changed the list: %+v", rows)
+	}
+	edit("Play.Example.org:36100", "https://play.example.org/new-status", 200)
+	l := gameState(t, f)
+	if len(l.Entries) != 2 || l.Entries[0].StatusURL != "https://play.example.org/new-status" || l.Entries[0].Server != "play.example.org:36100" || l.Entries[0].ServerName != "A" {
+		t.Fatalf("the game did not follow the edit: %+v", l.Entries)
+	}
+	if l.Entries[1].Server != "other.example.org:1" || l.Entries[1].ServerName != "B" {
+		t.Fatalf("another server's game changed: %+v", l.Entries[1])
+	}
+	if again := newGameStore(f.server.opts.ConfigPath).view(f.server.servers); again.Entries[0].StatusURL != "https://play.example.org/new-status" {
+		t.Errorf("not persisted: %+v", again.Entries)
+	}
+	callUI(t, f, f.token, "/api/games/use", map[string]string{"name": "Uses A"}, 200)
+	if v := f.server.file.Settings; v.Server != "play.example.org:36100" || v.StatusURL != "https://play.example.org/new-status" {
+		t.Errorf("Use after the edit: %+v", v)
+	}
+}
