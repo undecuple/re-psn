@@ -544,3 +544,22 @@ test('Home is the first page, every nav button has its page, and the status word
   assert.equal(ui.hostWord(true), '● Running');
   assert.equal(ui.hostWord(false), '○ Not running');
 });
+
+test('saved-server status and ping words carry a tone and never rely on colour', () => {
+  assert.equal(ui.statusTone('reachable'), 'tone-good');
+  assert.equal(ui.statusTone('unavailable'), 'tone-alert');
+  assert.equal(ui.statusTone(''), '');
+  assert.equal(ui.pingWord(18.4), '18 ms · Fast');
+  assert.equal(ui.pingWord(99.4), '99 ms · Fast');
+  assert.equal(ui.pingWord(100), '100 ms · OK');
+  assert.equal(ui.pingWord(249), '249 ms · OK');
+  assert.equal(ui.pingWord(250), '250 ms · Slow');
+  assert.equal(ui.pingWord(0), '');
+  assert.equal(ui.pingWord(undefined), '');
+  assert.equal(ui.pingTone(18), 'tone-good');
+  assert.equal(ui.pingTone(120), 'tone-warn');
+  assert.equal(ui.pingTone(900), 'tone-alert');
+  assert.equal(ui.pingTone(0), '');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'app', 'internal', 'webui', 'assets', 'index.html'), 'utf8');
+  assert.match(html, /<th scope="col">Status<\/th><th scope="col">Last check<\/th><th scope="col">Ping<\/th><th scope="col">Rooms<\/th>/);
+});
