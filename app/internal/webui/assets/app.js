@@ -218,7 +218,7 @@
     if (typeof server !== 'string' || !plainServer(server) || (player && !plainName(player))) return '';
     return 'PS3_NET_ONLINE=1 PSNR_SERVER=' + server + (player ? ' PS3_NP_ONLINE_ID=' + player : '');
   }
-  const exported = {statusWord, hostWord, gameLine, MAX_ARCHIVE, SESSION_KEY, personal, hosting, ageWords, setupSteps, roomsNote, failureHints, copyText, lanPortFrom, lanRows, lanNote, inviteKind, inviteLoopbackOnly, inviteWanted, statusUptime, statusRows, statusKey, readGuard, clean, fragmentToken, takeToken, openSession, catalogBody, base64, clientAddress, localBind, selectedRelay, responseBytes, makeAPI};
+  const exported = {statusWord, hostWord, statusTone, pingWord, pingTone, gameLine, MAX_ARCHIVE, SESSION_KEY, personal, hosting, ageWords, setupSteps, roomsNote, failureHints, copyText, lanPortFrom, lanRows, lanNote, inviteKind, inviteLoopbackOnly, inviteWanted, statusUptime, statusRows, statusKey, readGuard, clean, fragmentToken, takeToken, openSession, catalogBody, base64, clientAddress, localBind, selectedRelay, responseBytes, makeAPI};
   if (typeof module !== 'undefined' && module.exports) module.exports = exported;
   if (typeof document === 'undefined') return;
 
@@ -353,10 +353,15 @@
   // Status words are a glyph and a word, so they never rely on colour alone.
   function statusWord(status) { return status === 'reachable' ? '● Reachable' : status === 'unavailable' ? '✕ Unavailable' : '○ Not checked'; }
   function hostWord(running) { return running ? '● Running' : '○ Not running'; }
+  // Colour is a second signal on top of the words: good, warning or alert tone for a status or a latency.
+  function statusTone(status) { return status === 'reachable' ? 'tone-good' : status === 'unavailable' ? 'tone-alert' : ''; }
+  // Latency bands for the Ping column: under 100 ms is Fast, under 250 ms is OK, anything more is Slow.
+  function pingWord(ms) { const n = Math.round(Number(ms)); if (!(n > 0)) return ''; return n + ' ms · ' + (n < 100 ? 'Fast' : n < 250 ? 'OK' : 'Slow'); }
+  function pingTone(ms) { const n = Math.round(Number(ms)); return !(n > 0) ? '' : n < 100 ? 'tone-good' : n < 250 ? 'tone-warn' : 'tone-alert'; }
   function renderPlay() {
     const p = state.play, key = JSON.stringify(p); if (key === playKey) return; playKey = key;
     const label = p.status === 'reachable' ? 'Reachable' : p.status === 'unavailable' ? 'Unavailable' : 'Not checked';
-    text('play-badge', label); text('overview-play-tag', statusWord(p.status));
+    text('play-badge', label); text('overview-play-tag', statusWord(p.status)); $('overview-play-tag').className = ('tag ' + statusTone(p.status)).trim();
     text('overview-play-note', p.checked_at ? 'Checked ' + stamp(p.checked_at) : 'Check explicitly when you are ready.');
     text('play-check-time', p.checked_at ? 'Checked ' + stamp(p.checked_at) + (p.round_trip_ms ? ' · ' + p.round_trip_ms + ' ms' : '') : 'Nothing contacted yet.');
     text('play-message', p.message || 'This is a snapshot check. Your game connects directly.');
@@ -480,21 +485,18 @@
   }
   const savedServers = () => state.servers || {entries: [], error: '', max: 64};
   const ref = e => ({server: e.server, status_url: e.status_url || ''});
-  function serverCheck(c) {
-    if (c.status === 'reachable') return 'Reachable · ' + stamp(c.checked_at) + (c.round_trip_ms ? ' · ' + Math.round(c.round_trip_ms) + ' ms' : '');
-    if (c.status === 'unavailable') return 'Unavailable · ' + stamp(c.checked_at);
-    return 'Not checked';
-  }
+  function serverStatus(c) { return node('span', statusWord(c.status), statusTone(c.status)); }
+  function serverPing(c) { const word = c.status === 'reachable' ? pingWord(c.round_trip_ms) : ''; return word ? node('span', word, pingTone(c.round_trip_ms)) : '—'; }
   function serverButton(label, entry, run) { const b = node('button', label); b.type = 'button'; b.dataset.mutates = ''; b.addEventListener('click', () => action(() => run(entry), null)); return b; }
   function renderServers() {
     const list = savedServers(), key = JSON.stringify(list); if (key === serversKey) return; serversKey = key;
     text('servers-count', list.entries.length + ' of ' + list.max); text('servers-error', list.error); show('servers-error', !!list.error);
-    tableRows('servers-body', list.entries, 5, 'No saved servers yet. Add one above.', e => {
+    tableRows('servers-body', list.entries, 7, 'No saved servers yet. Add one above.', e => {
       const name = node('span', e.name), address = node('span', e.server); if (e.status_url) { address.append(node('br'), node('span', e.status_url, 'muted')); }
       if (e.local) { name.append(' ', node('span', 'local network address', 'tag')); }
       const buttons = node('span', undefined, 'actions');
       buttons.append(serverButton('Check', e, checkServer), serverButton('Use', e, useServer), serverButton('Remove', e, removeServer));
-      return [name, address, serverCheck(e.check), e.check.status === 'reachable' ? String(e.check.rooms) : '—', buttons];
+      return [name, address, serverStatus(e.check), e.check.status === 'unavailable' || e.check.status === 'reachable' ? stamp(e.check.checked_at) : 'Never', serverPing(e.check), e.check.status === 'reachable' ? String(e.check.rooms) : '—', buttons];
     });
     controls();
   }
@@ -641,7 +643,7 @@
     text('activity-host', 'Host · ' + (state.host.running ? 'running on ' + state.host.address : 'stopped'));
     text('activity-grant', 'Trophies · ' + (state.grant.active ? 'reporting enabled for ' + state.grant.title_id : 'local service off'));
     text('overview-target', state.settings.server || 'No server selected');
-    text('overview-host-tag', hostWord(state.host.running)); text('overview-host-address', state.host.address || state.settings.host_address || 'Not configured');
+    text('overview-host-tag', hostWord(state.host.running)); $('overview-host-tag').className = state.host.running ? 'tag tone-good' : 'tag'; text('overview-host-address', state.host.address || state.settings.host_address || 'Not configured');
     text('overview-host-note', state.host.message || 'No owned server is running.'); text('host-message', state.host.message || 'No host is running.');
     text('host-badge', state.host.running ? 'Running' : state.host.available ? 'Not running' : 'Unavailable'); text('host-address', state.host.address || state.settings.host_address || 'Not configured'); text('host-started', state.host.started_at ? stamp(state.host.started_at) : '—');
     const profile = state.profile;

@@ -1124,3 +1124,11 @@ th{
 }
 
 .table-panel .panel-pad{padding-top:.5rem}
+
+/* Status tones: a second signal beside the words and symbols, never the only one. */
+:root{--good:#a7d8b0;--warn:#d9c27e;--alert:#d19a94}
+:root[data-theme="light"]{--good:#2f6b2a;--warn:#7a4f00;--alert:#a12a1f}
+@media(prefers-color-scheme:light){:root[data-theme="system"]{--good:#2f6b2a;--warn:#7a4f00;--alert:#a12a1f}}
+.tone-good{color:var(--good)}
+.tone-warn{color:var(--warn)}
+.tone-alert{color:var(--alert)}
