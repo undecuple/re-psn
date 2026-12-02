@@ -262,14 +262,20 @@ func (s *Server) createRoom(c *client, req uint32, rd *reader) (byte, []byte) {
 		}
 		return msgError, errReply(req, errBadRequest)
 	}
-	if len(s.rooms) >= s.maxRooms || s.maxPlayerRooms > 0 && len(c.rooms) >= s.maxPlayerRooms {
+	lim := s.limitsFor(c.commID) // one rules snapshot for the whole decision
+	if len(s.rooms) >= s.maxRooms || lim.playerRooms > 0 && len(c.rooms) >= lim.playerRooms ||
+		lim.rooms > 0 && s.titleRooms[c.commID] >= lim.rooms {
 		s.refused(c, "create room", "room limit")
+		return msgError, errReply(req, errLimitReached)
+	}
+	if lim.roomSize > 0 && int(max) > lim.roomSize {
+		s.refused(c, "create room", "room size limit")
 		return msgError, errReply(req, errLimitReached)
 	}
 	s.nextRoom++
 	r := &room{id: s.nextRoom, commID: c.commID, max: max, flags: flags,
 		external: ext, internal: in, created: time.Now(), srv: s}
-	s.rooms[r.id] = r
+	s.roomAdded(r)
 	me := s.addMember(r, c, mine)
 	r.owner = me.id
 	s.log.Debug("room created", "room", r.id, "online_id", c.onlineID, "comm_id", c.commID, "max", max)
@@ -358,6 +364,7 @@ func (s *Server) joinRoom(c *client, req uint32, rd *reader) (byte, []byte, []pu
 // A ROOM_JOINED reply must fit one packet. When the room's state would not, the join is refused before the joiner is
 // added, so no other member hears of it; error 6 then means the room cannot be joined.
 func (s *Server) joinMember(c *client, req uint32, r *room, mine []byte) (byte, []byte, []push) {
+	playerRooms := s.limitsFor(c.commID).playerRooms // one rules snapshot
 	switch {
 	case r.memberOf(c) != nil:
 		if n := joinedSize(r, -1); n > maxPayload {
@@ -367,7 +374,7 @@ func (s *Server) joinMember(c *client, req uint32, r *room, mine []byte) (byte, 
 		return msgRoomJoined, r.joinedReply(req, r.memberOf(c)), nil
 	case len(r.members) >= int(r.max):
 		return msgError, errReply(req, errRoomFull), nil
-	case s.maxPlayerRooms > 0 && len(c.rooms) >= s.maxPlayerRooms:
+	case playerRooms > 0 && len(c.rooms) >= playerRooms:
 		s.refused(c, "join room", "room limit")
 		return msgError, errReply(req, errLimitReached), nil
 	case joinedSize(r, len(mine)) > maxPayload:
@@ -425,7 +432,7 @@ func (s *Server) leave(r *room, c *client) []push {
 		}
 	}
 	if len(r.members) == 0 {
-		delete(s.rooms, r.id)
+		s.roomRemoved(r)
 		if r.code != "" {
 			delete(s.byCode, r.code)
 		}

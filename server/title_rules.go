@@ -10,9 +10,10 @@ import (
 	"strconv"
 )
 
-// Per-title rules (-title-rules FILE). The peer and relay switches apply (peerOff, relayOff); the room and player
-// limits are read, checked and shown but not applied yet. Rules only turn things off: peer or relay true never
-// undoes -no-peer-titles or a relay that is off for the whole server.
+// Per-title rules (-title-rules FILE). The peer and relay switches apply (peerOff, relayOff), and so do the room limits
+// max_rooms, max_room_size and max_player_rooms (limitsFor). max_players is read, checked and shown but not applied.
+// Rules only tighten: peer or relay true never undoes -no-peer-titles or a relay that is off for the whole server, and a
+// room limit never raises the server's own value.
 //
 // The file is one JSON object, at most maxRulesFile bytes and maxRuleTitles titles. Unknown fields, duplicate keys,
 // a wrong version, a value out of range or anything after the object reject the whole file. A zero or nil field
@@ -316,6 +317,64 @@ func (s *Server) relayOffPair(a, b string) bool {
 	_, offA := s.peerRelayOffIn(rs, a)
 	_, offB := s.peerRelayOffIn(rs, b)
 	return offA || offB
+}
+
+// roomLimits are the room limits in force for one title; 0 is no limit.
+type roomLimits struct {
+	rooms       int // open rooms of the title (the server-wide -max-rooms is checked on its own as well)
+	roomSize    int // largest max a CREATE_ROOM may ask for
+	playerRooms int // rooms one player of the title may be in at once
+}
+
+// tighter is the stricter of a rule value and the server's own, where 0 on either side means no limit.
+func tighter(rule, global int) int {
+	if rule <= 0 {
+		return max(global, 0)
+	}
+	if global <= 0 {
+		return rule
+	}
+	return min(rule, global)
+}
+
+// limitsIn is the room limits for a title from one snapshot rs: min(rule, server value), the title's own entry
+// replacing the defaults as a whole. Without a rules file, or with no rule for the title, it is the server's own
+// values. The caller holds s.mu (the server values are read under it).
+func (s *Server) limitsIn(rs *titleRules, commID string) roomLimits {
+	l := roomLimits{playerRooms: max(s.maxPlayerRooms, 0)}
+	r, ok := ruleIn(rs, commID)
+	if !ok {
+		return l
+	}
+	if r.MaxRooms > 0 { // without it only the server-wide -max-rooms applies, as without rules
+		l.rooms = tighter(r.MaxRooms, s.maxRooms)
+	}
+	l.roomSize = r.MaxRoomSize // the server has no room size limit of its own beyond the u8
+	l.playerRooms = tighter(r.MaxPlayerRooms, s.maxPlayerRooms)
+	return l
+}
+
+// limitsFor is limitsIn on the current snapshot, read once, so one request never mixes two files. A reload applies to
+// the next create or join; rooms already open stay open. The caller holds s.mu.
+func (s *Server) limitsFor(commID string) roomLimits {
+	return s.limitsIn(s.rulesNow(), commID)
+}
+
+// roomAdded and roomRemoved keep titleRooms, the open rooms per title, in step with s.rooms. They are the only places a
+// room enters or leaves s.rooms (createRoom and leave). The caller holds s.mu.
+func (s *Server) roomAdded(r *room) {
+	s.rooms[r.id] = r
+	s.titleRooms[r.commID]++
+}
+
+func (s *Server) roomRemoved(r *room) {
+	if _, ok := s.rooms[r.id]; !ok {
+		return
+	}
+	delete(s.rooms, r.id)
+	if s.titleRooms[r.commID]--; s.titleRooms[r.commID] <= 0 {
+		delete(s.titleRooms, r.commID)
+	}
 }
 
 // titleRuleJSON is one row of the rules shown on the status page: the rules as written, never the note. Zero or
