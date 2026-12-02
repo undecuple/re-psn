@@ -218,7 +218,7 @@
     if (typeof server !== 'string' || !plainServer(server) || (player && !plainName(player))) return '';
     return 'PS3_NET_ONLINE=1 PSNR_SERVER=' + server + (player ? ' PS3_NP_ONLINE_ID=' + player : '');
   }
-  const exported = {statusWord, hostWord, statusTone, pingWord, pingTone, gameLine, MAX_ARCHIVE, SESSION_KEY, personal, hosting, ageWords, setupSteps, roomsNote, failureHints, copyText, lanPortFrom, lanRows, lanNote, inviteKind, inviteLoopbackOnly, inviteWanted, statusUptime, statusRows, statusKey, readGuard, clean, fragmentToken, takeToken, openSession, catalogBody, base64, clientAddress, localBind, selectedRelay, responseBytes, makeAPI};
+  const exported = {copyAddressNote, copyAddressLabel, statusWord, hostWord, statusTone, pingWord, pingTone, gameLine, MAX_ARCHIVE, SESSION_KEY, personal, hosting, ageWords, setupSteps, roomsNote, failureHints, copyText, lanPortFrom, lanRows, lanNote, inviteKind, inviteLoopbackOnly, inviteWanted, statusUptime, statusRows, statusKey, readGuard, clean, fragmentToken, takeToken, openSession, catalogBody, base64, clientAddress, localBind, selectedRelay, responseBytes, makeAPI};
   if (typeof module !== 'undefined' && module.exports) module.exports = exported;
   if (typeof document === 'undefined') return;
 
@@ -487,15 +487,29 @@
   const ref = e => ({server: e.server, status_url: e.status_url || ''});
   function serverStatus(c) { return node('span', statusWord(c.status), statusTone(c.status)); }
   function serverPing(c) { const word = c.status === 'reachable' ? pingWord(c.round_trip_ms) : ''; return word ? node('span', word, pingTone(c.round_trip_ms)) : '—'; }
+  // The words shown after Copy address: what was copied, or how to copy by hand when the browser refused.
+  function copyAddressNote(result, address) { return result === 'copied' ? address + ' copied.' : 'Copying was blocked here. The address is selected: press Ctrl+C (Cmd+C on a Mac) to copy it.'; }
+  function copyAddressLabel(name) { return 'Copy address of ' + clean(name); }
+  function copyNote(value) { text('servers-copy-note', value); show('servers-copy-note', !!value); }
+  // Copies only the game server address. Nothing is contacted or saved, and the page is not marked as edited.
+  function copyButton(entry, target) {
+    const b = node('button', 'Copy address'); b.type = 'button'; b.setAttribute('aria-label', copyAddressLabel(entry.name));
+    b.addEventListener('click', async () => {
+      const result = await copyText(entry.server, navigator.clipboard);
+      if (result !== 'copied') { const selection = getSelection(), range = document.createRange(); range.selectNodeContents(target); selection.removeAllRanges(); selection.addRange(range); }
+      copyNote(copyAddressNote(result, entry.server));
+    });
+    return b;
+  }
   function serverButton(label, entry, run) { const b = node('button', label); b.type = 'button'; b.dataset.mutates = ''; b.addEventListener('click', () => action(() => run(entry), null)); return b; }
   function renderServers() {
-    const list = savedServers(), key = JSON.stringify(list); if (key === serversKey) return; serversKey = key;
+    const list = savedServers(), key = JSON.stringify(list); if (key === serversKey) return; serversKey = key; copyNote('');
     text('servers-count', list.entries.length + ' of ' + list.max); text('servers-error', list.error); show('servers-error', !!list.error);
     tableRows('servers-body', list.entries, 7, 'No saved servers yet. Add one above.', e => {
-      const name = node('span', e.name), address = node('span', e.server); if (e.status_url) { address.append(node('br'), node('span', e.status_url, 'muted')); }
+      const name = node('span', e.name), address = node('span'), addressText = node('span', e.server); address.append(addressText); if (e.status_url) { address.append(node('br'), node('span', e.status_url, 'muted')); }
       if (e.local) { name.append(' ', node('span', 'local network address', 'tag')); }
       const buttons = node('span', undefined, 'actions');
-      buttons.append(serverButton('Check', e, checkServer), serverButton('Use', e, useServer), serverButton('Remove', e, removeServer));
+      buttons.append(copyButton(e, addressText), serverButton('Check', e, checkServer), serverButton('Use', e, useServer), serverButton('Remove', e, removeServer));
       return [name, address, serverStatus(e.check), e.check.status === 'unavailable' || e.check.status === 'reachable' ? stamp(e.check.checked_at) : 'Never', serverPing(e.check), e.check.status === 'reachable' ? String(e.check.rooms) : '—', buttons];
     });
     controls();
@@ -567,6 +581,7 @@
   }
   async function removeServer(e) {
     if (!await confirm('Remove this server?', e.name + ' (' + e.server + ') is removed from your list. Nothing else changes.', 'Remove')) return null;
+    copyNote('');
     return api.post('/api/servers/remove', ref(e));
   }
   async function checkAllServers() {
