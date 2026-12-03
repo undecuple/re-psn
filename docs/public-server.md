@@ -22,7 +22,7 @@ A public server is open to everyone who finds the address. These are the limits 
 - **There is no TLS and no encryption on the game port.** Tokens and names cross it in the clear.
 - **Rooms and scores are in memory.** A restart closes every room and empties every board.
 - **Moderation is off by default.** Kick and ban need the admin API with a write token and a ban file
-  ([admin-api.md](admin-api.md#moderation-actions); not in v0.10.0). Without them you can restart the server, firewall an
+  ([admin-api.md](admin-api.md#moderation-actions); first in v0.11.0). Without them you can restart the server, firewall an
   address, or set limits; you cannot kick or ban a player.
 - **You are the operator.** Your logs hold online IDs and addresses. Decide what you keep and for how long, and who you tell.
 
