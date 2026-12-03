@@ -112,11 +112,13 @@ type Server struct {
 	name     string // -name: shown in discovery, at most 24 bytes
 	tcpPort  uint16 // the game TCP port, for discovery replies
 
-	udpAnySource   bool // accept UDP probes and relay packets from an address other than the player's TCP address (udp.go)
-	maxUDPRate     int  // datagrams per second per source IP; zero disables admission limiting
-	udpDrops       udpDropCounters
-	trustedProxies []netip.Prefix // peers allowed to name the real client (proxy.go)
-	proxyProto     bool           // require a PROXY header from a trusted peer
+	udpAnySource bool // accept UDP probes and relay packets from an address other than the player's TCP address (udp.go)
+	maxUDPRate   int  // datagrams per second per source IP; zero disables admission limiting
+	udpDrops     udpDropCounters
+
+	trustedProxies      []netip.Prefix // peers allowed to name the real client (proxy.go)
+	proxyProto          bool           // require a PROXY header from a trusted peer
+	trustCFConnectingIP bool           // prefer CF-Connecting-IP from a trusted peer for status-page logs
 
 	streams    map[uint32]*stream       // relay streams waiting for their target to accept
 	live       map[*liveStream]struct{} // relay streams from their offer to the end of their splice (relay.go)

@@ -33,12 +33,26 @@ type envNotice struct{ msg, old, new string }
 // exists; logEnvNotices writes them once it does.
 var envNotices []envNotice
 
+// newOnlyEnv lists flags added after the rename. They never had a PSNR_ name,
+// so that name is not read for them: a stray old-style variable must not turn
+// one on. scripts/check-deploy.sh keeps the same list (TestNewOnlyEnvLists).
+var newOnlyEnv = map[string]bool{
+	"trust-cf-connecting-ip": true,
+}
+
 // lookupEnv returns the variable for flag and the name it came from:
-// RE_PSN_<FLAG> if set (even empty), else PSNR_<FLAG>.
+// RE_PSN_<FLAG> if set (even empty), else PSNR_<FLAG> for a flag older than
+// the rename.
 func lookupEnv(flag string) (string, string, bool) {
 	name, old := envName(flag), oldEnvName(flag)
 	v, ok := os.LookupEnv(name)
 	ov, oldOK := os.LookupEnv(old)
+	if newOnlyEnv[flag] {
+		if oldOK {
+			envNotices = append(envNotices, envNotice{"this setting has no old variable name; ignoring the old one", old, name})
+		}
+		return v, name, ok
+	}
 	switch {
 	case ok && oldOK && v != ov:
 		envNotices = append(envNotices, envNotice{"both the new and the old variable are set and differ; using the new one", old, name})

@@ -27,9 +27,8 @@ flowchart LR
   player["Player"] --> game["re-psn TCP and UDP<br/>:36100"]
 ```
 
-The [Caddyfile](Caddyfile) removes `CF-Connecting-IP` before forwarding. re-psn gives that header precedence over
-`X-Forwarded-For` from a trusted proxy, so a direct visitor must not be allowed to choose it. Caddy's default
-[forwarded-header handling](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#defaults) sets
+The [Caddyfile](Caddyfile) removes `CF-Connecting-IP` before forwarding. Leave `-trust-cf-connecting-ip` off for this
+setup. Caddy's default [forwarded-header handling](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#defaults) sets
 `X-Forwarded-For` from the connection and ignores an untrusted visitor's supplied chain. This example assumes Caddy
 is the first proxy. An additional CDN or proxy needs its own reviewed trust configuration; do not trust every address.
 

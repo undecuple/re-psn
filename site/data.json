@@ -1257,6 +1257,12 @@
    "description": "Reverse proxies allowed to name the real client (CIDRs or addresses)"
   },
   {
+   "flag": "-trust-cf-connecting-ip",
+   "variable": "RE_PSN_TRUST_CF_CONNECTING_IP",
+   "default": "off",
+   "description": "Prefer CF-Connecting-IP from a trusted proxy in status-page logs. Enable with Cloudflare's ranges in -trusted-proxies. Leave off behind other proxies."
+  },
+  {
    "flag": "-proxy-protocol",
    "variable": "RE_PSN_PROXY_PROTOCOL",
    "default": "off",

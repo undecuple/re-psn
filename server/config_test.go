@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"flag"
 	"log/slog"
+	"os"
+	"sort"
 	"strings"
 	"testing"
 )
@@ -97,6 +99,73 @@ func TestEnvAlias(t *testing.T) {
 				t.Fatalf("notices %+v", envNotices)
 			}
 		})
+	}
+}
+
+// TestNewOnlyEnv: a flag added after the rename reads only RE_PSN_<FLAG>. The
+// PSNR_ variable is ignored, even alone, with a notice naming both variables.
+func TestNewOnlyEnv(t *testing.T) {
+	for _, c := range []struct {
+		name           string
+		setNew, setOld bool
+		newV, oldV     string
+		want           bool
+		notice         bool
+	}{
+		{"new only", true, false, "true", "", true, false},
+		{"old only is ignored", false, true, "", "true", false, true},
+		{"old bad value is ignored", false, true, "", "maybe", false, true},
+		{"new false, old true", true, true, "false", "true", false, true},
+		{"neither", false, false, "", "", false, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			envNotices = nil
+			t.Cleanup(func() { envNotices = nil })
+			if c.setNew {
+				t.Setenv("RE_PSN_TRUST_CF_CONNECTING_IP", c.newV)
+			}
+			if c.setOld {
+				t.Setenv("PSNR_TRUST_CF_CONNECTING_IP", c.oldV)
+			}
+			got, err := envBool("trust-cf-connecting-ip", false)
+			if err != nil || got != c.want {
+				t.Fatalf("got %t, %v; want %t", got, err, c.want)
+			}
+			if !c.notice {
+				if len(envNotices) != 0 {
+					t.Fatalf("unexpected notice %+v", envNotices)
+				}
+				return
+			}
+			if len(envNotices) != 1 || !strings.Contains(envNotices[0].msg, "no old variable name") ||
+				envNotices[0].old != "PSNR_TRUST_CF_CONNECTING_IP" || envNotices[0].new != "RE_PSN_TRUST_CF_CONNECTING_IP" {
+				t.Fatalf("notices %+v", envNotices)
+			}
+		})
+	}
+}
+
+// TestNewOnlyEnvLists: scripts/check-deploy.sh leaves the same flags out of the
+// example's deprecated names as newOnlyEnv leaves out of lookupEnv.
+func TestNewOnlyEnvLists(t *testing.T) {
+	b, err := os.ReadFile("../scripts/check-deploy.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var script []string
+	for _, line := range strings.Split(string(b), "\n") {
+		if v, ok := strings.CutPrefix(line, "newonly="); ok {
+			script = strings.Fields(strings.Trim(v, `"`))
+		}
+	}
+	var want []string
+	for f := range newOnlyEnv {
+		want = append(want, strings.TrimPrefix(envName(f), "RE_PSN_"))
+	}
+	sort.Strings(script)
+	sort.Strings(want)
+	if strings.Join(script, " ") != strings.Join(want, " ") {
+		t.Fatalf("scripts/check-deploy.sh newonly=%v, server/config.go newOnlyEnv=%v", script, want)
 	}
 }
 

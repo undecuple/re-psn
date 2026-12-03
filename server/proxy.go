@@ -159,8 +159,8 @@ func readProxyV1(r io.Reader) (addr netip.Addr, ok bool, err error) {
 
 // clientAddr is the address a status page request counts as coming from, for
 // the log: the socket peer, unless that peer is a trusted proxy that names
-// another. CF-Connecting-IP wins; else X-Forwarded-For is walked from the
-// right, past other trusted proxies.
+// another. A valid CF-Connecting-IP wins when enabled. Otherwise
+// X-Forwarded-For is walked from the right, past other trusted proxies.
 func (s *Server) clientAddr(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
@@ -170,8 +170,10 @@ func (s *Server) clientAddr(r *http.Request) string {
 	if err != nil || !s.trusted(peer) {
 		return host
 	}
-	if a, err := netip.ParseAddr(strings.TrimSpace(r.Header.Get("CF-Connecting-IP"))); err == nil {
-		return a.Unmap().String()
+	if s.trustCFConnectingIP {
+		if a, err := netip.ParseAddr(strings.TrimSpace(r.Header.Get("CF-Connecting-IP"))); err == nil {
+			return a.Unmap().String()
+		}
 	}
 	hops := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
 	for i := len(hops) - 1; i >= 0; i-- {

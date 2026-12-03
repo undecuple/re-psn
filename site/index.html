@@ -361,7 +361,7 @@
 </section>
 <section id="settings">
 <h2>Settings</h2>
-<p>Each of the 48 flags can also be set as a <code>RE_PSN_&lt;FLAG&gt;</code> variable. A flag on the command line wins, then the variable; a value that does not parse stops the server at start. It runs with no settings at all. <a href="https://github.com/undecuple/re-psn/blob/main/docs/running.md">docs/running.md</a> has the full text.</p>
+<p>Each of the 49 flags can also be set as a <code>RE_PSN_&lt;FLAG&gt;</code> variable. A flag on the command line wins, then the variable; a value that does not parse stops the server at start. It runs with no settings at all. <a href="https://github.com/undecuple/re-psn/blob/main/docs/running.md">docs/running.md</a> has the full text.</p>
 <table class="stack set">
 <thead><tr><th>Flag</th><th>Variable</th><th>Default</th><th>What it does</th></tr></thead>
 <tbody>
@@ -388,6 +388,7 @@
 <tr><td data-label="Flag"><code>-log-format</code></td><td data-label="Variable"><code>RE_PSN_LOG_FORMAT</code></td><td data-label="Default"><code>text</code></td><td data-label="What it does">text or json</td></tr>
 <tr><td data-label="Flag"><code>-log-file</code></td><td data-label="Variable"><code>RE_PSN_LOG_FILE</code></td><td data-label="Default"><code>none</code></td><td data-label="What it does">Also append the log to this file (mode 0600)</td></tr>
 <tr><td data-label="Flag"><code>-trusted-proxies</code></td><td data-label="Variable"><code>RE_PSN_TRUSTED_PROXIES</code></td><td data-label="Default"><code>none</code></td><td data-label="What it does">Reverse proxies allowed to name the real client (CIDRs or addresses)</td></tr>
+<tr><td data-label="Flag"><code>-trust-cf-connecting-ip</code></td><td data-label="Variable"><code>RE_PSN_TRUST_CF_CONNECTING_IP</code></td><td data-label="Default"><code>off</code></td><td data-label="What it does">Prefer CF-Connecting-IP from a trusted proxy in status-page logs. Enable with Cloudflare&#x27;s ranges in -trusted-proxies. Leave off behind other proxies.</td></tr>
 <tr><td data-label="Flag"><code>-proxy-protocol</code></td><td data-label="Variable"><code>RE_PSN_PROXY_PROTOCOL</code></td><td data-label="Default"><code>off</code></td><td data-label="What it does">Require a PROXY v1/v2 header from a trusted proxy on the game TCP port</td></tr>
 <tr><td data-label="Flag"><code>-udp-any-source</code></td><td data-label="Variable"><code>RE_PSN_UDP_ANY_SOURCE</code></td><td data-label="Default"><code>off</code></td><td data-label="What it does">Accept UDP probes and relay packets from another address than the player&#x27;s TCP one</td></tr>
 <tr><td data-label="Flag"><code>-relay</code></td><td data-label="Variable"><code>RE_PSN_RELAY</code></td><td data-label="Default"><code>off</code></td><td data-label="What it does">Carry traffic for players who cannot reach each other (uses the host&#x27;s bandwidth)</td></tr>

@@ -5,6 +5,8 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"os"
+	"strings"
 	"testing"
 	"testing/iotest"
 	"time"
@@ -112,8 +114,10 @@ func TestParseTrusted(t *testing.T) {
 }
 
 func TestClientAddr(t *testing.T) {
-	trusted, _ := parseTrusted("10.0.0.0/8")
-	s := &Server{trustedProxies: trusted}
+	trusted, err := parseTrusted("192.0.2.0/24")
+	if err != nil {
+		t.Fatal(err)
+	}
 	req := func(peer string, h map[string]string) *http.Request {
 		r := &http.Request{RemoteAddr: peer, Header: http.Header{}}
 		for k, v := range h {
@@ -122,21 +126,96 @@ func TestClientAddr(t *testing.T) {
 		return r
 	}
 	for _, c := range []struct {
-		name string
-		r    *http.Request
-		want string
+		name    string
+		r       *http.Request
+		trustCF bool
+		want    string
 	}{
-		{"untrusted peer, forwarded ignored", req("203.0.113.5:1000", map[string]string{"X-Forwarded-For": "1.1.1.1", "CF-Connecting-IP": "2.2.2.2"}), "203.0.113.5"},
-		{"trusted peer, no header", req("10.0.0.2:1000", nil), "10.0.0.2"},
-		{"trusted peer, CF header", req("10.0.0.2:1000", map[string]string{"CF-Connecting-IP": "198.51.100.7"}), "198.51.100.7"},
-		{"trusted peer, XFF right to left", req("10.0.0.2:1000", map[string]string{"X-Forwarded-For": "6.6.6.6, 198.51.100.8, 10.0.0.9"}), "198.51.100.8"},
-		{"client-supplied left entries are not believed", req("10.0.0.2:1000", map[string]string{"X-Forwarded-For": "6.6.6.6, 198.51.100.8"}), "198.51.100.8"},
-		{"all hops trusted", req("10.0.0.2:1000", map[string]string{"X-Forwarded-For": "10.0.0.5, 10.0.0.6"}), "10.0.0.2"},
-		{"junk entry stops the walk", req("10.0.0.2:1000", map[string]string{"X-Forwarded-For": "6.6.6.6, junk, 10.0.0.9"}), "10.0.0.2"},
+		{"untrusted peer, forwarded ignored", req("203.0.113.5:1000", map[string]string{"X-Forwarded-For": "198.51.100.8", "CF-Connecting-IP": "198.51.100.7"}), false, "203.0.113.5"},
+		{"untrusted peer, CF header on, forwarded ignored", req("203.0.113.5:1000", map[string]string{"X-Forwarded-For": "198.51.100.8", "CF-Connecting-IP": "198.51.100.7"}), true, "203.0.113.5"},
+		{"trusted peer, CF header off, XFF used", req("192.0.2.2:1000", map[string]string{"CF-Connecting-IP": "198.51.100.7", "X-Forwarded-For": "198.51.100.8, 192.0.2.9"}), false, "198.51.100.8"},
+		{"trusted peer, CF header on, wins over XFF", req("192.0.2.2:1000", map[string]string{"CF-Connecting-IP": "198.51.100.7", "X-Forwarded-For": "198.51.100.8, 192.0.2.9"}), true, "198.51.100.7"},
+		{"trusted peer, no header", req("192.0.2.2:1000", nil), false, "192.0.2.2"},
+		{"trusted peer, CF header off", req("192.0.2.2:1000", map[string]string{"CF-Connecting-IP": "198.51.100.7"}), false, "192.0.2.2"},
+		{"trusted peer, CF header on", req("192.0.2.2:1000", map[string]string{"CF-Connecting-IP": "198.51.100.7"}), true, "198.51.100.7"},
+		{"trusted peer, invalid CF header", req("192.0.2.2:1000", map[string]string{"CF-Connecting-IP": "junk", "X-Forwarded-For": "198.51.100.8, 192.0.2.9"}), true, "198.51.100.8"},
+		{"trusted peer, mapped CF header on, logged as IPv4", req("192.0.2.2:1000", map[string]string{"CF-Connecting-IP": "::ffff:198.51.100.7"}), true, "198.51.100.7"},
+		{"trusted peer, mapped CF header off, ignored", req("192.0.2.2:1000", map[string]string{"CF-Connecting-IP": "::ffff:198.51.100.7"}), false, "192.0.2.2"},
+		{"trusted peer, mapped CF header off, XFF used", req("192.0.2.2:1000", map[string]string{"CF-Connecting-IP": "::ffff:198.51.100.7", "X-Forwarded-For": "198.51.100.8"}), false, "198.51.100.8"},
+		{"trusted peer, mapped XFF logged as IPv4", req("192.0.2.2:1000", map[string]string{"X-Forwarded-For": "::ffff:198.51.100.8"}), false, "198.51.100.8"},
+		{"trusted peer, mapped trusted XFF hop skipped", req("192.0.2.2:1000", map[string]string{"X-Forwarded-For": "198.51.100.8, ::ffff:192.0.2.9"}), false, "198.51.100.8"},
+		{"mapped trusted peer", req("[::ffff:192.0.2.2]:1000", map[string]string{"CF-Connecting-IP": "198.51.100.7"}), true, "198.51.100.7"},
+		{"IPv6 CF header on", req("192.0.2.2:1000", map[string]string{"CF-Connecting-IP": "2001:db8::7"}), true, "2001:db8::7"},
+		{"trusted peer, XFF right to left", req("192.0.2.2:1000", map[string]string{"X-Forwarded-For": "203.0.113.6, 198.51.100.8, 192.0.2.9"}), false, "198.51.100.8"},
+		{"client-supplied left entries are not believed", req("192.0.2.2:1000", map[string]string{"X-Forwarded-For": "203.0.113.6, 198.51.100.8"}), false, "198.51.100.8"},
+		{"all hops trusted", req("192.0.2.2:1000", map[string]string{"X-Forwarded-For": "192.0.2.5, 192.0.2.6"}), false, "192.0.2.2"},
+		{"junk entry stops the walk", req("192.0.2.2:1000", map[string]string{"X-Forwarded-For": "203.0.113.6, junk, 192.0.2.9"}), false, "192.0.2.2"},
 	} {
+		s := &Server{trustedProxies: trusted, trustCFConnectingIP: c.trustCF}
 		if got := s.clientAddr(c.r); got != c.want {
 			t.Errorf("%s: got %s want %s", c.name, got, c.want)
 		}
+	}
+}
+
+// TestTrustCFConnectingIPFlagAndEnv runs the real main: the flag and its
+// variable reach the status page's refusal log, and setting it without
+// -trusted-proxies warns but still starts.
+func TestTrustCFConnectingIPFlagAndEnv(t *testing.T) {
+	const warning = `level=WARN msg="-trust-cf-connecting-ip has no effect without -trusted-proxies"`
+	const cfAddr, xffAddr = "203.0.113.7", "198.51.100.8"
+	trust := []string{"-trusted-proxies", "127.0.0.1"}
+	for _, c := range []struct {
+		name     string
+		env      []string
+		args     []string
+		wantWarn bool
+		wantAddr string
+	}{
+		{"off by default", nil, trust, false, xffAddr},
+		{"flag", nil, append([]string{"-trust-cf-connecting-ip"}, trust...), false, cfAddr},
+		{"environment", []string{"RE_PSN_TRUST_CF_CONNECTING_IP=true"}, trust, false, cfAddr},
+		{"environment false", []string{"RE_PSN_TRUST_CF_CONNECTING_IP=false"}, trust, false, xffAddr},
+		{"old-style name ignored", []string{"PSNR_TRUST_CF_CONNECTING_IP=true"}, trust, false, xffAddr},
+		{"flag overrides environment", []string{"RE_PSN_TRUST_CF_CONNECTING_IP=true"}, append([]string{"-trust-cf-connecting-ip=false"}, trust...), false, xffAddr},
+		{"flag without trusted proxies", nil, []string{"-trust-cf-connecting-ip"}, true, "127.0.0.1"},
+		{"environment without trusted proxies", []string{"RE_PSN_TRUST_CF_CONNECTING_IP=true"}, nil, true, "127.0.0.1"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			addr := freePort(t)
+			logPath := t.TempDir() + "/re-psn.log"
+			args := append([]string{"-http", addr, "-http-token", "s3cret-test", "-log-file", logPath}, c.args...)
+			_, log := startMain(t, c.env, args...)
+			if strings.Contains(log, warning) != c.wantWarn {
+				t.Fatalf("want startup warning %t, got log:\n%s", c.wantWarn, log)
+			}
+			req, err := http.NewRequest("GET", "http://"+addr+"/api/stats", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Header.Set("CF-Connecting-IP", cfAddr)
+			req.Header.Set("X-Forwarded-For", xffAddr)
+			resp, err := (&http.Client{Timeout: 5 * time.Second}).Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp.Body.Close()
+			if resp.StatusCode != http.StatusUnauthorized {
+				t.Fatalf("status %s, want 401", resp.Status)
+			}
+			want := `msg="status page refused" addr=` + c.wantAddr + " "
+			deadline := time.Now().Add(5 * time.Second)
+			for {
+				b, _ := os.ReadFile(logPath)
+				if strings.Contains(string(b), want) {
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("log has no %q:\n%s", want, b)
+				}
+				time.Sleep(20 * time.Millisecond)
+			}
+		})
 	}
 }
 
