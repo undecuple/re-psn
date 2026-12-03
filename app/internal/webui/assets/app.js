@@ -428,6 +428,80 @@
     tableRows('rooms-body', shown, 4, all.length && filtering ? 'No rooms match this filter.' : 'No room snapshot. Check a server to load its public rooms.', r => [r.id, r.title, r.current + '/' + r.max, (r.members || []).join(', ')]);
     text('rooms-filter-note', filtering && all.length ? 'Showing ' + shown.length + ' of ' + all.length : '');
   }
+  // The watched servers list is rebuilt when a feed changes (a room's age changes on every poll), so open Members and the
+  // focused control are carried over by key: a keyboard or screen-reader user keeps their place.
+  let partnersKey = '', partnerDetails = new Map(), partnerFocus = new Map();
+  // Title IDs match without regard to letter case; servers report them in upper case.
+  const titleKey = value => String(value || '').trim().replace(/[a-z]+/g, m => m.toUpperCase());
+  function renderPartners() {
+    const feeds = state.partners || [];
+    show('watched-servers', feeds.length > 0);
+    const names = new Map();
+    for (const game of savedGames().entries) {
+      const id = titleKey(game.title_id);
+      if (id && !names.has(id)) names.set(id, game.name);
+    }
+    const playTitle = titleKey($('play-title-id').value), now = Date.now();
+    const target = [state.settings?.server || '', state.settings?.status_url || ''];
+    const ages = feeds.map(feed => feed.status === 'out_of_date' ? ageWords(feed.checked_at, now) : '');
+    const key = JSON.stringify([feeds, [...names], playTitle, target, ages]);
+    if (key === partnersKey) return;
+    partnersKey = key;
+    let focused = '';
+    for (const [focusKey, element] of partnerFocus) if (element === document.activeElement) focused = focusKey;
+    const list = document.createDocumentFragment(), detailsByRoom = new Map(), focusable = new Map();
+    const playerCount = n => n + (n === 1 ? ' player' : ' players');
+    const roomPlayers = room => room.current ?? room.members?.length ?? 0;
+    for (const [i, feed] of feeds.entries()) {
+      const stale = feed.status === 'out_of_date';
+      const status = stale ? '◐ Out of date · ' + ages[i] : feed.status === 'unavailable' ? '✕ Not available' : statusWord(feed.status);
+      const section = node('section', undefined, 'watched-server');
+      const heading = node('div', undefined, 'actions');
+      heading.append(node('h3', feed.name, 'break'), node('span', status, stale ? 'tone-warn' : statusTone(feed.status)));
+      section.append(heading);
+      if (feed.status === 'reachable' || stale) {
+        const rooms = feed.rooms || [];
+        const gameCount = rooms.length + (rooms.length === 1 ? ' game' : ' games');
+        section.append(node('p', gameCount + ' being played, ' + playerCount(feed.clients)));
+        // Only rooms with players count, and never for the server that already is the Play target.
+        const isTarget = (feed.server || '') === target[0] && (feed.status_url || '') === target[1];
+        const matching = isTarget ? [] : rooms.filter(room => roomPlayers(room) > 0 && titleKey(room.title) && (titleKey(room.title) === playTitle || names.has(titleKey(room.title))));
+        if (matching.length) {
+          const count = matching.reduce((total, room) => total + roomPlayers(room), 0);
+          const hint = node('div', undefined, 'actions'), play = serverButton('Play there', feed, useServer);
+          play.setAttribute('aria-label', 'Play there: ' + clean(feed.name));
+          focusable.set(JSON.stringify(['play', feed.server, feed.status_url]), play);
+          hint.append(node('span', 'Also ' + playerCount(count) + ' on ' + feed.name + '.', 'break'), play);
+          section.append(hint);
+        }
+        const rows = node('ul', undefined, stale ? 'watched-rooms watched-rooms-stale' : 'watched-rooms');
+        for (const room of rooms) {
+          const row = node('li'), label = names.get(titleKey(room.title)) || room.label;
+          const game = label && label !== room.title ? node('span', label) : node('small', room.title || 'Unknown game', 'muted');
+          const info = node('div', undefined, 'watched-room-info');
+          info.append(game, node('span', roomPlayers(room) + ' of ' + room.max + ' players'));
+          if (room.age) info.append(node('span', room.age, 'muted'));
+          row.append(info);
+          if (room.members?.length) {
+            const details = node('details'), roomKey = JSON.stringify([feed.server, feed.status_url, room.id]), summary = node('summary', 'Members');
+            details.open = partnerDetails.get(roomKey)?.open === true;
+            details.append(summary, node('p', room.members.join(', '), 'break'));
+            detailsByRoom.set(roomKey, details);
+            focusable.set(roomKey, summary);
+            row.append(details);
+          }
+          rows.append(row);
+        }
+        if (rooms.length) section.append(rows);
+        if (feed.more) section.append(node('p', 'and more', 'muted'));
+      }
+      list.append(section);
+    }
+    partnerDetails = detailsByRoom;
+    partnerFocus = focusable;
+    $('watched-servers-list').replaceChildren(list);
+    if (focused && focusable.has(focused)) focusable.get(focused).focus();
+  }
   function renderPlay() {
     const p = state.play, key = JSON.stringify(p); if (key === playKey) return; playKey = key;
     const label = p.status === 'reachable' ? 'Reachable' : p.status === 'unavailable' ? 'Unavailable' : 'Not checked';
@@ -660,6 +734,7 @@
     text('games-count', list.entries.length + ' of ' + list.max); text('games-error', list.error); show('games-error', !!list.error);
     tableRows('games-body', list.entries, 4, 'No games yet. Add one above.', e => {
       const name = node('span', e.name), server = node('span', e.server_name || 'Server removed from your saved servers');
+      if (e.title_id) name.append(node('br'), node('small', e.title_id, 'muted'));
       if (e.server_name) { server.append(node('br'), node('span', e.server, 'muted')); }
       const buttons = node('span', undefined, 'actions');
       buttons.append(gameButton('Use', e, useGame), gameButton('Remove', e, removeGame));
@@ -782,7 +857,7 @@
     text('profile-label', profile ? profile.label : 'Local profile'); $('profile-id').value = profile ? profile.account_id : '';
     text('profile-error', state.profile_error || ''); text('restore-note', profile ? 'A profile already exists here. Restore into a new private profile location using the CLI; this interface never replaces it.' : 'Restore into this new, empty profile. Remote registration and friendships are fetched from each relay after authentication.');
     text('grant-message', state.grant.message || (state.grant.active ? 'Game reporting is enabled. Keep this app running; revoke it when finished.' : 'Local game reporting is off.')); show('grant-path', state.grant.active && !!state.grant.path); text('grant-path', state.grant.active ? 'Private descriptor: ' + state.grant.path : '');
-    fillSettings(); renderPlay(); renderAge(); renderServers(); renderPicker(); renderHistoryAges(); renderHistoryConfirm(); renderGames(); renderGameServers(); renderLan(); renderTrophies(); renderFriends(); navigate(currentPage, false); controls();
+    fillSettings(); renderPlay(); renderAge(); renderPartners(); renderServers(); renderPicker(); renderHistoryAges(); renderHistoryConfirm(); renderGames(); renderGameServers(); renderLan(); renderTrophies(); renderFriends(); navigate(currentPage, false); controls();
     text('bridge-state', 'Private app session · local state updated'); text('bridge-time', new Date().toLocaleTimeString());
   }
   async function readState(initial = false) {
@@ -808,6 +883,7 @@
   });
   // The rooms filter sits outside the play form, so typing in it is not an edit and never reaches the handler below.
   $('rooms-filter').addEventListener('input', renderRooms);
+  $('play-title-id').addEventListener('input', () => { renderPartners(); controls(); });
   // The picker's own input event fires before its change event, while the fields still hold the old text, so it must not resync here.
   $('play-form').addEventListener('input', event => { playDirty = true; if (event.target.id !== 'play-saved-select') syncPicked(); });
   $('play-saved-select').addEventListener('change', async () => {
@@ -885,8 +961,8 @@
   submit('games-form', async () => {
     const entries = savedServers().entries || [], chosen = $('game-server').value, e = chosen === '' ? null : entries[Number(chosen)];
     if (!e) throw new Error('Choose one of your saved servers for this game.');
-    const next = await api.post('/api/games/add', {name: $('game-name').value.trim(), server: e.server, status_url: e.status_url || '', player_name: $('game-player').value.trim()});
-    for (const id of ['game-name', 'game-player']) $(id).value = ''; return next;
+    const next = await api.post('/api/games/add', {name: $('game-name').value.trim(), server: e.server, status_url: e.status_url || '', player_name: $('game-player').value.trim(), title_id: $('game-title-id').value.trim()});
+    for (const id of ['game-name', 'game-player', 'game-title-id']) $(id).value = ''; return next;
   });
   $('games-line-copy').addEventListener('click', async () => {
     const field = $('games-line'), result = await copyText(field.value, navigator.clipboard);

@@ -46,7 +46,7 @@ func TestPartnerFeedSendsNoIdentity(t *testing.T) {
 		Version: "0.10.0",
 		Clients: 3,
 		Rooms: []PartnerRoom{{
-			ID: math.MaxUint64, Title: "NPWR00001_00", Label: "Game", Max: 2,
+			ID: math.MaxUint64, Title: "NPWR00001_00", Label: "Game", Max: 2, Current: 2,
 			Members: []string{"alice", "bob"}, Age: "12s",
 		}},
 	}
@@ -57,7 +57,7 @@ func TestPartnerFeedSendsNoIdentity(t *testing.T) {
 
 func TestPartnerFeedIgnoresBoardsAndLimits(t *testing.T) {
 	withExtras := strings.Replace(validPartnerFeed, `"version"`, `"boards":[{"leader":"ignored"}],"limits":"ignored","relay":{"ignored":true},"version"`, 1)
-	withExtras = strings.Replace(withExtras, `"title"`, `"rtt_ms":"ignored","title"`, 1)
+	withExtras = strings.Replace(withExtras, `"title"`, `"rtt_ms":"ignored","current":"ignored","title"`, 1)
 	ctx := context.Background()
 	want, err := FetchPartnerRooms(ctx, servePartnerBody(t, validPartnerFeed))
 	if err != nil {
@@ -94,6 +94,9 @@ func TestPartnerFeedRowAndMemberCaps(t *testing.T) {
 					t.Errorf("room %d has unexpected members: %v", i+1, members)
 				}
 			}
+			if feed.Rooms[0].Current != 17 || feed.Rooms[1].Current != 2 {
+				t.Errorf("unexpected player counts: %d, %d", feed.Rooms[0].Current, feed.Rooms[1].Current)
+			}
 		})
 	}
 }
@@ -109,7 +112,7 @@ func TestPartnerFeedStripsAndCapsText(t *testing.T) {
 	want := PartnerFeed{
 		Version: strings.Repeat("x", 31),
 		Rooms: []PartnerRoom{{
-			Title: strings.Repeat("x", 63), Label: "ab" + strings.Repeat("x", 61), Max: 2,
+			Title: strings.Repeat("x", 63), Label: "ab" + strings.Repeat("x", 61), Max: 2, Current: 2,
 			Members: []string{strings.Repeat("x", 63), "ab"}, Age: strings.Repeat("x", 31),
 		}},
 	}

@@ -28,6 +28,7 @@ var partnerBackoff = [...]time.Duration{time.Minute, 2 * time.Minute, 5 * time.M
 type PartnerFeed struct {
 	Name      string            `json:"name"`
 	Server    string            `json:"server"`
+	StatusURL string            `json:"status_url"`
 	Status    string            `json:"status"`
 	CheckedAt int64             `json:"checked_at"`
 	Clients   int               `json:"clients"`
@@ -262,7 +263,7 @@ func (p *partnerPoller) view() []PartnerFeed {
 			continue
 		}
 		target := p.targets[e.StatusURL]
-		feed := PartnerFeed{Name: e.Name, Server: e.Server, Status: "not_checked", Rooms: []tui.PartnerRoom{}}
+		feed := PartnerFeed{Name: e.Name, Server: e.Server, StatusURL: e.StatusURL, Status: "not_checked", Rooms: []tui.PartnerRoom{}}
 		if !target.goodAt.IsZero() {
 			feed.Status = "reachable"
 			if now.Sub(target.goodAt) > partnerStale {

@@ -93,7 +93,7 @@ test('the line for a game holds only a plain address and name, and is empty othe
 });
 test('the games panel has the ids the script uses, sits after the saved servers, and runs nothing', () => {
   const html = fs.readFileSync(path.join(__dirname, '../app/internal/webui/assets/index.html'), 'utf8'), js = fs.readFileSync(path.join(__dirname, '../app/internal/webui/assets/app.js'), 'utf8');
-  for (const id of ['games-panel', 'games-title', 'games-count', 'games-error', 'games-form', 'game-name', 'game-server', 'game-player', 'games-line-box', 'games-line', 'games-line-copy', 'games-line-note', 'games-body']) assert.match(html, new RegExp('id="' + id + '"'));
+  for (const id of ['games-panel', 'games-title', 'games-count', 'games-error', 'games-form', 'game-name', 'game-server', 'game-player', 'game-title-id', 'games-line-box', 'games-line', 'games-line-copy', 'games-line-note', 'games-body']) assert.match(html, new RegExp('id="' + id + '"'));
   assert.ok(html.indexOf('id="servers-panel"') < html.indexOf('id="games-panel"'));
   assert.match(html, /<input id="games-line" readonly>/); assert.match(js, /renderGames\(\); renderGameServers\(\);/);
   // The page only shows the line: it never spawns, fetches or opens anything for a game.
@@ -729,4 +729,208 @@ test('homeCheckGate checks only a clean, valid Play form and otherwise sends the
   assert.equal(ui.homeCheckGate(true, true), 'go-play');
   assert.equal(ui.homeCheckGate(false, false), 'go-play');
   assert.equal(ui.homeCheckGate(true, false), 'go-play');
+});
+
+// Run the browser helpers against a small fake DOM, as in the saved-server picker tests.
+function watchedServersHarness(partners, {title = '', games = [], settings} = {}) {
+  const js = fs.readFileSync(path.join(__dirname, '../app/internal/webui/assets/app.js'), 'utf8');
+  const cut = (start, end) => {
+    const i = js.indexOf(start), j = js.indexOf(end, i + start.length);
+    assert.ok(i >= 0 && j > i, 'missing browser helper: ' + start);
+    return js.slice(i, j);
+  };
+  const element = tag => ({
+    tag, textContent: '', children: [], dataset: {}, events: {}, attributes: {}, value: '', hidden: false, open: false,
+    append(...children) { this.children.push(...children); },
+    setAttribute(name, value) { this.attributes[name] = String(value); },
+    focus() { doc.activeElement = this; },
+    replaceChildren(fragment) { this.children = fragment.children; },
+    addEventListener(event, run) { this.events[event] = run; },
+    set innerHTML(_) { assert.fail('room feed must be rendered as text'); }
+  });
+  const doc = {createElement: element, createDocumentFragment: () => element('fragment'), activeElement: null};
+  const panel = element('section'), list = element('div'), input = element('input');
+  input.value = title;
+  const elements = {'watched-servers': panel, 'watched-servers-list': list, 'play-title-id': input};
+  const requests = [], state = {partners, games: {entries: games}, settings};
+  const api = ui.makeAPI(token, async (url, options) => {
+    requests.push({url, method: options.method, body: JSON.parse(options.body)});
+    return json({settings: {}});
+  });
+  const body = [
+    "let playDirty = false, settingsDirty = false, lanAsked = false, lanMessage = '';",
+    "const show = (id, visible) => { $(id).hidden = !visible; };",
+    cut('const node =', 'let state,'),
+    cut('const ref =', 'let editingServer'),
+    cut('function serverButton(', '// One line per server'),
+    cut('const savedGames =', 'function gameButton'),
+    cut('let partnersKey', 'function renderPlay'),
+    cut('async function useServer(', 'async function removeServer'),
+    'return renderPartners;'
+  ].join('\n');
+  const render = new Function('$', 'document', 'state', 'api', 'action', 'message', 'confirm', 'clean', 'ageWords', 'statusWord', 'statusTone', body)(
+    id => elements[id], doc, state, api, run => run(), () => {}, () => assert.fail('unexpected confirmation'),
+    ui.clean, ui.ageWords, ui.statusWord, ui.statusTone
+  );
+  const all = (root = list) => [root, ...root.children.flatMap(child => all(child))];
+  render();
+  return {panel, state, requests, render, input, all, doc, tagged: tag => all().filter(n => n.tag === tag)};
+}
+const watchedRoom = (extra = {}) => ({
+  id: 1, title: 'NPWR00001_00', label: 'Example game', max: 4, current: 2, members: ['One', 'Two'], age: '12s', ...extra
+});
+const watchedFeed = (extra = {}) => ({
+  name: 'Friends', server: 'play.example.org:36100', status_url: 'https://status.example.org',
+  status: 'reachable', checked_at: 0, clients: 7, rooms: [watchedRoom()], more: false, ...extra
+});
+
+test('other saved servers is a hidden Play panel until there is a watched feed', () => {
+  const html = fs.readFileSync(path.join(__dirname, '../app/internal/webui/assets/index.html'), 'utf8');
+  const markup = html.slice(html.indexOf('id="page-play"'), html.indexOf('id="page-host"'));
+  assert.match(markup, /id="watched-servers" aria-labelledby="watched-servers-title" hidden/);
+  assert.match(markup, />Other servers you saved<\/h2>/);
+  assert.match(markup, /A server you watch sees an ordinary request from your address, like a website\./);
+  const h = watchedServersHarness([]);
+  assert.equal(h.panel.hidden, true);
+  assert.equal(watchedServersHarness().panel.hidden, true);
+  h.state.partners = [watchedFeed({status: 'not_checked', rooms: []})];
+  h.render();
+  assert.equal(h.panel.hidden, false);
+  h.state.partners = [];
+  h.render();
+  assert.equal(h.panel.hidden, true);
+  assert.equal(h.tagged('section').length, 0);
+  assert.deepEqual(h.requests, []);
+});
+
+test('watched servers show each status word and give old rooms a muted style and check age', () => {
+  const h = watchedServersHarness([
+    watchedFeed(),
+    watchedFeed({status: 'out_of_date', checked_at: Date.now() - 5 * 60 * 1000}),
+    watchedFeed({status: 'unavailable', rooms: []}),
+    watchedFeed({status: 'not_checked', rooms: []})
+  ]);
+  const status = h.tagged('section').map(section => section.children[0].children[1].textContent);
+  assert.deepEqual(status, ['● Reachable', '◐ Out of date · 5 min ago', '✕ Not available', '○ Not checked']);
+  assert.equal(h.tagged('ul').length, 2);
+  assert.match(h.tagged('ul')[1].className, /watched-rooms-stale/);
+});
+
+test('room labels are literal text, unknown IDs are small, and room counts, age and overflow are shown', () => {
+  const label = '<b>Example game</b>';
+  const h = watchedServersHarness([watchedFeed({
+    rooms: [watchedRoom({label}), watchedRoom({id: 2, title: 'MYSTERY', label: 'MYSTERY'})], more: true
+  })]);
+  assert.deepEqual(h.tagged('h3').map(n => n.textContent), ['Friends']);
+  assert.ok(h.tagged('span').some(n => n.textContent === label));
+  assert.deepEqual(h.tagged('small').map(n => n.textContent), ['MYSTERY']);
+  const texts = h.all().map(n => n.textContent);
+  for (const value of ['2 games being played, 7 players', '2 of 4 players', '12s', 'and more']) assert.ok(texts.includes(value), value);
+  assert.equal(watchedServersHarness([watchedFeed()]).all().some(n => n.textContent === 'and more'), false);
+});
+
+test('room members stay inside a closed disclosure and it stays open when the feed updates', () => {
+  const h = watchedServersHarness([watchedFeed({rooms: [watchedRoom({members: ['<em>One</em>', 'Two']})]})]);
+  const [details] = h.tagged('details');
+  assert.equal(details.open, false);
+  assert.deepEqual(details.children.map(n => [n.tag, n.textContent]), [['summary', 'Members'], ['p', '<em>One</em>, Two']]);
+  assert.equal(h.all().filter(n => n.textContent.includes('<em>One</em>')).length, 1);
+  details.open = true;
+  h.state.partners[0].rooms[0].age = '18s';
+  h.render();
+  assert.equal(h.tagged('details')[0].open, true);
+});
+
+test('matching Play and saved game IDs show one Play there button with the combined player count', () => {
+  const h = watchedServersHarness([watchedFeed({
+    rooms: [watchedRoom(), watchedRoom({id: 2, title: 'NPWR00002_00', current: 17, max: 20}), watchedRoom({id: 3, title: 'OTHER'})]
+  })], {title: 'NPWR00001_00', games: [{title_id: 'NPWR00001_00', name: 'My first game'}, {title_id: 'NPWR00002_00', name: 'My second game'}]});
+  assert.deepEqual(h.tagged('button').map(n => n.textContent), ['Play there']);
+  const texts = h.tagged('span').map(n => n.textContent);
+  for (const value of ['My second game', '17 of 20 players', 'Also 19 players on Friends.']) assert.ok(texts.includes(value), value);
+});
+
+test('Play there makes only the existing Use request for the exact saved server pair', async () => {
+  const first = watchedFeed(), second = watchedFeed({status_url: 'https://other.example.org'});
+  const h = watchedServersHarness([first, second], {title: 'NPWR00001_00'});
+  assert.deepEqual(h.requests, []);
+  await h.tagged('button')[1].events.click();
+  assert.deepEqual(h.requests, [{
+    url: '/api/servers/use', method: 'POST', body: {server: second.server, status_url: second.status_url}
+  }]);
+});
+
+test('a label or partial ID match gives no Play there hint or button', () => {
+  const h = watchedServersHarness([watchedFeed()], {title: 'NPWR00001', games: [{name: 'Example game'}]});
+  assert.equal(h.tagged('button').length, 0);
+  assert.equal(h.all().some(n => n.textContent.startsWith('Also ')), false);
+  h.input.value = 'NPWR00001_00';
+  h.render();
+  assert.equal(h.tagged('button').length, 1);
+});
+
+test('the watched servers block adds no polling, sounds, notifications, badges or title changes, and no forbidden words', () => {
+  const js = fs.readFileSync(path.join(__dirname, '../app/internal/webui/assets/app.js'), 'utf8');
+  const html = fs.readFileSync(path.join(__dirname, '../app/internal/webui/assets/index.html'), 'utf8');
+  const i = js.indexOf('let partnersKey'), j = js.indexOf('function renderPlay', i);
+  assert.ok(i >= 0 && j > i);
+  const render = js.slice(i, j);
+  for (const banned of [/\bapi\./, /\bfetch\(/, /setInterval|setTimeout/, /Notification|Audio|\.play\(|vibrate/, /document\.title|setAppBadge|favicon/, /innerHTML|insertAdjacentHTML|outerHTML/]) {
+    assert.doesNotMatch(render, banned);
+  }
+  // The only request it can make is the existing Use action, through the Play there button.
+  assert.match(render, /serverButton\('Play there', feed, useServer\)/);
+  const words = /partner|federat|official|community server|centrali[sz]ed|cloud profile/i;
+  const literals = render.match(/'(?:[^'\\]|\\.)*'/g) || [];
+  for (const literal of literals) assert.doesNotMatch(literal, words);
+  const block = html.slice(html.indexOf('id="watched-servers"'), html.indexOf('id="servers-panel"'));
+  assert.ok(block.length > 0);
+  assert.doesNotMatch(block, words);
+  assert.doesNotMatch(html.slice(html.indexOf('id="games-form"'), html.indexOf('id="games-line-box"')), words);
+});
+
+test('a poll that changes room ages keeps focus on the same Play there button or Members summary', () => {
+  const h = watchedServersHarness([watchedFeed(), watchedFeed({name: 'Second', status_url: 'https://other.example.org'})], {title: 'NPWR00001_00'});
+  h.tagged('button')[1].focus();
+  h.state.partners[0].rooms[0].age = '42s'; h.state.partners[1].rooms[0].age = '42s';
+  h.render();
+  assert.ok(h.all().includes(h.doc.activeElement), 'focus moved off the list');
+  assert.equal(h.doc.activeElement, h.tagged('button')[1]);
+  h.tagged('summary')[1].focus();
+  h.state.partners[1].rooms[0].age = '72s';
+  h.render();
+  assert.equal(h.doc.activeElement, h.tagged('summary')[1]);
+  // Focus that is not in the list is left alone.
+  h.doc.activeElement = null;
+  h.state.partners[1].rooms[0].age = '99s';
+  h.render();
+  assert.equal(h.doc.activeElement, null);
+});
+
+test('title IDs match without regard to letter case', () => {
+  const h = watchedServersHarness([watchedFeed({rooms: [watchedRoom({title: 'NPWR00001_00'})]})], {games: [{title_id: 'npwr00001_00', name: 'Mine'}]});
+  assert.deepEqual(h.tagged('button').map(n => n.textContent), ['Play there']);
+  assert.ok(h.tagged('span').some(n => n.textContent === 'Mine'));
+  const typed = watchedServersHarness([watchedFeed({rooms: [watchedRoom({title: 'npwr00001_00'})]})], {title: 'Npwr00001_00'});
+  assert.equal(typed.tagged('button').length, 1);
+});
+
+test('a matching room with no players gives no hint', () => {
+  const h = watchedServersHarness([watchedFeed({rooms: [watchedRoom({current: 0, members: []})]})], {title: 'NPWR00001_00'});
+  assert.equal(h.tagged('button').length, 0);
+  assert.equal(h.all().some(n => n.textContent.startsWith('Also ')), false);
+  assert.ok(h.all().some(n => n.textContent === '0 of 4 players'));
+  // Rooms without players do not add to the count of rooms that have them.
+  const mixed = watchedServersHarness([watchedFeed({rooms: [watchedRoom({current: 0, members: []}), watchedRoom({id: 2, current: 3})]})], {title: 'NPWR00001_00'});
+  assert.ok(mixed.all().some(n => n.textContent === 'Also 3 players on Friends.'));
+});
+
+test('the server that already is the Play target gets no hint, and each Play there names its server', () => {
+  const feed = watchedFeed(), other = watchedFeed({name: 'Second', status_url: 'https://other.example.org'});
+  const h = watchedServersHarness([feed, other], {title: 'NPWR00001_00', settings: {server: feed.server, status_url: feed.status_url}});
+  assert.deepEqual(h.tagged('button').map(n => n.attributes['aria-label']), ['Play there: Second']);
+  assert.deepEqual(h.all().filter(n => n.textContent.startsWith('Also ')).map(n => n.textContent), ['Also 2 players on Second.']);
+  h.state.settings = {server: 'elsewhere.example.org:36100', status_url: ''};
+  h.render();
+  assert.deepEqual(h.tagged('button').map(n => n.attributes['aria-label']), ['Play there: Friends', 'Play there: Second']);
 });

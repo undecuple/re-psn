@@ -371,12 +371,12 @@ func TestPartnerStateAgeAndJSON(t *testing.T) {
 			}
 			return tui.PartnerFeed{
 				Version: "ignored", Clients: 2, More: true,
-				Rooms: []tui.PartnerRoom{{ID: 7, Title: "TITLE01", Label: "Title", Max: 4, Members: []string{"one"}, Age: "1s"}},
+				Rooms: []tui.PartnerRoom{{ID: 7, Title: "TITLE01", Label: "Title", Max: 4, Current: 1, Members: []string{"one"}, Age: "1s"}},
 			}, nil
 		})
 		partnerStateJSON(t, s)
 		synctest.Wait()
-		const reachable = `[{"name":"Watched server","server":"game.example:36100","status":"reachable","checked_at":1000000,"clients":2,"rooms":[{"id":7,"title":"TITLE01","label":"Title","max":4,"members":["one"],"age":"1s"}],"more":true}]`
+		reachable := `[{"name":"Watched server","server":"game.example:36100","status_url":"` + watchedServer.StatusURL + `","status":"reachable","checked_at":1000000,"clients":2,"rooms":[{"id":7,"title":"TITLE01","label":"Title","max":4,"current":1,"members":["one"],"age":"1s"}],"more":true}]`
 		keepPartnerPageOpen(s, 30*time.Second)
 		if calls != 2 {
 			t.Fatalf("fetches before checking the last good answer = %d, want 2", calls)
