@@ -60,6 +60,14 @@ test('the saved-server form sends the room watching choice and the original addr
   assert.deepEqual(ui.serverFormBody({...fields, watching: true}, original), {...added, partner: true, replace: original});
   assert.deepEqual(ui.serverFormBody(fields, original), {...added, replace: original});
 });
+test('page text names room watching as the one thing contacted without a button press', () => {
+  const html = fs.readFileSync(path.join(__dirname, '../app/internal/webui/assets/index.html'), 'utf8');
+  const js = fs.readFileSync(path.join(__dirname, '../app/internal/webui/assets/app.js'), 'utf8');
+  const exception = 'you chose to show rooms for, which the app asks about every 30 seconds or so while this window is open';
+  assert.equal(html.split(exception).length - 1, 3);
+  for (const old of ['Nothing here is contacted until you press Check', 'Nothing in it is contacted until you press Check', 'Nothing is contacted until you press a button. These']) assert.equal(html.includes(old), false, old);
+  assert.equal(js.includes('Nothing is contacted until you do'), false);
+});
 test('the saved-server checkbox starts unchecked and Edit restores the saved choice', () => {
   const html = fs.readFileSync(path.join(__dirname, '../app/internal/webui/assets/index.html'), 'utf8');
   const js = fs.readFileSync(path.join(__dirname, '../app/internal/webui/assets/app.js'), 'utf8');

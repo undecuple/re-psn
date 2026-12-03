@@ -221,7 +221,11 @@ and 2, and the room watching field is allowed only in version 2. Unknown fields 
 file is reported and never overwritten. Last-check results are not stored in this file; see Check history below. See
 [Saved servers](../docs/client-ui.md#saved-servers).
 
-The app has a reader for public rooms from a saved server's status URL. The app does not use it yet, so this addition contacts no servers.
+Room watching contacts only saved servers with **Show this server's rooms** checked. While the desktop page is active, it
+reads each watched server's status page about every 30 seconds, with up to 5 seconds of jitter. It waits 60 seconds after
+two identical answers and up to 5 minutes after repeated failures. Each request is a GET from your address with no player
+name or access token. Entries that share a status page share its requests and answers. Polling pauses after 15 seconds without a state read. Results stay in memory and the app has no room
+display for them yet.
 
 ## Check history file
 
