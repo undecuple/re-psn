@@ -135,11 +135,8 @@ func fetchHTTPStatus(ctx context.Context, address, tokenFile string) (*HTTPStats
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
-	transport := &http.Transport{Proxy: nil, DialContext: (&net.Dialer{Timeout: statusTimeout}).DialContext,
-		TLSHandshakeTimeout: statusTimeout, ResponseHeaderTimeout: statusTimeout,
-		MaxResponseHeaderBytes: 32 << 10, DisableKeepAlives: true}
-	defer transport.CloseIdleConnections()
-	c := &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	c := newStatusHTTPClient()
+	defer c.CloseIdleConnections()
 	res, err := c.Do(req)
 	if err != nil {
 		return nil, errHTTPStatus
@@ -153,6 +150,13 @@ func fetchHTTPStatus(ctx context.Context, address, tokenFile string) (*HTTPStats
 		return nil, errHTTPStatus
 	}
 	return decodeHTTPStatus(b)
+}
+
+func newStatusHTTPClient() *http.Client {
+	transport := &http.Transport{Proxy: nil, DialContext: (&net.Dialer{Timeout: statusTimeout}).DialContext,
+		TLSHandshakeTimeout: statusTimeout, ResponseHeaderTimeout: statusTimeout,
+		MaxResponseHeaderBytes: 32 << 10, DisableKeepAlives: true}
+	return &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 }
 
 func decodeHTTPStatus(b []byte) (*HTTPStats, error) {
