@@ -21,8 +21,10 @@ removed.
 
 `tools/site.py` generates `site/index.html`, `site/action.html`, `site/discuss.html`, `site/data.json` and the footer's Discord badge, `site/discord-badge.svg`
 (drawn from the dark palette; the invite address is `DISCORD_URL` in the script). Edit their repository sources, then regenerate;
-`site/style.css`, `site/terminal.js`, `site/action.js`, `site/discuss.js`, `site/nav.js` and `site/favicon.svg` are maintained directly. Each page loads its own script, with no dependencies,
-and loads its data from the same origin.
+`site/style.css`, `site/terminal.js`, `site/action.js`, `site/discuss.js`, `site/nav.js` and `site/favicon.svg` are maintained directly. Each page loads its own script, with no dependencies;
+`action.html` and `discuss.html` also load the shared `nav.js`. Data comes only from the same origin. The one outside
+script is the giscus embed on the discussion page, which `discuss.js` loads only after the visitor presses
+**Load the discussion**.
 
 ```sh
 python3 tools/features.py --check
@@ -48,7 +50,7 @@ chromium --headless --no-first-run --disable-background-networking --disable-com
 node tools/site_browser_check.mjs 9222 http://127.0.0.1:8000/ work/site-browser-check
 ```
 
-The check creates and closes its own browser tab. Stop the browser and HTTP server afterward. It exercises command entry, autocomplete/history, theme and resize changes, text selection, narrow layouts, reduced motion,
+The check creates and closes its own browser tab. Stop the browser and HTTP server afterward. It exercises command entry, autocomplete/history, resizing, text selection, narrow layouts, reduced motion,
 forced-colors mode, data-load failure, and the no-JavaScript document. It checks for uncaught exceptions and external
 page requests. Emulation and programmatic key input do not replace testing on a physical phone, real keyboard, or screen
 reader. Browser checks are contributor tooling, not part of the deployed site.

@@ -16,7 +16,10 @@ address, the same as on real PSN P2P.
 - **The relay** (`-relay`, off by default) carries traffic between players
   in the same room. It can't tell what the traffic is, but it does see how
   much there is and between whom, and it uses the host's bandwidth.
-- **The game server stores nothing on disk**, apart from the log if you set `-log-file`. The optional desktop
+- **What the game server stores on disk:** the log if you set `-log-file`; a ban file of banned addresses and sign-in
+  IDs, with their expiry, if you set `-admin-ban-file`; and a small runtime pidfile about the process (its ID, program path and listen
+  address, and on Linux its start time) in the per-user runtime directory, or a private folder under the temporary
+  directory when there is none. See [runtime metadata](docs/running.md#stopping-and-replacing). The optional desktop
   [profile framework](docs/app-framework.md) separately stores a private signing seed, local trophy reports and
   cached friend snapshots. Its opt-in social companion persists registrations, revocations and friend/block edges.
   Protect those directories and encrypted recovery backups. They do not authenticate game-protocol names.

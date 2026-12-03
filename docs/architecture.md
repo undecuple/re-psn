@@ -56,11 +56,13 @@ flowchart LR
 
 **`server/`** (Go, standard library only)
 - Owns every room and every leaderboard.
-- Runs one goroutine per connection, and one mutex over all state.
+- Runs two goroutines per connection: one reads and handles requests, one writes
+  its output. Rooms and sessions share one mutex; score requests run outside it,
+  under the score store's own lock.
 - Handlers run under the lock and return the pushes they owe other clients.
   Those pushes are written after the lock is released, so a slow peer socket
   never stalls another client's request.
-- Keeps state in memory only (see [running.md](running.md)).
+- Keeps state in memory only, except the optional admin ban file (see [running.md](running.md)).
 
 **`client/`** (C: `psnr.c` and `psnr.h` for the game client, plus the separate `psnr_app.c` and `psnr_app.h` trophy SDK; a single-file Python client is in `client/python/`)
 - Written in C because ps3recomp's HLE libraries are C17 and will vendor it.

@@ -40,8 +40,8 @@ caddy validate --config deploy/caddy/Caddyfile --adapter caddyfile
 caddy run --config deploy/caddy/Caddyfile --adapter caddyfile
 ```
 
-The release build copies this directory into future archives as `examples/caddy/`; no existing release is changed.
-In such an archive, use `examples/caddy/Caddyfile` instead. Validation checks the config, not the reachability of
+Release archives have carried this directory as `examples/caddy/` since v0.4.0.
+In an archive, use `examples/caddy/Caddyfile` instead. Validation checks the config, not the reachability of
 the upstream or the effectiveness of the status-page token. Test unauthenticated rejection, an authenticated page
 load and forwarded client addresses before relying on it. No Caddy binary, image or third-party module was run for
 this example.

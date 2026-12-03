@@ -78,6 +78,8 @@ loopback tests exercise valid probes, rate rejection, invalid-traffic charging, 
 Existing native C-client and Go app-client conformance remain required. No game or production flood measurement is
 claimed; only loopback was exercised.
 
-The broader roadmap item is partial. Per-player relay byte/datagram budgets, maximum relay payload size, TCP relay
-idle/stream limits, repeated-failed-token blocking and a UDP fuzz target remain planned. A larger token would change
+The broader roadmap item is partial. TCP relay streams now close after `-relay-idle` seconds without traffic (600 by
+default) or a 30 s write stall. The 65490-byte relay payload ceiling is checked only by the C client's
+`psnr_relay_wrap`; the server has no payload limit of its own. Per-player relay byte/datagram budgets, a server-side
+relay payload limit, repeated-failed-token blocking and a UDP fuzz target remain planned. A larger token would change
 the protocol and needs its own versioned change. This work introduces no protocol change or new dependency.

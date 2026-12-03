@@ -11,7 +11,8 @@ re-psn has no public instance, and nothing here says one exists. This is for a h
 
 A public server is open to everyone who finds the address. These are the limits to accept before you start:
 
-- **There is no authentication.** Anyone who can reach TCP 36100 can connect and claim any online ID. A name can be taken
+- **There is no authentication by default.** Anyone who can reach TCP 36100 can connect and claim any online ID. You can
+  require a [sign-in pass](api.md#sign-in-passes) to connect; even then the online ID is the one the client chooses. A name can be taken
   over by a connection from the same address. Scores come from whatever the client sends; nothing proves them.
 - **Players' addresses go to the other players in a room.** Every member learns every other member's IP address and P2P port,
   because they need it to connect. Say so in whatever rules you publish for your server.
@@ -20,8 +21,9 @@ A public server is open to everyone who finds the address. These are the limits 
   protection from your network or provider.
 - **There is no TLS and no encryption on the game port.** Tokens and names cross it in the clear.
 - **Rooms and scores are in memory.** A restart closes every room and empties every board.
-- **There is no moderation tool.** The admin API is read-only. You can restart the server, firewall an address, or set limits;
-  you cannot kick or ban a player from the server.
+- **Moderation is off by default.** Kick and ban need the admin API with a write token and a ban file
+  ([admin-api.md](admin-api.md#moderation-actions); not in v0.10.0). Without them you can restart the server, firewall an
+  address, or set limits; you cannot kick or ban a player.
 - **You are the operator.** Your logs hold online IDs and addresses. Decide what you keep and for how long, and who you tell.
 
 ## The short version
@@ -46,7 +48,7 @@ RE_PSN_LOG_FILE=/var/lib/psnr/re-psn.log
 | `-addr` | `:36100` (or an address on one interface) | The only port players need. TCP and UDP both. |
 | `-http` | off, or `127.0.0.1:36101` | The status page lists every online ID. Never bind it to a public address. |
 | `-http-token` | set it whenever `-http` is on | Even on localhost it keeps another local user out. Set it whenever you bind a non-local address; the server only warns when it is missing, it does not refuse to start. |
-| `-admin` | off | Experimental and read-only. If you use it, keep it on loopback with `-admin-read-token-file` (a different token from the status page); a non-loopback address needs TLS. |
+| `-admin` | off | Experimental. If you use it, keep it on loopback with `-admin-read-token-file` (a different token from the status page); a non-loopback address needs TLS. It is read-only unless `-admin-write-token-file` and `-admin-ban-file` are also set, which enable kick and ban. |
 | `-max-conns` | keep `4096`, or lower it to what your machine can carry | Counts players and relay legs together. Keep the file-descriptor limit above twice this value (the systemd unit sets 16384). |
 | `-max-conns-per-addr` | keep `32` | Households and mobile carriers put many players behind one address; a low value locks them out. Behind a proxy without PROXY protocol every player looks like the proxy and this trips for everyone, so set up the proxy as described below. |
 | `-max-req-rate` | keep `200` | A connection that sends more requests per second is closed. |

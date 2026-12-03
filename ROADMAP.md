@@ -62,7 +62,7 @@ Merged into main. Releases v0.2.0 to v0.10.0 are tagged. Some lines name the rel
 - [status-verified] Each public room reports how many members have a verified UDP probe, shown as `(N verified)`; this counts accepted probes, not who the players are. In v0.5.0.
 - [status-server-state] `/api/stats` reports the version, relay state, relay payload carried, limits in force and refused TCP connections, as aggregate counts with no address or player. In v0.5.0.
 - [status-latency] The server shows each member's own reported round trip, sent in HEARTBEAT once a title opts in; it is reported by the player, not verified, and for display only. In v0.5.0.
-- [admin-api] Partial: an experimental opt-in read-only admin listener with one route, `GET /admin/v1/state`, for a read token, first in v0.6.0; it has no action, ban or limit change, and no app view yet.
+- [admin-api] Partial: an experimental opt-in read-only admin listener with one route, `GET /admin/v1/state`, for a read token, first in v0.6.0. Main (unreleased) adds optional kicks and expiring address and sign-in bans behind a separate write token and ban file (`-admin-write-token-file`, `-admin-ban-file`); there is still no limit change and no app view.
 
 [Reverse proxy](docs/features.md#reverse-proxy), [deployment](docs/features.md#deployment) and [settings](docs/features.md#settings)
 - [proxy-support] PROXY protocol v1 and v2 and trusted proxies, so the real client address counts.

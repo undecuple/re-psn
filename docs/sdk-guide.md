@@ -943,7 +943,7 @@ blocking transport work away from timing-sensitive guest execution. Inside the o
 | `psnr_connect` | DNS, the OS's TCP connect timeout, then 5 s | never on a frame thread |
 | `psnr_connect_timeout` | the budget, except DNS | |
 | `psnr_call` | the send (up to 5 s per write) plus `timeout_ms` | `timeout_ms` is **not** a whole-operation deadline |
-| `psnr_auth` | up to `timeout_ms` | covered with [sign-in passes](api.md#sign-in-passes) |
+| `psnr_auth` | the send (up to 5 s per write) plus `timeout_ms` | covered with [sign-in passes](api.md#sign-in-passes) |
 | `psnr_discover` | all of `timeout_ms` | even when it has found fewer than `max` |
 | `psnr_stream_connect`, `psnr_stream_accept` | `timeout_ms` | a negative value means no deadline |
 | `psnr_send`, `psnr_heartbeat` | up to 5 s per write, only if the socket will not take data | |
@@ -979,8 +979,11 @@ them and does not check that they are unique. Blobs a client puts in rooms are l
 | -1 | disconnected, and the queue is drained (`psnr_dead_reason` says why) |
 
 It first sends a heartbeat if one is due, then does a non-blocking read and frames complete messages into a first-in
-first-out queue. If the peer closes mid-read, complete frames read in the same pass are still delivered before the -1. A
-message gets one queue node with no cap, so **a title that never polls grows memory without bound**. Replies that are too
+first-out queue. If the peer closes mid-read, complete frames read in the same pass are still delivered before the -1. The
+queue is capped at `PSNR_MAX_QUEUED_MSGS` messages (default 4096) and `PSNR_MAX_QUEUED_BYTES` bytes (default 4 MiB); past
+either cap the connection is marked dead with `PSNR_DEAD_QUEUE_FULL`, and the messages already queued can still be read.
+The client reads only inside `psnr_poll` and `psnr_call`, so **a title that never polls does not grow the queue; it stops
+sending heartbeats and the server times it out**. Replies that are too
 short to hold a request id (outside the push types `0xA0` to `0xAF`) are silently dropped. A push has `req == 0`; everything
 else carries the id of the request it answers. Room replies and pushes for one connection arrive in the order the server
 applied the operations.
@@ -1185,7 +1188,7 @@ treat any unknown code as a general failure.
 | `PSNR_E_LIMIT` | 6 | the server's room limit (`-max-rooms`, default 1000) or the per-player limit (`-max-player-rooms`, default 8), or the title's `max_rooms`, `max_room_size` or `max_player_rooms` in the operator's `-title-rules` file; a room state that would not fit one `ROOM_JOINED`; a score store limit or failure |
 | `PSNR_E_NO_HELLO` | 7 | any request before HELLO |
 | `PSNR_E_NAME_TAKEN` | 8 | HELLO with a name held from another address |
-| `PSNR_E_NO_RELAY` | 9 | a relay request to a server without `-relay` |
+| `PSNR_E_NO_RELAY` | 9 | a relay request to a server without `-relay`, or where either title opts out of the relay (`-no-peer-titles` or `-title-rules`) |
 | `PSNR_E_PASS` | 10 | a sign-in pass is needed or was refused |
 | `PSNR_E_POLICY` | 1000 | **local only**, never on the wire; appears only from `psnr_connect_error()` |
 
@@ -1237,7 +1240,8 @@ and `lifecycle.c`; the others were run with a throwaway file built from the same
 - **Mixing `psnr_call` and `psnr_poll`.** You will see the replies of requests you gave up on; track ids.
 - **Decoding before checking `reply.type`.** Only the caps decoder checks it.
 - **Sending `HEARTBEAT` with `psnr_call`.** It never has a reply.
-- **Never polling.** The queue grows and the connection times out.
+- **Never polling.** No heartbeats go out and the server times the connection out. Polling too rarely in a busy room can
+  fill the queue and end the connection with `PSNR_DEAD_QUEUE_FULL`.
 - **Holding blob pointers past `psnr_msg_free`.**
 
 ---
@@ -1445,7 +1449,8 @@ for you in a room; room messages are for lobby chat and control only.
   a 32-bit flags word (shown to searchers, opaque to the server). Each member also has a data blob that is set
   when the member joins.
 - The server tells the members about changes with pushes, which you read with `psnr_poll` (chapter 7). The player who
-  causes a change never gets a push about it, only the reply.
+  causes a change gets only the reply, with two exceptions: the joiner gets ROUTE pushes about the other members (with
+  `-relay`), and a kicker gets MEMBER_LEFT.
 - Rooms live in server memory. A server restart loses all of them.
 
 The wire layout of every message in this chapter is in [api.md](api.md#rooms) and
@@ -2079,7 +2084,8 @@ reading them, it silently goes stale.
 
 - A push is a frame of a type from 0xA0 to 0xAF with no request id. In the C client a push has `msg.req == 0`.
 - You do not request pushes. The server sends them for every room you are in.
-- The player who acts gets only the reply, never a push about their own action.
+- The player who acts gets only the reply, not a push about their own action, with two exceptions: the joiner gets ROUTE
+  pushes about the other members (with `-relay`), and a kicker gets MEMBER_LEFT like every remaining member.
 - The C client queues pushes and replies in arrival order. `psnr_call` takes only the reply it waits for and leaves
   pushes and other replies queued. `psnr_poll` hands them out one by one.
 - Pushes only arrive while you read. A client that does not call `psnr_poll` also stops sending the automatic
@@ -2862,9 +2868,8 @@ Errors: `ServerError(.code)` for any ERROR reply (constants `E_BAD_REQUEST` ... 
   raises `ServerError`). Do not call the private `_frame()` with a short socket timeout to wait: an internal read keeps partial
   frames in a local buffer, so a timeout in the middle of a frame loses those bytes and desynchronises the stream. Treat
   the client as unusable after a timeout from such a wait, and reconnect.
-- **A call after `socket.timeout` may be out of step.** The request may have taken effect, and its late reply is
-  skipped silently by the next call (a reply with another request id is ignored). Check the room state before you
-  retry.
+- **A timeout closes the client.** After `socket.timeout` the connection is closed, so make a new client. The request
+  may already have taken effect: check the room state before you retry it.
 - **`parse_room_joined` does not check the type**, and `call()` ignores frames shorter than 4 bytes.
 - **Names are exact for scores**, as in C.
 - **A kicked client** gets ERROR 5 on its next room call; it is no longer a member.
@@ -3173,7 +3178,7 @@ You decide. The server only advises, with the **ROUTE** push.
   TCP connection, so open the stream through the relay.
 - A title that must not relay simply never wraps a datagram and never opens a relay stream.
 
-The server sends ROUTE only if it runs with `-relay` (and neither title is in `-no-peer-titles` or has a `-title-rules` entry with `peer` or `relay` false). It arrives through
+The server sends ROUTE whenever it runs with `-relay`. If either title is in `-no-peer-titles` or has a `-title-rules` entry with `peer` or `relay` false, the relay bit is always clear. It arrives through
 `psnr_poll` as type `0xA7`, request id 0, 13 bytes: `room_id` u64, `user` u32, `flags` u8. `user` is the **other**
 member the route is about, and the flags are for your view of that member. Ignore flag bits you do not know.
 
@@ -3208,10 +3213,10 @@ What a ROUTE result and the surrounding observations mean:
 
 | You observe | It means |
 |---|---|
-| ROUTE flags `0` | Streams to that user can go direct. Computed once at join. It does not promise that a stream will work, and a stream through the relay is still served if you ask for one. |
+| ROUTE flags `0` | Streams to that user can go direct. Computed once at join. It is only a routing hint and does not promise that a stream will work. A stream through the relay is still served if you ask for one, unless either title opts out of the relay (ERROR 9) or `-require-pass relay` is on and a relay-scope pass is missing at either end (ERROR 10). |
 | ROUTE flags `1` | The target has probed, its probe came from an address different from the `local_ip` it reported (a missing `local_ip` counts as different), and the two of you are not on one public address; or the server runs `-relay-force` (testing only). |
 | ROUTE flags `0` right after a join, but the peer is behind a strict NAT | The route is computed **once**, at join. A member who had not probed yet gets bit 0 clear and nothing corrects it later. A title that needs a current answer must decide itself. |
-| No ROUTE push at all | The server runs without `-relay`, or one of the titles is in `-no-peer-titles` or has a `-title-rules` entry with `peer` or `relay` false. |
+| No ROUTE push at all | The server runs without `-relay`. A title in `-no-peer-titles` or with a `-title-rules` entry with `peer` or `relay` false still gets ROUTE, always with flags `0`. |
 | `psnr_relay_available` is 1 | The server has a relay. It says nothing about **you**. |
 | `PSNR_CAP_RELAY` (GET_CAPS bit 5) set | This player may use the relay now. With `-require-pass relay` it stays clear until a pass with the relay scope is accepted (chapter 14). |
 | Probe reply endpoint equals your HELLO port | Your router did not rewrite the port (or you are on loopback). |
@@ -3281,7 +3286,7 @@ server joins together and then copies bytes between. Both are for the title to c
 ### 12.1 Datagrams: wrap and unwrap
 
 `psnr_relay_wrap(c, to_user, payload, len, out, cap)` writes `PSNR` `0x03` | your `user_id` u32 | your token u32 |
-`to_user` u32 | the payload, and returns `17 + len`; it returns 0, and writes nothing, if `cap < 17 + len`. Send the result to
+`to_user` u32 | the payload, and returns `17 + len`; it returns 0, and writes nothing, if `len > 65490` (`PSNR_RELAY_MAX_PAYLOAD`) or `cap < 17 + len`. Send the result to
 the server's UDP address **from your peer socket**. The server forwards it from its UDP port to the target's probed
 endpoint, as `PSNR` `0x03` | `from_user` u32 | payload (9 bytes plus the payload). An empty payload is forwarded as 9 bytes.
 
@@ -3316,7 +3321,7 @@ The payload pointer returned by unwrap points **into** your buffer, `len - 9` by
 the buffer.
 
 Sizes and rates: the largest relayed payload on IPv4 is 65490 bytes (65507, the UDP maximum, minus the 17-byte header).
-`psnr_relay_wrap` checks only your buffer, not 65490. The server adds no size limit of its own below that, and it does not
+`psnr_relay_wrap` returns 0 for a larger payload (`PSNR_RELAY_MAX_PAYLOAD`). The server adds no size limit of its own below that, and it does not
 queue, resend or reorder. Probes and relay datagrams share one budget of `-max-udp-rate` per source IP (default 1000 per
 second, burst 1000), and a large datagram costs one token. Relayed payload bytes are counted in `relay_bytes` in
 `/api/stats`.
@@ -3470,7 +3475,7 @@ set it before the first connect, from the connecting thread; there is no lock, a
 
 | Signature | Returns | Errors and notes | Blocks |
 |---|---|---|---|
-| `psnr_relay_wrap(c, to_user, payload, len, out, cap)` | `17 + len`, or 0 | 0 if `cap < 17 + len` (nothing written); no check against 65490 | no |
+| `psnr_relay_wrap(c, to_user, payload, len, out, cap)` | `17 + len`, or 0 | 0 if `len > 65490` or `cap < 17 + len` (nothing written) | no |
 | `psnr_relay_unwrap(buf, len, &from, &payload, &plen)` | 1 or 0 | 1 if `len >= 9`, control, type `0x03`; **no source check** | no |
 | `psnr_relay_unwrap_from(c, src_ip, src_port, buf, len, ...)` | 1 or 0 | 0 unless source ip **and** port equal the server's; use this one | no |
 | `psnr_stream_connect(c, to_user, vport, timeout_ms)` | socket (`int64_t`) or -1 | -1 for every failure; 0 fails at once | until the peer accepts, up to the budget |
@@ -3696,7 +3701,7 @@ return -1.
 
 | Signature | Returns | Errors and notes | Blocks |
 |---|---|---|---|
-| `psnr_auth(c, pass, len, timeout_ms)` | `PSNR_AUTH_OK` (0), a **positive** server ERROR code, or a **negative** local failure | `-1` bad argument (`c` or `pass` NULL, `len` 0 or over 2048, `timeout_ms <= 0`; nothing is sent); `-2` dead connection or failed write; `-3` timeout (may still be accepted); `-4` malformed reply; `-5` out of memory. Positive: 10 refused or needed, 8 name taken (connect mode), 1 no pass settings or a server older than AUTH | up to `timeout_ms` |
+| `psnr_auth(c, pass, len, timeout_ms)` | `PSNR_AUTH_OK` (0), a **positive** server ERROR code, or a **negative** local failure | `-1` bad argument (`c` or `pass` NULL, `len` 0 or over 2048, `timeout_ms <= 0`; nothing is sent); `-2` dead connection or failed write; `-3` timeout (may still be accepted); `-4` malformed reply; `-5` out of memory. Positive: 10 refused or needed, 8 name taken (connect mode), 1 no pass settings or a server older than AUTH | the send (up to 5 s per write) plus `timeout_ms` |
 | `psnr_pass_hint(c)` | 1 if HELLO_ACK flag bit 3 was set | a hint a forged server can fake | no |
 | `psnr_call(c, PSNR_GET_CAPS, ...)` and `psnr_caps_parse` | bits and the version text | bit 5 relay for this player; bit 7 relay needs a pass | up to the timeout |
 
@@ -4163,7 +4168,7 @@ curl -s http://127.0.0.1:$H/api/stats | grep -o '"udp_drops":{[^}]*}'
 | `source_mismatch` | your UDP leaves from a different public address than your TCP |
 | `rate_limit` | the per-source UDP budget; players behind one NAT share it |
 | `malformed` | wrong magic, a short packet, an IPv6 source, a PUNCH sent to the server |
-| `relay_disabled` | a wrapped datagram sent to a server without `-relay` |
+| `relay_disabled` | a wrapped datagram sent to a server without `-relay`, or where either title opts out of the relay (`-no-peer-titles` or `-title-rules`) |
 | `relay_no_pass` | `-require-pass relay` and no relay-scope pass at one end |
 | `discover_refused` | a discovery request from a source the server will not answer |
 

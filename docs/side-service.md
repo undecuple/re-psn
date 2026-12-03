@@ -55,8 +55,9 @@ decides whether to call `psnr_connect` again. The server drops a connection that
   runs its own server.
 - The probe, hole punching and relay are server-wide settings, except that `-no-peer-titles` (`RE_PSN_NO_PEER_TITLES`) names
   titles that use no peer traffic. For their players the server answers no UDP probe (so nobody learns a UDP endpoint to
-  punch toward), relays nothing, sends no relay route and clears the relay flag in HELLO_ACK; they still use rooms and
-  scores. A host who wants no relay for any title leaves `-relay` off; the probe and UDP stay available but unused unless
+  punch toward), relays nothing, sends ROUTE with the relay bit cleared and clears the relay flag in HELLO_ACK; they still
+  use rooms and scores. A `-title-rules` file does the same per title: `peer: false` acts like `-no-peer-titles`, and
+  `relay: false` turns off only the relay ([running.md](running.md)). A host who wants no relay for any title leaves `-relay` off; the probe and UDP stay available but unused unless
   the title sends them.
 - A title can ask what the server offers it: GET_CAPS returns a bit set (rooms, scores, room codes, peer keys, probe, relay,
   LAN discovery) and the server version, per title ([api.md](api.md), "Capabilities"; `psnr_caps_parse` in the C client). A
