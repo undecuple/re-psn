@@ -82,11 +82,12 @@ type ServerList struct {
 
 // serverStore holds the list. Its mutex is separate from Server.mu so a slow save never blocks the state snapshot.
 type serverStore struct {
-	mu     sync.Mutex
-	path   string
-	list   *servers.List
-	err    error
-	checks map[string]Check
+	mu       sync.Mutex
+	path     string
+	list     *servers.List
+	err      error
+	checks   map[string]Check
+	partners *partnerPoller
 
 	// Check history on this computer. hist is nil, and nothing is read or written, when the history file is unreadable or
 	// from a newer app (histErr says which); the file is then left as it is. histDirty marks results not yet saved.
@@ -111,6 +112,7 @@ func newServerStore(configPath string) *serverStore {
 	if st.list == nil {
 		st.list = &servers.List{}
 	}
+	st.partners = newPartnerPoller(st)
 	st.histPath = history.PathFor(configPath)
 	st.hist, st.histErr = history.Load(st.histPath)
 	// Keys that no saved server has any more (servers.json restored or edited outside the app) must not fill the cap.
@@ -214,6 +216,7 @@ func (st *serverStore) editLocked(change func(*servers.List) error) error {
 		}
 	}
 	st.list, st.checks = next, kept
+	st.partners.updateEntries()
 	st.pruneHistory()
 	return nil
 }

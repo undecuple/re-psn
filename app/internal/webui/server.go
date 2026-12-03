@@ -101,6 +101,7 @@ type State struct {
 	ProfileError string          `json:"profile_error"`
 	Grant        Grant           `json:"grant"`
 	Servers      ServerList      `json:"servers"`
+	Partners     []PartnerFeed   `json:"partners"`
 	Games        GameList        `json:"games"`
 	LAN          []LANServer     `json:"lan"` // last "Find on my network" answer: at most 16, memory only, cleared by a settings change
 }
@@ -206,7 +207,7 @@ func (s *Server) state() State {
 	s.mu.Lock()
 	settings, play, lan := s.settings(), s.play, append([]LANServer{}, s.lan...)
 	s.mu.Unlock()
-	out := State{Version: s.opts.Version, Settings: settings, Play: play, Host: s.host.View(), Servers: s.servers.view(), Games: s.games.view(s.servers), LAN: lan}
+	out := State{Version: s.opts.Version, Settings: settings, Play: play, Host: s.host.View(), Servers: s.servers.view(), Partners: s.servers.partners.view(), Games: s.games.view(s.servers), LAN: lan}
 	if v, err := s.profile.Read(); err == nil {
 		out.Profile = &v
 	} else if !errors.Is(err, framework.ErrNotFound) && !os.IsNotExist(err) {
@@ -236,6 +237,18 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener, ready func(string) 
 	}
 	s.authority = ln.Addr().String()
 	s.mu.Unlock()
+	pollCtx, cancelPoll := context.WithCancel(s.ctx)
+	stopPoll := context.AfterFunc(ctx, cancelPoll)
+	pollDone := make(chan struct{})
+	go func() {
+		defer close(pollDone)
+		s.servers.partners.run(pollCtx)
+	}()
+	defer func() {
+		stopPoll()
+		cancelPoll()
+		<-pollDone
+	}()
 	h := &http.Server{Handler: http.HandlerFunc(s.handle), ReadHeaderTimeout: 3 * time.Second, ReadTimeout: 8 * time.Second, WriteTimeout: uiWriteTimeout, IdleTimeout: 10 * time.Second, MaxHeaderBytes: 8192, ErrorLog: log.New(io.Discard, "", 0), BaseContext: func(net.Listener) context.Context { return s.ctx }}
 	done := make(chan error, 1)
 	go func() { done <- h.Serve(&limitedListener{Listener: ln, slots: make(chan struct{}, 32)}) }()
@@ -388,6 +401,7 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.Path == "/api/state" && r.Method == "GET" {
+		s.servers.partners.pageRead()
 		writeJSON(w, s.state())
 		return
 	}
@@ -429,6 +443,9 @@ func fail(w http.ResponseWriter, status int, message string) {
 }
 func writeJSON(w http.ResponseWriter, v any) {
 	b, err := json.Marshal(v)
+	if state, ok := v.(State); ok && err == nil && len(b) > maxInput && len(state.Partners) > 0 {
+		b, err = marshalStateWithRoomBudget(state, maxInput)
+	}
 	if err != nil || len(b) > maxInput {
 		fail(w, 500, "App snapshot exceeds its limit")
 		return

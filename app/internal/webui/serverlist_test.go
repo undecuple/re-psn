@@ -108,6 +108,11 @@ func TestEditKeepsOrDropsPartner(t *testing.T) {
 	saveRole(t, f, "play", nil)
 	ff := &fakeFetch{}
 	f.server.fetch = ff
+	p := f.server.servers.partners
+	p.store.mu.Lock()
+	// TestServeStartsPartnerPoller checks that Serve polls; this fake only keeps the test off the network.
+	p.fetch = func(context.Context, string) (tui.PartnerFeed, error) { return tui.PartnerFeed{}, nil }
+	p.store.mu.Unlock()
 	e := servers.Entry{Name: "Watch", Server: "play.example.org:36100", StatusURL: "https://play.example.org/status", Partner: true}
 	callUI(t, f, f.token, "/api/servers/add", e, 200)
 	check := func(want servers.Entry) {
@@ -146,7 +151,7 @@ func TestEditKeepsOrDropsPartner(t *testing.T) {
 	e.StatusURL, e.Partner = "http://play.example.org/new-status", false
 	check(e)
 	if len(ff.queries) != 0 {
-		t.Errorf("adding or editing contacted %d servers", len(ff.queries))
+		t.Errorf("adding or editing ran %d manual checks", len(ff.queries))
 	}
 }
 

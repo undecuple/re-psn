@@ -528,7 +528,7 @@
     }));
   }
   const NEXT_STEP = {
-    unchecked: 'Next: save a server and press Save & check server. Nothing is contacted until you do.',
+    unchecked: 'Next: save a server and press Save & check server. It is not checked until you do.',
     reachable: 'Next: put this address in your game\'s own network setting. This app does not do that. A check is not a game session.',
     unavailable: 'Next: check the address and that the server is running, then check again.'
   };

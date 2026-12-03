@@ -91,12 +91,17 @@ its check history are deleted, and it shows "Not checked" until the next Check. 
 address and status URL, so their **Use** keeps working. A game needs a plain address (letters, digits, dots, dashes, colons
 and square brackets), so an edit to any other address is refused while a game uses that server.
 
-When adding or editing a server, **Show this server's rooms** saves your choice and marks the row "Watching rooms". Nothing
-reads that choice yet: it contacts no server and shows no new rooms. The box starts unchecked for new entries. It requires an
-HTTPS status URL and also accepts HTTP if the status URL is on your local network. **Import a list** leaves the box
+When adding or editing a server, **Show this server's rooms** saves your choice and marks the row "Watching rooms". The box
+starts unchecked for new entries. It requires an HTTPS status URL and also accepts HTTP if the status URL is on your local
+network. **Import a list** leaves the box
 unchecked for each imported server. While any entry has the box checked, `servers.json` and an exported list are written as
 version 2, which older app builds refuse whole (they report the saved servers as unreadable and leave the file unchanged).
 Uncheck every box before going back to an older build or sending your list to someone who uses one.
+
+Room watching contacts only the saved servers whose boxes you checked. The app reads their status pages every 30 to 35
+seconds while the page is active, every minute after two identical answers and up to five minutes apart after repeated
+failures. Polling pauses after 15 seconds without a state read. A server receives a GET from your address with no player
+name or access token. Entries that share a status page share its requests and answers. The results stay in memory, and the desktop page has no display for them yet.
 
 Once you have saved a server, the Play form also has a **Fill from a saved server** drop-down above the Game server box. Choosing an
 entry fills the Game server and Optional status URL boxes (an entry with no status URL clears that box) and says so; it
@@ -105,8 +110,8 @@ saved server nor your saved setting, you are asked before it is replaced. The dr
 server" when the two boxes no longer match a saved server. With no saved servers the drop-down is hidden and the form says that you can
 save one further down the page. **Manage saved servers** jumps to the list below.
 
-Nothing is contacted until you press a check button. The app never fetches a list from anywhere, and there is no central
-directory. Entries on a loopback, private or link-local address (for example `192.168.0.5:36100` or `localhost`) carry a
+The check buttons run on demand. The app never fetches a list from anywhere, and there is no central directory. Entries on a loopback, private or link-local
+address (for example `192.168.0.5:36100` or `localhost`) carry a
 "local network address" tag, so you can see when a check would reach inside your own network. A check shows reachable or
 not, when it ran, its Ping (the round trip in milliseconds: under 100 ms is Fast, under 250 ms is OK, anything more is Slow) and
 how many public rooms it saw. Rooms shows a dash when the server was not reachable or the check read no room list. The latest result is shown in the app; the last 10 results of each
