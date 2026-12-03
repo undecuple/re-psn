@@ -12,6 +12,7 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -21,7 +22,7 @@ const validPartnerFeed = `{"version":"0.10.0","clients":3,"rooms":[{"id":1844674
 
 func TestPartnerFeedSendsNoIdentity(t *testing.T) {
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet || r.URL.RequestURI() != "/status/api/stats" || r.ContentLength != 0 {
+		if r.Method != http.MethodGet || r.URL.RequestURI() != "/status/api/rooms" || r.ContentLength != 0 {
 			t.Errorf("unexpected request: %s %s, content length %d", r.Method, r.URL.RequestURI(), r.ContentLength)
 		}
 		for _, name := range []string{"Authorization", "Cookie"} {
@@ -52,6 +53,189 @@ func TestPartnerFeedSendsNoIdentity(t *testing.T) {
 	}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v, %v; want %+v", got, err, want)
+	}
+}
+
+func TestPartnerFeedFallsBackOnNotFound(t *testing.T) {
+	for _, suffix := range []string{"/status/", "/status/api/stats", "/status/api/rooms/"} {
+		t.Run(suffix, func(t *testing.T) {
+			var requests atomic.Int32
+			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				call := requests.Add(1)
+				if r.Method != http.MethodGet || r.ContentLength != 0 || len(r.Header.Values("Authorization")) != 0 || len(r.Header.Values("Cookie")) != 0 {
+					t.Errorf("unexpected method, body or credentials on request %d", call)
+				}
+				switch {
+				case call == 1 && r.URL.RequestURI() == "/status/api/rooms":
+					http.SetCookie(w, &http.Cookie{Name: "session", Value: "1", Path: "/"})
+					http.NotFound(w, r)
+				case call == 2 && r.URL.RequestURI() == "/status/api/stats":
+					w.Header().Set("Content-Type", "application/json")
+					io.WriteString(w, strings.Replace(validPartnerFeed, `"version"`, `"boards":[],"version"`, 1))
+				default:
+					t.Errorf("request %d went to %s", call, r.URL.RequestURI())
+					w.WriteHeader(http.StatusBadRequest)
+				}
+			}))
+			defer s.Close()
+
+			reader := partnerRoomsReader{now: time.Now}
+			feed, err := reader.fetch(context.Background(), s.URL+suffix)
+			if err != nil || feed.Clients != 3 || len(feed.Rooms) != 1 || feed.Rooms[0].ID != math.MaxUint64 {
+				t.Fatalf("unexpected fallback result: %+v, %v", feed, err)
+			}
+			if got := requests.Load(); got != 2 {
+				t.Fatalf("got %d requests, want 2", got)
+			}
+		})
+	}
+}
+
+func TestPartnerRoomsEndpointsRejectInvalidURLs(t *testing.T) {
+	for _, address := range []string{
+		"ftp://192.0.2.1/status", "https:///status", "https://user@192.0.2.1/status",
+		"https://192.0.2.1/status?", "https://192.0.2.1/status?view=rooms", "https://192.0.2.1/status#rooms",
+	} {
+		if rooms, stats, err := partnerRoomsEndpoints(address); rooms != "" || stats != "" || err != errPartnerStatus {
+			t.Errorf("unexpected endpoints for %q: %q, %q, %v", address, rooms, stats, err)
+		}
+	}
+}
+
+func TestPartnerFeedRemembersNotFound(t *testing.T) {
+	var rooms, stats, otherRooms atomic.Int32
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/status/api/rooms":
+			if rooms.Add(1) == 1 {
+				http.NotFound(w, r)
+				return
+			}
+		case "/status/api/stats":
+			stats.Add(1)
+		case "/other/api/rooms":
+			otherRooms.Add(1)
+		default:
+			t.Errorf("unexpected request to %s", r.URL.Path)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, validPartnerFeed)
+	}))
+	defer s.Close()
+
+	now := time.Now()
+	reader := partnerRoomsReader{now: func() time.Time { return now }}
+	fetch := func(path string) {
+		t.Helper()
+		if _, err := reader.fetch(context.Background(), s.URL+path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fetch("/status")
+	now = now.Add(10*time.Minute - time.Nanosecond)
+	fetch("/status/api/stats")
+	fetch("/other")
+	if r, s, o := rooms.Load(), stats.Load(), otherRooms.Load(); r != 1 || s != 2 || o != 1 {
+		t.Fatalf("before expiry got %d rooms, %d stats, %d other rooms requests", r, s, o)
+	}
+	now = now.Add(time.Nanosecond)
+	fetch("/status")
+	if r, s := rooms.Load(), stats.Load(); r != 2 || s != 2 {
+		t.Fatalf("at expiry got %d rooms, %d stats requests", r, s)
+	}
+}
+
+func TestPartnerRoomsEndpointsMapping(t *testing.T) {
+	for address, want := range map[string]string{
+		"http://192.0.2.1":                        "http://192.0.2.1",
+		"http://192.0.2.1/":                       "http://192.0.2.1",
+		"http://192.0.2.1/status":                 "http://192.0.2.1/status",
+		"http://192.0.2.1/status/":                "http://192.0.2.1/status",
+		"http://192.0.2.1/status/api/stats":       "http://192.0.2.1/status",
+		"http://192.0.2.1/status/api/stats/":      "http://192.0.2.1/status",
+		"http://192.0.2.1/status/api/rooms":       "http://192.0.2.1/status",
+		"https://[2001:db8::1]:8080/api/rooms/":   "https://[2001:db8::1]:8080",
+		"https://[2001:db8::1]:8080/api/stats":    "https://[2001:db8::1]:8080",
+		"http://192.0.2.1/a%20b/api/stats":        "http://192.0.2.1/a%20b",
+		"http://192.0.2.1/api/stats/api/rooms":    "http://192.0.2.1/api/stats",
+		"http://192.0.2.1/status/api/statsextra/": "http://192.0.2.1/status/api/statsextra",
+	} {
+		rooms, stats, err := partnerRoomsEndpoints(address)
+		if err != nil || rooms != want+"/api/rooms" || stats != want+"/api/stats" {
+			t.Errorf("%q mapped to %q, %q, %v; want base %q", address, rooms, stats, err, want)
+		}
+	}
+}
+
+func TestPartnerFeedNoFallbackOnTransportError(t *testing.T) {
+	var stats atomic.Int32
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/stats" {
+			stats.Add(1)
+			w.Header().Set("Content-Type", "application/json")
+			io.WriteString(w, validPartnerFeed)
+			return
+		}
+		conn, _, err := w.(http.Hijacker).Hijack()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		conn.Close()
+	}))
+	defer s.Close()
+	assertPartnerUnavailable(t, s.URL)
+	if got := stats.Load(); got != 0 {
+		t.Fatalf("got %d stats requests after a dropped connection, want 0", got)
+	}
+}
+
+func TestPartnerFeedMemoryIsBounded(t *testing.T) {
+	now := time.Now()
+	reader := partnerRoomsReader{now: func() time.Time { return now }}
+	for i := range 3 * maxPartnerFallbacks {
+		reader.rememberNotFound(fmt.Sprintf("http://192.0.2.1/%d/api/rooms", i))
+		now = now.Add(time.Second)
+	}
+	if got := len(reader.statsUntil); got != maxPartnerFallbacks {
+		t.Fatalf("memory holds %d URLs, want %d", got, maxPartnerFallbacks)
+	}
+	// The most recent answers are kept, the oldest dropped.
+	if !reader.useStats(fmt.Sprintf("http://192.0.2.1/%d/api/rooms", 3*maxPartnerFallbacks-1)) || reader.useStats("http://192.0.2.1/0/api/rooms") {
+		t.Fatal("the bounded memory kept the wrong URLs")
+	}
+	now = now.Add(partnerFallbackTTL)
+	if reader.useStats(fmt.Sprintf("http://192.0.2.1/%d/api/rooms", 3*maxPartnerFallbacks-1)) || len(reader.statsUntil) != 0 {
+		t.Fatalf("expired entries kept: %d", len(reader.statsUntil))
+	}
+}
+
+func TestPartnerFeedConcurrentFallback(t *testing.T) {
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/api/rooms") {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, validPartnerFeed)
+	}))
+	defer s.Close()
+	reader := partnerRoomsReader{now: time.Now}
+	var wg sync.WaitGroup
+	for i := range 32 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if _, err := reader.fetch(context.Background(), fmt.Sprintf("%s/%d", s.URL, i%4)); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	wg.Wait()
+	if got := len(reader.statsUntil); got != 4 {
+		t.Fatalf("memory holds %d URLs, want 4", got)
 	}
 }
 
@@ -138,16 +322,45 @@ func TestPartnerFeedRefusesRedirectsAndHTTPErrors(t *testing.T) {
 		io.WriteString(w, validPartnerFeed)
 	}))
 	defer target.Close()
-	for _, status := range []int{http.StatusFound, http.StatusUnauthorized, http.StatusInternalServerError} {
-		t.Run(strconv.Itoa(status), func(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		status   int
+		fallback bool
+	}{
+		{"redirect", http.StatusFound, false},
+		{"unauthorized", http.StatusUnauthorized, false},
+		{"server error", http.StatusInternalServerError, false},
+		{"fallback redirect", http.StatusFound, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var rooms, stats atomic.Int32
 			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/api/rooms":
+					rooms.Add(1)
+					if tc.fallback {
+						http.NotFound(w, r)
+						return
+					}
+				case "/api/stats":
+					stats.Add(1)
+				default:
+					t.Errorf("unexpected request to %s", r.URL.Path)
+				}
 				w.Header().Set("Content-Type", "application/json")
 				w.Header().Set("Location", target.URL)
-				w.WriteHeader(status)
+				w.WriteHeader(tc.status)
 				io.WriteString(w, validPartnerFeed)
 			}))
 			defer s.Close()
 			assertPartnerUnavailable(t, s.URL)
+			var wantStats int32
+			if tc.fallback {
+				wantStats = 1
+			}
+			if r, s := rooms.Load(), stats.Load(); r != 1 || s != wantStats {
+				t.Fatalf("got %d rooms, %d stats requests; want 1 rooms, %d stats", r, s, wantStats)
+			}
 		})
 	}
 	if forwarded.Load() != 0 {
@@ -159,6 +372,9 @@ func TestPartnerFeedRefusesNonJSON(t *testing.T) {
 	for _, contentType := range []string{"text/plain", "application/json; charset=", ""} {
 		t.Run(contentType, func(t *testing.T) {
 			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != "/api/rooms" {
+					t.Errorf("unexpected request to %s", r.URL.Path)
+				}
 				w.Header().Set("Content-Type", contentType)
 				io.WriteString(w, validPartnerFeed)
 			}))
@@ -201,6 +417,9 @@ func TestPartnerFeedRejectsMalformedData(t *testing.T) {
 
 func TestPartnerFeedTimeout(t *testing.T) {
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/rooms" {
+			t.Errorf("unexpected request to %s", r.URL.Path)
+		}
 		w.Header().Set("Content-Type", "application/json")
 		io.WriteString(w, `{"rooms":[`)
 		w.(http.Flusher).Flush()
@@ -218,6 +437,41 @@ func TestPartnerFeedTimeout(t *testing.T) {
 	}
 }
 
+func TestPartnerFeedFallbackSharesTimeout(t *testing.T) {
+	var stats atomic.Int32
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/rooms":
+			time.Sleep(1250 * time.Millisecond)
+			http.NotFound(w, r)
+		case "/api/stats":
+			stats.Add(1)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			w.(http.Flusher).Flush()
+			// The body arrives within a fresh three seconds, but after the shared deadline.
+			select {
+			case <-r.Context().Done():
+			case <-time.After(2500 * time.Millisecond):
+				io.WriteString(w, validPartnerFeed)
+			}
+		default:
+			t.Errorf("unexpected request to %s", r.URL.Path)
+			w.WriteHeader(http.StatusBadRequest)
+		}
+	}))
+	defer s.Close()
+
+	start := time.Now()
+	assertPartnerUnavailable(t, s.URL)
+	if elapsed := time.Since(start); elapsed < 2750*time.Millisecond || elapsed > 5*time.Second {
+		t.Fatalf("slow fallback took %v, want about 3s", elapsed)
+	}
+	if got := stats.Load(); got != 1 {
+		t.Fatalf("got %d stats requests, want 1", got)
+	}
+}
+
 func TestPartnerStatusImports(t *testing.T) {
 	file, err := parser.ParseFile(token.NewFileSet(), "partner_status.go", nil, parser.ImportsOnly)
 	if err != nil {
@@ -225,7 +479,7 @@ func TestPartnerStatusImports(t *testing.T) {
 	}
 	allowed := map[string]bool{
 		"net/http": true, "net/url": true, "encoding/json": true, "context": true, "io": true,
-		"time": true, "strings": true, "unicode": true, "errors": true, "mime": true,
+		"time": true, "strings": true, "sync": true, "unicode": true, "errors": true, "mime": true,
 	}
 	for _, spec := range file.Imports {
 		path, err := strconv.Unquote(spec.Path.Value)
@@ -238,6 +492,9 @@ func TestPartnerStatusImports(t *testing.T) {
 func servePartnerBody(t *testing.T, body string) string {
 	t.Helper()
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/rooms" {
+			t.Errorf("unexpected request to %s", r.URL.Path)
+		}
 		w.Header().Set("Content-Type", "application/json")
 		io.WriteString(w, body)
 	}))
@@ -247,7 +504,8 @@ func servePartnerBody(t *testing.T, body string) string {
 
 func assertPartnerUnavailable(t *testing.T, url string) {
 	t.Helper()
-	got, err := FetchPartnerRooms(context.Background(), url)
+	reader := partnerRoomsReader{now: time.Now}
+	got, err := reader.fetch(context.Background(), url)
 	if err != errPartnerStatus || err.Error() != "Not available" || !reflect.DeepEqual(got, PartnerFeed{}) {
 		t.Fatalf("got %+v, %v; want an empty feed and Not available", got, err)
 	}

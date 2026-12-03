@@ -98,10 +98,15 @@ unchecked for each imported server. While any entry has the box checked, `server
 version 2, which older app builds refuse whole (they report the saved servers as unreadable and leave the file unchanged).
 Uncheck every box before going back to an older build or sending your list to someone who uses one.
 
-Room watching contacts only the saved servers whose boxes you checked. The app reads their status pages every 30 to 35
+Room watching contacts only the saved servers whose boxes you checked. The app reads their room feeds every 30 to 35
 seconds while the page is active, every minute after two identical answers and up to five minutes apart after repeated
-failures. Polling pauses after 15 seconds without a state read. A server receives a GET from your address with no player
-name or access token. Entries that share a status page share its requests and answers. The results stay in memory.
+failures. Polling pauses after 15 seconds without a state read. Each request is a GET from your address with no player name
+or access token. Entries that share a status page share its requests and answers. The results stay in memory.
+
+The app asks for `/api/rooms` first. If the server answers 404, the app reads `/api/stats` and keeps using it for that
+status page for 10 minutes before trying `/api/rooms` again. Any other failure, such as 401, is reported without asking
+`/api/stats`. To make a server watchable, its operator can enable
+`-public-rooms` while keeping `-http-token` on for the rest of the status listener.
 
 On Play, **Other servers you saved** shows each watched server's status, public rooms and player counts. Expand a room's
 **Members** to see the names. Older results show their age and the rooms are dimmed. If a room with players has a title

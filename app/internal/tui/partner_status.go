@@ -7,19 +7,31 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"net/url"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 )
 
 const (
 	partnerStatusTimeout = 3 * time.Second
+	partnerFallbackTTL   = 10 * time.Minute
+	maxPartnerFallbacks  = 64 // the most saved servers a list may hold
 	maxPartnerBody       = 256 << 10
 	maxPartnerRooms      = 100
 	maxPartnerMembers    = 16
 )
 
 var errPartnerStatus = errors.New("Not available")
+
+var partnerRooms = partnerRoomsReader{now: time.Now}
+
+type partnerRoomsReader struct {
+	now        func() time.Time
+	mu         sync.Mutex
+	statsUntil map[string]time.Time // /api/rooms URL that answered 404; at most maxPartnerFallbacks
+}
 
 // PartnerFeed contains the public rooms from one status response.
 type PartnerFeed struct {
@@ -42,37 +54,112 @@ type PartnerRoom struct {
 
 // FetchPartnerRooms reads one public room feed without credentials.
 func FetchPartnerRooms(ctx context.Context, statusURL string) (PartnerFeed, error) {
-	endpoint, err := statusEndpoint(statusURL)
+	return partnerRooms.fetch(ctx, statusURL)
+}
+
+func partnerRoomsEndpoints(address string) (string, string, error) {
+	u, err := url.Parse(address)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.Opaque != "" {
+		return "", "", errPartnerStatus
+	}
+	base := strings.TrimRight(u.Path, "/")
+	if prefix, found := strings.CutSuffix(base, "/api/rooms"); found {
+		base = prefix
+	} else {
+		base = strings.TrimSuffix(base, "/api/stats")
+	}
+	// Let net/url encode the normalized decoded path.
+	u.RawPath = ""
+	u.Path = base + "/api/rooms"
+	rooms := u.String()
+	u.Path = base + "/api/stats"
+	return rooms, u.String(), nil
+}
+
+// pruneLocked drops expired entries. The caller holds r.mu.
+func (r *partnerRoomsReader) pruneLocked(now time.Time) {
+	for url, until := range r.statsUntil {
+		if !now.Before(until) {
+			delete(r.statsUntil, url)
+		}
+	}
+}
+
+func (r *partnerRoomsReader) useStats(rooms string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.pruneLocked(r.now())
+	_, ok := r.statsUntil[rooms]
+	return ok
+}
+
+func (r *partnerRoomsReader) rememberNotFound(rooms string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	now := r.now()
+	if r.statsUntil == nil {
+		r.statsUntil = make(map[string]time.Time)
+	}
+	r.pruneLocked(now)
+	if _, ok := r.statsUntil[rooms]; !ok && len(r.statsUntil) >= maxPartnerFallbacks {
+		// Full: forget the entry that would expire first. It only costs one extra /api/rooms request.
+		var oldest string
+		for url, until := range r.statsUntil {
+			if oldest == "" || until.Before(r.statsUntil[oldest]) {
+				oldest = url
+			}
+		}
+		delete(r.statsUntil, oldest)
+	}
+	r.statsUntil[rooms] = now.Add(partnerFallbackTTL)
+}
+
+func (r *partnerRoomsReader) fetch(ctx context.Context, statusURL string) (PartnerFeed, error) {
+	rooms, stats, err := partnerRoomsEndpoints(statusURL)
 	if err != nil {
 		return PartnerFeed{}, errPartnerStatus
 	}
 	ctx, cancel := context.WithTimeout(ctx, partnerStatusTimeout)
 	defer cancel()
+	c := newStatusHTTPClient()
+	defer c.CloseIdleConnections()
+	// Remembered by the normalized /api/rooms URL, so saved URLs naming the same page share one entry.
+	if !r.useStats(rooms) {
+		feed, notFound, err := fetchPartnerFeed(ctx, c, rooms)
+		if !notFound {
+			return feed, err
+		}
+		r.rememberNotFound(rooms)
+	}
+	feed, _, err := fetchPartnerFeed(ctx, c, stats)
+	return feed, err
+}
+
+func fetchPartnerFeed(ctx context.Context, c *http.Client, endpoint string) (feed PartnerFeed, notFound bool, err error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
-		return PartnerFeed{}, errPartnerStatus
+		return PartnerFeed{}, false, errPartnerStatus
 	}
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "re-psn-app")
-	c := newStatusHTTPClient()
-	defer c.CloseIdleConnections()
 	res, err := c.Do(req)
 	if err != nil {
-		return PartnerFeed{}, errPartnerStatus
+		return PartnerFeed{}, false, errPartnerStatus
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return PartnerFeed{}, errPartnerStatus
+		return PartnerFeed{}, res.StatusCode == http.StatusNotFound, errPartnerStatus
 	}
 	mediaType, _, err := mime.ParseMediaType(res.Header.Get("Content-Type"))
 	if err != nil || mediaType != "application/json" {
-		return PartnerFeed{}, errPartnerStatus
+		return PartnerFeed{}, false, errPartnerStatus
 	}
 	body, err := io.ReadAll(io.LimitReader(res.Body, maxPartnerBody+1))
 	if err != nil || len(body) > maxPartnerBody {
-		return PartnerFeed{}, errPartnerStatus
+		return PartnerFeed{}, false, errPartnerStatus
 	}
-	return decodePartnerRooms(body)
+	feed, err = decodePartnerRooms(body)
+	return feed, false, err
 }
 
 func decodePartnerRooms(body []byte) (PartnerFeed, error) {
