@@ -7,6 +7,7 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 - Docs: the README, `docker/README.md` and the roadmap name 0.11.0 as the newest release and its image (they still named 0.10.0), and the protocol page, running and public-server guides, roadmap and feature list say moderation and per-title rules are first in v0.11.0 instead of not released.
+- Docs: the app framework pages and the feature list describe what hosts do not share in plain words.
 
 ## [0.11.0] - 2026-12-03
 

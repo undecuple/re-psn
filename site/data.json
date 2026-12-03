@@ -105,7 +105,7 @@
    "status": "partial",
    "since": "0.7.0",
    "evidence": "app/framework, app/integration/framework_test.go, docs/app-framework.md",
-   "note": "Working synthetic key-control/restore and independent-host friendship scenarios; Separate opt-in companion. No provider badge, authenticated gameplay admission, federation, live presence, invites or trophy upload.",
+   "note": "Working synthetic key-control/restore and independent-host friendship scenarios; Separate opt-in companion. No provider badge, authenticated gameplay admission, host-to-host sharing, live presence, invites or trophy upload.",
    "status_label": "partial",
    "status_class": "warn"
   },
