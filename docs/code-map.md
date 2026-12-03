@@ -77,7 +77,7 @@ sits behind one mutex (`Server.mu`, `server/server.go:80`); the score store has 
 | Proxy, logging | `server/proxy.go` (PROXY v1/v2, `-trusted-proxies`); `server/logging.go` (`log/slog`) |
 | Lifecycle | `server/lifecycle.go` (`Shutdown`, `ready`); `server/replace.go` (pid file, `listenGame`, `-replace`); `server/proc_linux.go`, `server/proc_other.go`, `server/sys_unix.go`, `server/sys_windows.go` |
 | Status HTTP (`-http`) | `server/api.go` (`HTTP()`, `/healthz`, `/api/stats`, `authorized`); `server/status.go` embeds `status.html`, `status.css`, `status.js` and builds the CSP; `server/titles.go` + `server/titles.tsv` |
-| Admin HTTP (`-admin`, experimental) | `server/admin.go`: `newAdminServer`, `handler`, `/admin/v1/state` (GET), `/admin/v1/kick` and `/admin/v1/ban` (POST, write token); `server/moderation.go` (`moderate`, the persisted ban file: `loadModerationBans`, `saveModerationBans`) |
+| Admin HTTP (`-admin`, experimental) | `server/admin.go`: `newAdminServer`, `handler`, `GET /admin/v1/state` (read token), `GET /admin/v1/connections` and `GET /admin/v1/bans` (write token); `server/moderation.go`: `moderate` for `POST /admin/v1/kick`, `/admin/v1/ban` and `/admin/v1/unban` (write token), `loadModerationBans` and `saveModerationBans` for the ban file |
 | Title rules (`-title-rules`) | `server/title_rules.go`: `loadTitleRules`, `parseTitleRules`, `reloadTitleRules`, `peerRelayOff`, `relayOffPair`, `limitsFor`; `server/title_peer.go` (`-no-peer-titles`) |
 | Medius (`-medius`) | `server/medius.go`: a listener that accepts and closes every connection; no Medius protocol is implemented |
 

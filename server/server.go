@@ -136,6 +136,8 @@ type client struct {
 	addr     netip.Addr // the real remote address, IPv4 or IPv6, unmapped, zone stripped: what a name is held against
 	p2pPort  uint16     // UDP port the title receives peer traffic on
 
+	connectedAt time.Time // when the socket was accepted
+
 	codeMisses int       // wrong or malformed room codes in the current window
 	codeWindow time.Time // start of that window
 	token      uint32    // from HELLO_ACK; UDP probes must carry it
@@ -310,7 +312,7 @@ func (s *Server) admit(conn *ownedConn) {
 	s.openConns++
 	s.nextID++
 	s.conns++
-	c := &client{id: s.nextID, conn: conn, addr: real.Unmap().WithZone(""), rooms: map[uint64]*room{}}
+	c := &client{id: s.nextID, conn: conn, addr: real.Unmap().WithZone(""), connectedAt: accepted, rooms: map[uint64]*room{}}
 	if s.requireConnectPass {
 		s.unauthByAddr[limitKey]++
 		s.unauthConns++

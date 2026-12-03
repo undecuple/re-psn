@@ -4,7 +4,8 @@
 > Experimental. The API is off unless you start the server with `-admin`. Its format may change in a later release.
 
 The admin API runs on a separate listener from the [status page](running.md). Operators can read aggregate server state
-and optionally enable moderation with a separate credential.
+with the read token. Optional moderation uses a separate write token, which can also list connected players (with
+their names and addresses) and active bans.
 
 ## Turning it on
 
@@ -28,7 +29,7 @@ Generate a separate random value for each file. Use mode 0600 for both files. A 
 0400 also works for the read token. These checks apply on systems with Unix file modes. Both tokens must differ from
 the status token and from each other.
 
-Send the read token for state and the write token for actions using the `Authorization: Bearer <token>` header.
+Send the read token for state and the write token for moderation using the `Authorization: Bearer <token>` header.
 The API reads credentials from the header. Replace the files and send `SIGHUP` to rotate the tokens. When moderation
 is enabled, the same reload validates the ban file. If any file is invalid, the previous tokens and bans stay in force.
 
@@ -52,12 +53,23 @@ requests since startup. State carries only aggregates and the public status endp
 Set both moderation file options to enable actions. Create the ban file with mode 0600 before starting the server.
 Start with an empty file if there are no existing bans. The server needs permission to replace it in its directory.
 
-| Request | JSON body |
+| Request | JSON body or response |
 |---|---|
 | `POST /admin/v1/kick` | `user_id` is the numeric connection ID from the game connection. |
 | `POST /admin/v1/ban` | Supply either `address` (one IPv4 or IPv6 address without a port, zone or prefix length; the `/64` form is for the ban file only) or `subject` (a verified pass account). Optionally supply `expires_in_seconds`, an integer from 1 to 2592000, default 86400. |
+| `GET /admin/v1/connections` | Schema 1 with up to 1024 entries in `connections`, sorted by `user_id`. `truncated` is true when more players are connected. |
+| `GET /admin/v1/bans` | Schema 1 with `bans`, an array of active entries with `kind`, canonical `target` and `expires_in_seconds`, sorted by kind then target. |
+| `POST /admin/v1/unban` | Supply either `address` or `subject` in the same form as for a ban. Any address in a banned IPv6 `/64` lifts that ban. |
 
-Both actions return `204` on success and `400` for an invalid body. A kick uses the normal disconnect path. It returns
+### What an operator can see
+
+The connection list shows each signed-in player's `user_id` for kick, `online_id` (their connected name), `subject` if
+they used a verified pass, and `address` as an IP without a port (IPv4-mapped addresses appear as IPv4). It also shows
+`title` (the communication ID; a connection without one is not listed), `room_id` (the lowest current room ID, or `0` if none), and
+`connected_seconds` since the connection opened. Guard the write token like a password because the list exposes
+player names and addresses. Both lists and the unban response carry `Cache-Control: no-store`.
+
+POST actions return `204` on success and `400` for an invalid body. A kick uses the normal disconnect path. It returns
 `404` if the connection is gone. An IPv4 address ban matches that exact address, including its IPv4-mapped spelling. An
 IPv6 address ban covers the whole `/64` of the address you give, because the server counts one IPv6 `/64` as one source
 for its connection limits; it can affect everyone on that network. A ban of an unspecified (`0.0.0.0`, `::`), loopback,
@@ -67,24 +79,27 @@ A successful ban closes matching live player connections and replaces the expiry
 Under `-require-pass connect` a connection is not a listed player until its sign-in (AUTH) is accepted, so a ban does not
 close one that is still waiting to sign in. That connection is refused at AUTH instead, with the same reply as a banned
 account, and is closed after the usual 3 refused sign-ins, not at once; a new connection from a banned address is closed at once. A full list
-of 1024 active entries returns `409` for a new target. A body over 4 KiB returns `413`.
+of 1024 active entries returns `409` for a new target. An unban returns `404` if no active ban matches. Players must
+reconnect themselves after a ban is lifted. A body over 4 KiB returns `413`.
 
 The token files and the ban file are checked with the mode of the file they point to, so a symbolic link to a
-regular 0600 file is accepted; saving a ban replaces such a link with a regular file.
+regular 0600 file is accepted; saving the ban list replaces such a link with a regular file.
 
 The private ban file has one record per line with three space-separated fields: kind (`address` or `subject`), canonical
 target and expiry as Unix seconds. An address target is an IPv4 address or an IPv6 `/64` written as its network prefix,
-for example `2001:db8:1:2::/64`. The server atomically replaces the file when it saves a ban, reads it on startup and
-reloads it on `SIGHUP`. To lift a ban early, remove its record and reload. Expired records are ignored. Action logs include
-the kind and a short opaque ID.
+for example `2001:db8:1:2::/64`. The server atomically replaces the file when it saves a ban or unban, reads it on
+startup and reloads it on `SIGHUP`. Expired records are ignored. Action logs include the kind and a short opaque ID.
 
 ## How it refuses
 
-- A request without a recognized token gets the same `401` for any path. The read token can use `GET` or `HEAD`.
-  The write token can use `POST` on the two action paths. A recognized token used outside its allowed scope gets `403`.
+- A request without a recognized token gets the same `401` for any path. The read token can use `GET` or `HEAD` for
+  state. The write token can use the methods in the moderation table when moderation is enabled. A read token gets
+  `403` on the connections, bans and unban paths when enabled. With moderation off, a read token gets `404` on `GET`
+  and `HEAD` and `403` on `POST` for those paths.
 - A failure costs the client a growing delay (100 ms, doubling, up to 5 s) before the answer, keyed by IPv4 address or IPv6
-  `/64`, in a table of fixed size. A request that carries the right token, has no `Origin` header and an acceptable `Host` is never delayed and never
-  counted as a failure, even when it is a method the API does not take (that gets a plain `403` at once).
+  `/64`, in a table of fixed size. With no `Origin` header and an acceptable `Host`, a recognized token is never delayed
+  or counted as a failure. On the connections, bans and unban paths, an unsupported method with the write token gets
+  `405`. Other refusals for token scope or method get `403`.
 - Each refusal writes one log line with the socket's remote address and a fixed reason, and nothing the client wrote:
 
   This is the line to match with [fail2ban](fail2ban.md); the address is never taken from a header. There is one line per

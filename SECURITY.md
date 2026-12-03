@@ -16,6 +16,11 @@ address, the same as on real PSN P2P.
 - **The relay** (`-relay`, off by default) carries traffic between players
   in the same room. It can't tell what the traffic is, but it does see how
   much there is and between whom, and it uses the host's bandwidth.
+- **The admin write token** (`-admin-write-token-file`, off by default) is not only for actions. With it,
+  `GET /admin/v1/connections` returns every signed-in player's IP address, online ID and verified pass subject, more
+  than the status page shows, and `GET /admin/v1/bans` returns the banned addresses and sign-in IDs. Guard it like a
+  password and do not share it with someone you would not show those addresses to
+  ([docs/admin-api.md](docs/admin-api.md#what-an-operator-can-see)).
 - **What the game server stores on disk:** the log if you set `-log-file`; a ban file of banned addresses and sign-in
   IDs, with their expiry, if you set `-admin-ban-file`; and a small runtime pidfile about the process (its ID, program path and listen
   address, and on Linux its start time) in the per-user runtime directory, or a private folder under the temporary
