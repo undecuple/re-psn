@@ -1,6 +1,6 @@
 // Package games keeps the user's own list of games: the name the player gives each one, the saved server it plays on, and
-// optionally the online ID to use there. The list is a small JSON file beside the settings file. It holds no keys and no
-// tokens, nothing in this package touches the network, and the app launches no game: the list only fills the Play page.
+// optionally the online ID to use there and the title communication ID. The list is a small JSON file beside the settings
+// file. It holds no keys and no tokens, nothing in this package touches the network, and the app launches no game.
 package games
 
 import (
@@ -23,8 +23,12 @@ import (
 const FileName = "games.json"
 
 const (
-	// Version is the file format version.
-	Version = 1
+	// Version is the file format version that supports a title communication ID. It is written only while some entry has
+	// one, so a list without title IDs stays readable by app builds that know only version 1.
+	Version             = 2
+	versionWithoutTitle = 1
+	// MaxTitleIDBytes is the longest title communication ID.
+	MaxTitleIDBytes = 12
 	// MaxEntries is the most games a list may hold.
 	MaxEntries = 64
 	// MaxFileBytes is the largest list file the app reads.
@@ -40,6 +44,7 @@ type Entry struct {
 	Server     string `json:"server"`
 	StatusURL  string `json:"status_url,omitempty"`
 	PlayerName string `json:"player_name,omitempty"`
+	TitleID    string `json:"title_id,omitempty"`
 }
 
 // List is the user's games, in the order they were added.
@@ -72,10 +77,21 @@ func ServerKey(e Entry) string {
 	return servers.Key(servers.Entry{Server: e.Server, StatusURL: e.StatusURL})
 }
 
-// Normalize puts an entry in its one canonical form: spaces trimmed, and the server pair as servers.Normalize writes it.
+// Normalize puts an entry in its one canonical form: spaces trimmed, the server pair as servers.Normalize writes it, and
+// the title communication ID in upper case, as servers report it (only ASCII letters change, so no other character can
+// become a valid one).
 func Normalize(e Entry) Entry {
 	s := servers.Normalize(servers.Entry{Server: e.Server, StatusURL: e.StatusURL})
-	return Entry{Name: strings.TrimSpace(e.Name), Server: s.Server, StatusURL: s.StatusURL, PlayerName: strings.TrimSpace(e.PlayerName)}
+	e.Name = strings.TrimSpace(e.Name)
+	e.Server, e.StatusURL = s.Server, s.StatusURL
+	e.PlayerName = strings.TrimSpace(e.PlayerName)
+	e.TitleID = strings.Map(func(r rune) rune {
+		if r >= 'a' && r <= 'z' {
+			return r - 'a' + 'A'
+		}
+		return r
+	}, strings.TrimSpace(e.TitleID))
+	return e
 }
 
 // Validate reports whether e is acceptable as it is; Normalize it first.
@@ -103,6 +119,14 @@ func Validate(e Entry) error {
 	if e.PlayerName != "" {
 		if err := config.ValidateName(e.PlayerName); err != nil {
 			return err
+		}
+	}
+	if len(e.TitleID) > MaxTitleIDBytes {
+		return fmt.Errorf("the title communication ID must be at most %d characters, such as NPWR00860_00", MaxTitleIDBytes)
+	}
+	for _, r := range e.TitleID {
+		if !(r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_') {
+			return errors.New("the title communication ID may hold only letters, digits, - and _")
 		}
 	}
 	return nil
@@ -144,7 +168,7 @@ func (l *List) Remove(name string) bool {
 	return true
 }
 
-// Parse reads a list from r. It accepts only this package's own format: the right version, known fields only, valid
+// Parse reads a list from r. It accepts only this package's own format: versions 1 and 2 (a title ID only in 2), known fields only, valid
 // entries, no duplicate names, at most MaxEntries entries and MaxFileBytes bytes, and nothing after the JSON value.
 func Parse(r io.Reader) (*List, error) {
 	data, err := io.ReadAll(io.LimitReader(r, MaxFileBytes+1))
@@ -156,7 +180,13 @@ func Parse(r io.Reader) (*List, error) {
 	}
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
-	var f fileFormat
+	var f struct {
+		Version int `json:"version"`
+		Games   []struct {
+			Entry
+			TitleValue json.RawMessage `json:"title_id"` // Detect presence even when the value is empty or null.
+		} `json:"games"`
+	}
 	if err := dec.Decode(&f); err != nil {
 		return nil, fmt.Errorf("the game list is not valid: %w", err)
 	}
@@ -166,14 +196,25 @@ func Parse(r io.Reader) (*List, error) {
 	if _, err := dec.Token(); err != io.EOF {
 		return nil, errors.New("the game list has data after its end")
 	}
-	if f.Version != Version {
-		return nil, fmt.Errorf("the game list has version %d; this app reads version %d", f.Version, Version)
+	if f.Version != versionWithoutTitle && f.Version != Version {
+		return nil, fmt.Errorf("the game list has version %d; this app reads versions %d and %d", f.Version, versionWithoutTitle, Version)
 	}
 	if len(f.Games) > MaxEntries {
 		return nil, fmt.Errorf("the game list holds more than %d games", MaxEntries)
 	}
 	l := &List{}
-	for i, e := range f.Games {
+	for i, saved := range f.Games {
+		e := saved.Entry
+		if saved.TitleValue != nil {
+			if f.Version == versionWithoutTitle {
+				return nil, fmt.Errorf("game %d has a title communication ID that requires version %d", i+1, Version)
+			}
+			var title *string
+			if err := json.Unmarshal(saved.TitleValue, &title); err != nil || title == nil {
+				return nil, fmt.Errorf("game %d has an invalid title communication ID", i+1)
+			}
+			e.TitleID = *title
+		}
 		e = Normalize(e)
 		if err := Validate(e); err != nil {
 			return nil, fmt.Errorf("game %d: %w", i+1, err)
@@ -192,7 +233,14 @@ func (l *List) Marshal() ([]byte, error) {
 	if games == nil {
 		games = []Entry{}
 	}
-	b, err := json.MarshalIndent(fileFormat{Version: Version, Games: games}, "", "  ")
+	version := versionWithoutTitle
+	for _, e := range games {
+		if e.TitleID != "" {
+			version = Version
+			break
+		}
+	}
+	b, err := json.MarshalIndent(fileFormat{Version: version, Games: games}, "", "  ")
 	if err != nil {
 		return nil, err
 	}

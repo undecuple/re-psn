@@ -53,6 +53,33 @@ func TestGameListAddRemoveAndPersist(t *testing.T) {
 	callUI(t, f, f.token, "/api/games/remove", map[string]string{"name": "Game <b>one</b>"}, 400)
 }
 
+func TestGameListTitleID(t *testing.T) {
+	f := serveUI(t)
+	saveRole(t, f, "play", nil)
+	addServer(t, f, "Friends", "play.example.org:36100", "", 200)
+	body := map[string]string{"name": "Game", "server": "play.example.org:36100"}
+	for _, invalid := range []string{"NPWR00001_000", "NPWR\u202e0001", "NPWR 0001", "<b>x</b>"} {
+		body["title_id"] = invalid
+		callUI(t, f, f.token, "/api/games/add", body, 400)
+	}
+	callUI(t, f, f.token, "/api/games/add", map[string]string{"name": "Plain", "server": "play.example.org:36100"}, 200)
+	path := games.PathFor(f.server.opts.ConfigPath)
+	if b, err := os.ReadFile(path); err != nil || !strings.Contains(string(b), `"version": 1`) {
+		t.Fatalf("a list without title IDs is not version 1: %s %v", b, err)
+	}
+	callUI(t, f, f.token, "/api/games/remove", map[string]string{"name": "Plain"}, 200)
+	body["title_id"] = " NPWR00001_00 "
+	callUI(t, f, f.token, "/api/games/add", body, 200)
+	if b, err := os.ReadFile(path); err != nil || !strings.Contains(string(b), `"version": 2`) {
+		t.Fatalf("a list with a title ID is not version 2: %s %v", b, err)
+	}
+	for _, list := range []GameList{gameState(t, f), newGameStore(f.server.opts.ConfigPath).view(f.server.servers)} {
+		if len(list.Entries) != 1 || list.Entries[0].TitleID != "NPWR00001_00" {
+			t.Fatalf("wrong game list: %+v", list)
+		}
+	}
+}
+
 func TestGameListNeedsTokenAndPlayRole(t *testing.T) {
 	f := serveUI(t)
 	saveRole(t, f, "play", nil)

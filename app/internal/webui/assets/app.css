@@ -1125,6 +1125,16 @@ th{
 
 .table-panel .panel-pad{padding-top:.5rem}
 
+.watched-server{border-top:1px dashed var(--frame);padding:.8rem 0}
+.watched-server>.actions:first-child{margin-top:0}
+.watched-server h3{margin:0}
+.watched-rooms{list-style:none;padding:0;margin:.5rem 0 0}
+.watched-rooms li{border-top:1px solid var(--frame);padding:.5rem 0;overflow-wrap:anywhere}
+.watched-room-info{display:flex;flex-wrap:wrap;align-items:baseline;gap:.2rem 1rem}
+.watched-rooms details{margin:.2rem 0 0}
+.watched-rooms details p{margin:0}
+.watched-rooms-stale,.watched-rooms-stale summary{color:var(--muted)}
+
 /* Status tones: a second signal beside the words and symbols, never the only one. */
 :root{--good:#a7d8b0;--warn:#d9c27e;--alert:#d19a94}
 :root[data-theme="light"]{--good:#2f6b2a;--warn:#7a4f00;--alert:#a12a1f}

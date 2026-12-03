@@ -35,6 +35,7 @@ type PartnerRoom struct {
 	Title   string   `json:"title"`
 	Label   string   `json:"label"`
 	Max     int      `json:"max"`
+	Current int      `json:"current"`
 	Members []string `json:"members"`
 	Age     string   `json:"age"`
 }
@@ -95,19 +96,27 @@ func decodePartnerRooms(body []byte) (PartnerFeed, error) {
 	// Unmarshal already checked the syntax of the entire array. Decode fields
 	// only for the rooms that can be kept.
 	for len(feed.Rooms) < maxPartnerRooms && rooms.More() {
-		var room PartnerRoom
-		if err := rooms.Decode(&room); err != nil || room.Max < 1 || room.Max > 255 {
+		var row struct {
+			ID      uint64   `json:"id"`
+			Title   string   `json:"title"`
+			Label   string   `json:"label"`
+			Max     int      `json:"max"`
+			Members []string `json:"members"`
+			Age     string   `json:"age"`
+		}
+		if err := rooms.Decode(&row); err != nil || row.Max < 1 || row.Max > 255 {
 			return PartnerFeed{}, errPartnerStatus
 		}
-		room.Title = partnerText(room.Title, 64)
-		room.Label = partnerText(room.Label, 64)
-		room.Age = partnerText(room.Age, 32)
-		members := make([]string, min(len(room.Members), room.Max, maxPartnerMembers))
+		// Count before capping the names kept for display.
+		current := min(len(row.Members), row.Max)
+		members := make([]string, min(current, maxPartnerMembers))
 		for i := range members {
-			members[i] = partnerText(room.Members[i], 64)
+			members[i] = partnerText(row.Members[i], 64)
 		}
-		room.Members = members
-		feed.Rooms = append(feed.Rooms, room)
+		feed.Rooms = append(feed.Rooms, PartnerRoom{
+			ID: row.ID, Title: partnerText(row.Title, 64), Label: partnerText(row.Label, 64),
+			Max: row.Max, Current: current, Members: members, Age: partnerText(row.Age, 32),
+		})
 	}
 	feed.More = rooms.More()
 	return feed, nil

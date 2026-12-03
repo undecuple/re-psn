@@ -224,8 +224,11 @@ file is reported and never overwritten. Last-check results are not stored in thi
 Room watching contacts only saved servers with **Show this server's rooms** checked. While the desktop page is active, it
 reads each watched server's status page about every 30 seconds, with up to 5 seconds of jitter. It waits 60 seconds after
 two identical answers and up to 5 minutes after repeated failures. Each request is a GET from your address with no player
-name or access token. Entries that share a status page share its requests and answers. Polling pauses after 15 seconds without a state read. Results stay in memory and the app has no room
-display for them yet.
+name or access token. Entries that share a status page share its requests and answers. Polling pauses after 15 seconds without
+a state read. Results stay in memory. Play shows them under **Other servers you saved**, with status, room and player counts,
+and expandable member names. When a watched room with players matches a title communication ID in Play or your Games list
+(letter case does not matter), and that server is not already your Play target, **Play there**
+sets the saved server as your Play target for the next time you press **Save & check server**.
 
 ## Check history file
 
@@ -252,10 +255,14 @@ Check or list change writes the file again.
 ## Games file
 
 `games.json` sits beside `re-psn.ini` and holds the Play screen's games list:
-`{"version": 1, "games": [{"name": "...", "server": "host:port", "status_url": "...", "player_name": "..."}]}`. At most 64
+`{"version": 1, "games": [{"name": "...", "server": "host:port", "status_url": "...", "player_name": "..."}]}`, or version 2 with a
+`"title_id": "..."` on some entries. At most 64
 entries and no two with the same name; a name of 1 to 64 characters without control or text-direction characters; `server` and `status_url` the
 address pair of a saved server, valid as in the saved-servers file, with `server` made only of letters, digits, dots, dashes, underscores, colons and square brackets; an optional `player_name` that the settings file would accept
-as an online ID (3 to 16 letters, digits, `-` or `_`). The file is at most 64 KiB, mode 0600, written by atomic replacement,
+as an online ID (3 to 16 letters, digits, `-` or `_`), and an optional `title_id`, a title communication ID of up to 12 letters,
+digits, `-` or `_`, for matching watched rooms; letters are stored in upper case. While any game has a title ID the file is version 2, which needs this app
+version or newer: older builds refuse it whole and report it as unreadable. With no title IDs the app still writes version 1,
+and a version 1 file with `title_id` is refused. The file is at most 64 KiB, mode 0600, written by atomic replacement,
 and read strictly (unknown fields, a different version or trailing data are refused). An unreadable file is reported and never
 overwritten. It holds no keys or tokens, and the app starts no game and runs nothing from it. See [Games](../docs/client-ui.md#games).
 

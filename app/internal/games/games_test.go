@@ -1,6 +1,7 @@
 package games
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -9,30 +10,51 @@ import (
 )
 
 func TestNormalizeGivesOneForm(t *testing.T) {
-	got := Normalize(Entry{" Alice's game ", " Play.Example.ORG:036100 ", " HTTPS://Play.Example.ORG:443/status ", " Alice_1 "})
-	want := Entry{"Alice's game", "play.example.org:36100", "https://play.example.org/status", "Alice_1"}
+	got := Normalize(Entry{" Alice's game ", " Play.Example.ORG:036100 ", " HTTPS://Play.Example.ORG:443/status ", " Alice_1 ", " NPWR00860_00 "})
+	want := Entry{"Alice's game", "play.example.org:36100", "https://play.example.org/status", "Alice_1", "NPWR00860_00"}
 	if got != want {
 		t.Errorf("Normalize = %+v, want %+v", got, want)
+	}
+	// Servers report title IDs in upper case, so a lowercase one is stored the same way and still matches their rooms.
+	// Only ASCII letters change: a dotless i or long s must not turn into a valid I or S.
+	for in, want := range map[string]string{"npwr00860_00": "NPWR00860_00", " Npwr-a_1 ": "NPWR-A_1", "npwr\u0131": "NPWR\u0131", "\u017fx": "\u017fX"} {
+		if got := Normalize(Entry{TitleID: in}).TitleID; got != want {
+			t.Errorf("Normalize title %q = %q, want %q", in, got, want)
+		}
+	}
+	var l List
+	if err := l.Add(Entry{Name: "Game", Server: "h:1", TitleID: "npwr00860_00"}); err != nil || l.Entries[0].TitleID != "NPWR00860_00" {
+		t.Errorf("a lowercase title ID was not stored in upper case: %v %+v", err, l.Entries)
+	}
+	for _, in := range []string{"npwr\u0131", "\u017fx"} {
+		if err := Validate(Normalize(Entry{Name: "a", Server: "h:1", TitleID: in})); err == nil {
+			t.Errorf("title %q was accepted", in)
+		}
 	}
 }
 
 func TestAddRejectsBadEntries(t *testing.T) {
 	bad := []Entry{
-		{"", "h:1", "", ""},
-		{strings.Repeat("x", MaxNameRunes+1), "h:1", "", ""},
-		{"a\nb", "h:1", "", ""},
-		{"a", "no port", "", ""},
-		{"a", "h:1", "ftp://h/s", ""},
-		{"a", "h:1", "http://u:p@h/s", ""},
-		{"a", "h:1", "", "ab"},
-		{"a", "h:1", "", "has space"},
-		{"a", "h:1", "", strings.Repeat("n", 17)},
-		{"a", "a;touch x:1", "", ""},
-		{"a", "$(cmd):1", "", ""},
-		{"a", "host name:1", "", ""},
-		{"a", "h`id`:1", "", ""},
-		{"a\u202eb", "h:1", "", ""},
-		{"a\u2066b", "h:1", "", ""},
+		{"", "h:1", "", "", ""},
+		{strings.Repeat("x", MaxNameRunes+1), "h:1", "", "", ""},
+		{"a\nb", "h:1", "", "", ""},
+		{"a", "no port", "", "", ""},
+		{"a", "h:1", "ftp://h/s", "", ""},
+		{"a", "h:1", "http://u:p@h/s", "", ""},
+		{"a", "h:1", "", "ab", ""},
+		{"a", "h:1", "", "has space", ""},
+		{"a", "h:1", "", strings.Repeat("n", 17), ""},
+		{"a", "a;touch x:1", "", "", ""},
+		{"a", "$(cmd):1", "", "", ""},
+		{"a", "host name:1", "", "", ""},
+		{"a", "h`id`:1", "", "", ""},
+		{"a\u202eb", "h:1", "", "", ""},
+		{"a\u2066b", "h:1", "", "", ""},
+		{"a", "h:1", "", "", "NPWR00860_000"},
+		{"a", "h:1", "", "", "NPWR 0860"},
+		{"a", "h:1", "", "", "NPWR\u202e0860"},
+		{"a", "h:1", "", "", "<b>x</b>"},
+		{"a", "h:1", "", "", "NPWRé0860"},
 	}
 	for _, e := range bad {
 		var l List
@@ -41,7 +63,7 @@ func TestAddRejectsBadEntries(t *testing.T) {
 		}
 	}
 	var l List
-	if err := l.Add(Entry{"Game", "h:1", "", "Player_1"}); err != nil {
+	if err := l.Add(Entry{"Game", "h:1", "", "Player_1", "NPWR00860_00"}); err != nil {
 		t.Errorf("a good entry was refused: %v", err)
 	}
 }
@@ -89,7 +111,7 @@ func TestParseIsStrict(t *testing.T) {
 		t.Fatalf("own format refused: %v", err)
 	}
 	for name, in := range map[string]string{
-		"version":   `{"version":2,"games":[]}`,
+		"version":   `{"version":3,"games":[]}`,
 		"unknown":   `{"version":1,"games":[],"x":1}`,
 		"field":     `{"version":1,"games":[{"name":"A","server":"h:1","token":"t"}]}`,
 		"trailing":  `{"version":1,"games":[]} {}`,
@@ -122,6 +144,59 @@ func TestMarshalRoundTrips(t *testing.T) {
 	var empty List
 	if b, _ := empty.Marshal(); !strings.Contains(string(b), `"games": []`) {
 		t.Errorf("an empty list is not written as []: %s", b)
+	}
+}
+
+// A list is written as version 1 while no game has a title ID, so app builds that know only version 1 can still read it,
+// and as version 2 while any game has one. Version 1 never carries the field.
+func TestTitleIDFileVersion(t *testing.T) {
+	l := List{Entries: []Entry{
+		{Name: "A", Server: "h:1"},
+		{Name: "B", Server: "h:2", PlayerName: "Abc"},
+	}}
+	for _, title := range []string{"", "NPWR00860_00", ""} {
+		l.Entries[1].TitleID = title
+		b, err := l.Marshal()
+		if err != nil {
+			t.Fatal(err)
+		}
+		version := `"version": 1`
+		if title != "" {
+			version = `"version": 2`
+		}
+		if !strings.Contains(string(b), version) || strings.Contains(string(b), `"title_id"`) != (title != "") {
+			t.Fatalf("title %q wrote %s", title, b)
+		}
+		back, err := Parse(strings.NewReader(string(b)))
+		if err != nil || len(back.Entries) != 2 || back.Entries[1] != l.Entries[1] {
+			t.Fatalf("title %q did not round trip: %v %+v", title, err, back)
+		}
+	}
+	const file = `{"version":%d,"games":[{"name":"A","server":"h:1"%s}]}`
+	for _, tc := range []struct {
+		version int
+		field   string
+		valid   bool
+		title   string
+	}{
+		{1, "", true, ""},
+		{1, `,"title_id":"NPWR00860_00"`, false, ""},
+		{1, `,"title_id":""`, false, ""},
+		{1, `,"title_id":null`, false, ""},
+		{2, "", true, ""},
+		{2, `,"title_id":"NPWR00860_00"`, true, "NPWR00860_00"},
+		{2, `,"title_id":"npwr00860_00"`, true, "NPWR00860_00"},
+		{2, `,"title_id":""`, true, ""},
+		{2, `,"title_id":null`, false, ""},
+		{2, `,"title_id":12`, false, ""},
+		{2, `,"title_id":"NPWR00860_000"`, false, ""},
+		{2, `,"extra":true`, false, ""},
+	} {
+		input := fmt.Sprintf(file, tc.version, tc.field)
+		back, err := Parse(strings.NewReader(input))
+		if (err == nil) != tc.valid || tc.valid && (len(back.Entries) != 1 || back.Entries[0].TitleID != tc.title) {
+			t.Errorf("Parse(%s) returned %+v, %v", input, back, err)
+		}
 	}
 }
 

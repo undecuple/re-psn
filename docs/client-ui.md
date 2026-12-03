@@ -101,7 +101,13 @@ Uncheck every box before going back to an older build or sending your list to so
 Room watching contacts only the saved servers whose boxes you checked. The app reads their status pages every 30 to 35
 seconds while the page is active, every minute after two identical answers and up to five minutes apart after repeated
 failures. Polling pauses after 15 seconds without a state read. A server receives a GET from your address with no player
-name or access token. Entries that share a status page share its requests and answers. The results stay in memory, and the desktop page has no display for them yet.
+name or access token. Entries that share a status page share its requests and answers. The results stay in memory.
+
+On Play, **Other servers you saved** shows each watched server's status, public rooms and player counts. Expand a room's
+**Members** to see the names. Older results show their age and the rooms are dimmed. If a room with players has a title
+communication ID that matches the one in Play's protocol filters or in your Games list (letter case does not matter), and that
+server is not already your Play target, **Play there** selects that saved server as your Play target.
+You still press **Save & check server** when you are ready.
 
 Once you have saved a server, the Play form also has a **Fill from a saved server** drop-down above the Game server box. Choosing an
 entry fills the Game server and Optional status URL boxes (an entry with no status URL clears that box) and says so; it
@@ -140,8 +146,12 @@ read, the panel says so and leaves the file as it is. Names are shown as plain t
 ## Games
 
 Below the saved servers, **Games** remembers which saved server each of your games uses and, if you want, the online ID to
-play under there. **Add game** takes a name you choose (1 to 64 characters), one of your saved servers and an optional online ID
-(3 to 16 letters, digits, `-` or `_`); the list holds at most 64 games and no two share a name. **Use** copies the game's saved
+play under there. **Add game** takes a name you choose (1 to 64 characters), one of your saved servers, and an optional online ID
+(3 to 16 letters, digits, `-` or `_`). **Optional title communication ID** (up to 12 letters, digits, `-` or `_`, such as
+`NPWR00860_00`, stored in upper case) lets Play match this game to watched rooms. While any game has one, `games.json` is version 2, which needs
+this app version or newer: older builds refuse the whole list and report it as unreadable. Remove the title IDs before going
+back to an older build; with none the app writes version 1 again.
+The list holds at most 64 games and no two share a name. **Use** copies the game's saved
 server and status URL into the Play target and, when the game has an online ID, into your settings; a game with none leaves your
 saved online ID alone. Like **Use** for a server it forgets the status-reader token file when the status URL changes, asks first
 if you have unsaved edits, and contacts nothing: you still press **Save & check server** when you are ready. Then the page shows
