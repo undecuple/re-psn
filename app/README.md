@@ -221,6 +221,8 @@ and 2, and the room watching field is allowed only in version 2. Unknown fields 
 file is reported and never overwritten. Last-check results are not stored in this file; see Check history below. See
 [Saved servers](../docs/client-ui.md#saved-servers).
 
+The app has a reader for public rooms from a saved server's status URL. The app does not use it yet, so this addition contacts no servers.
+
 ## Check history file
 
 `check-history.json` sits beside `servers.json` and keeps the last 10 finished Check results of each saved server on this
