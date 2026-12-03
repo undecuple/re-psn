@@ -7,6 +7,8 @@ are in [running.md](running.md); this page only recommends values.
 
 re-psn has no public instance, and nothing here says one exists. This is for a host who chooses to expose their own server.
 
+After setup, see [Operating a public server](operating.md) for room watching, moderation and day-to-day checks.
+
 ## What you are taking on
 
 A public server is open to everyone who finds the address. These are the limits to accept before you start:
@@ -47,7 +49,7 @@ RE_PSN_LOG_FILE=/var/lib/psnr/re-psn.log
 |---|---|---|
 | `-addr` | `:36100` (or an address on one interface) | The only port players need. TCP and UDP both. |
 | `-http` | off, or `127.0.0.1:36101` | The status page lists every online ID. Never bind it to a public address. |
-| `-http-token` | set it whenever `-http` is on | Even on localhost it keeps another local user out. Set it whenever you bind a non-local address; the server only warns when it is missing, it does not refuse to start. |
+| `-http-token` | set it whenever `-http` is on | Even on localhost it keeps another local user out. Set it whenever you bind a non-local address; the server only warns when it is missing, it does not refuse to start. Keep it set with `-public-rooms` too: that opens only `/api/rooms`. |
 | `-admin` | off | Experimental. If you use it, keep it on loopback with `-admin-read-token-file` (a different token from the status page); a non-loopback address needs TLS. It is read-only unless `-admin-write-token-file` and `-admin-ban-file` are also set, which enable kick and ban. |
 | `-max-conns` | keep `4096`, or lower it to what your machine can carry | Counts players and relay legs together. Keep the file-descriptor limit above twice this value (the systemd unit sets 16384). |
 | `-max-conns-per-addr` | keep `32` | Households and mobile carriers put many players behind one address; a low value locks them out. Behind a proxy without PROXY protocol every player looks like the proxy and this trips for everyone, so set up the proxy as described below. |
@@ -92,7 +94,8 @@ for a server you cannot afford to carry traffic for.
   proxy examples are in [deploy/](../deploy/README.md); only the Traefik one has been run.
 - **`-public-rooms` publishes names despite the token.** With it on, `/api/rooms` answers anyone who reaches the status
   listener with the version, the client count and every public-room member's online ID; the token still guards the
-  other paths. Fetch it without `?token=` so the token does not end up in a cache key or log.
+  other paths. Fetch it without `?token=` so the token does not end up in a cache key or log. This is how players watch
+  your rooms in the app; see [Letting players watch your rooms](operating.md#letting-players-watch-your-rooms).
 - **The status page can be fronted by a proxy** if you want it reachable: keep the token on, and keep it off the public
   game port. Cloudflare's ordinary proxy cannot carry the game port.
 
@@ -144,7 +147,7 @@ does not do.
 
 Rooms and scores live in memory, so every restart disconnects everyone and empties the boards. Pick a quiet time, stop the
 server (SIGTERM closes the listeners and exits), start the new version, and players reconnect when their game next goes online.
-There is nothing to back up. Check the [changelog](../CHANGELOG.md) for protocol changes before you upgrade.
+Rooms and scores are not saved. Keep copies of your settings, token and key files, and the ban file if you use one. Check the [changelog](../CHANGELOG.md) for protocol changes before you upgrade.
 
 ## What to tell your players
 

@@ -1,11 +1,12 @@
 # re-psn documentation
 
-An index of the pages in this folder and the READMEs in the other folders, grouped by what you want to do. There is no public
-instance and there are no accounts: you run your own server. The [project README](../README.md) has the overview.
+An index of the pages in this folder and the READMEs in the other folders, grouped by what you want to do. re-psn has
+no public instance and no account of its own. Players and operators choose which servers to use. The [project README](../README.md) has the overview.
 
 ## Play and connect
 
 - [Connecting players](connecting.md): the ways players can reach a server (one LAN, port forward, public address, VPN, reverse proxy).
+- [Servers you can try](servers.md) lists addresses that operators share for players to add by hand.
 - [Optional desktop client](client-ui.md): run `re-psn-app` to open the Windows/Linux client in its own window when `re-psn-window` is installed beside it, otherwise in your browser.
 - [Desktop app](../app/README.md): the optional app for Play, Host or Both, local trophies and authenticated friends.
 - [Features](features.md): what re-psn does today and what is planned, with the evidence for each row.
@@ -41,6 +42,7 @@ instance and there are no accounts: you run your own server. The [project README
 
 ## Operate
 
+- [Operating a public server](operating.md) covers room watching, moderation, logs and restarts.
 - [Running the server](running.md): the flags, ports and firewall rules.
 - [Admin API](admin-api.md): read the server's state from another machine, and optionally kick or ban players.
 - [Health checks and restarts](restarts.md): supervising the server process.

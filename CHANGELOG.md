@@ -10,6 +10,8 @@ All notable changes to this project are documented here. The format follows
 - Docs: the app framework pages and the feature list describe what hosts do not share in plain words.
 - Server: `-public-rooms` adds an opt-in `/api/rooms` feed with the server version, connected-client count and public rooms with their member names. It needs `-http` and works without a token while `-http-token` still protects every other status path.
 - App: watched servers use the public `/api/rooms` feed and fall back to `/api/stats` for 10 minutes after a 404, so hosts can enable `-public-rooms` while keeping `-http-token` on.
+- Docs: new [Servers you can try](docs/servers.md) page, with no entries yet. Operators add their own server by pull request and players add servers by hand. The app never reads it. New [Operating a public server](docs/operating.md) runbook covers checks before opening, room watching, finding players, kicks and bans, logs, load, upgrades and restarts.
+- Security: the nginx example (`deploy/nginx/psnr.conf`) did not remove a client-supplied `CF-Connecting-IP` header. re-psn prefers that header from a trusted proxy, so behind a copy of that example a client could choose the address logged for a refused status request, which the fail2ban jail then bans: it could avoid a ban or get another address banned. If you copied the example, add `proxy_set_header CF-Connecting-IP "";` next to `X-Forwarded-For`. The Caddy example already removed it.
 
 ## [0.11.0] - 2026-12-03
 
