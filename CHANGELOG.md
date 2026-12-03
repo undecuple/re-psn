@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+- Docs: the README, `docker/README.md`, the roadmap and the protocol page name 0.12.0 as the newest release and its image.
+
 ## [0.12.0] - 2026-12-03
 
 Summary: Servers can publish a rooms-only feed at /api/rooms with the new -public-rooms option (off by default), so players can watch their rooms in the desktop app while the status token stays on; the feed shows the server version, the player count and the online IDs of players in public rooms, nothing else. The app now reads that feed. New pages: a day-to-day guide for operators and a list of servers to try. Two things to act on: if you copied the nginx example in front of the status page, add `proxy_set_header CF-Connecting-IP "";` (a client could choose the address the fail2ban jail bans); and if your status page is behind Cloudflare, turn on -trust-cf-connecting-ip after upgrading, because the server no longer reads that header by default.
