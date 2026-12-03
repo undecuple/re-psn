@@ -80,7 +80,7 @@ but local persistence failed; refresh rather than assuming rollback. An interrup
 The companion caps 256 accounts, 64 contacts per set, 4 MiB state, 32 connections and bounded request/rate budgets. Host-only
 `RevokeAccount` persists denial and removes pending/accepted edges. Eligibility is checked on every request, including
 existing/resumed TLS sessions. Allowlist changes require restart; no remote administration, unban or live reload.
-No public directory, federation, live presence, invitations, trophy uploads or gameplay-identity binding is supplied.
+No public directory, host-to-host sharing, live presence, invitations, trophy uploads or gameplay-identity binding is supplied.
 
 Tests use generated identities/certificates and synthetic metadata, including actual two-host TLS consent and native
 SDK reporting. These are not real-game, Sony save-format, native Windows SDK runtime or physical terminal evidence.

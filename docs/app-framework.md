@@ -145,7 +145,7 @@ For encrypted backup, create a private local passphrase file (12–1024 bytes), 
 Outputs are never overwritten. Restore requires a new or empty destination and validates before publishing.
 Backups preserve identity and local trophy state, and exclude capability tokens, TLS trust and cached remote
 friendship state. Refresh each selected host to obtain its current authority. Restoring cannot undo host revocation
-or transfer accepted friendships to another host. There is no federation, password reset, rotation or unban flow.
+or transfer accepted friendships to another host. Hosts do not share accounts or friendships with each other, and there is no password reset, rotation or unban flow.
 
 Backup v1 is `RPSNBAK1`, 16 random salt bytes, 12 random nonce bytes, then AES-256-GCM ciphertext/tag of the bounded
 profile JSON. The entire 36-byte header is authenticated associated data. PBKDF2-HMAC-SHA256 uses a fixed 600000
