@@ -566,7 +566,28 @@ This is a separate listener, off unless `-http` names an address (for example
 |---|---|
 | `/` | status page: rooms and leaderboards, refreshes every 5 s |
 | `/api/stats` | the same data as JSON, plus aggregate `udp_drops` counters; see [UDP guardrails](udp-guardrails.md#drop-counters) |
+| `/api/rooms` | public rooms as JSON when `-public-rooms` is on |
 | `/healthz` | data-free local TCP/UDP readiness: 200 when ready, 503 otherwise; GET/HEAD only |
+
+### Public rooms
+
+`-public-rooms` is off by default and needs `-http`. When enabled, anyone who can reach the status listener can read
+`/api/rooms` without a token, including the online IDs of public-room members that the status page shows to token holders.
+`-http-token` still protects every other path. When disabled, `/api/rooms` behaves like an unknown path and returns 404
+after the usual token check.
+
+The JSON object contains exactly `version` (server version string), `clients` (the same connected-client count as
+`/api/stats`) and `rooms` (an array). Each room contains exactly `id`, `title` (communication ID), `label`, `max`
+(capacity), `members` (online IDs) and `age` (a duration string). Room and member order and field values come from the
+same one-second snapshot as `/api/stats`. Invite-only rooms are excluded.
+
+`GET` returns `Content-Type: application/json` and `Cache-Control: public, max-age=1`, or `Cache-Control: no-store` when
+the URL has a `token` query parameter, so a shared cache does not keep the token as part of its key; fetch it without
+`?token=`. `HEAD` returns the same headers with an empty body. The body is encoded once per snapshot and every request
+in that second gets the same bytes. Its size grows with rooms × members: with the default limits (4096 connections,
+8 rooms each) up to about 32,000 member names, a few hundred KB; with `-max-conns 0` or `-max-player-rooms 0` there is
+no bound. Other methods return 405 with `Allow: GET, HEAD`. The endpoint sets no cookies. The status listener
+has no request-rate limiter. Apply a request-rate limit at your reverse proxy if you publish the endpoint.
 
 ### Server state
 
@@ -601,4 +622,4 @@ communication ID of a row may be the trophy directory's ID; a game whose online 
 row for it is added.
 
 With `-http-token` set, all paths answer 401 unless the request carries the token
-(`Authorization: Bearer <token>`, or `?token=<token>`).
+(`Authorization: Bearer <token>`, or `?token=<token>`). The one exception is `/api/rooms` while `-public-rooms` is on.

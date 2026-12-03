@@ -33,6 +33,21 @@ type roomJSON struct {
 	Age      string `json:"age"`
 }
 
+type publicRoomJSON struct {
+	ID      uint64   `json:"id"`
+	Title   string   `json:"title"`
+	Label   string   `json:"label"`
+	Max     uint8    `json:"max"`
+	Members []string `json:"members"`
+	Age     string   `json:"age"`
+}
+
+type publicRoomsJSON struct {
+	Version string           `json:"version"`
+	Clients int              `json:"clients"`
+	Rooms   []publicRoomJSON `json:"rooms"`
+}
+
 type boardJSON struct {
 	Title   string   `json:"title"`
 	Label   string   `json:"label"`
@@ -60,6 +75,8 @@ type statsJSON struct {
 	RelayBytes  uint64       `json:"relay_bytes"` // payload carried by the relay since start, not interface traffic
 	Limits      limitsJSON   `json:"limits"`
 	TCPRefusals refusalsJSON `json:"tcp_refusals"`
+
+	roomsFeed []byte // the /api/rooms body, encoded once per snapshot; built only with -public-rooms
 }
 
 // limitsJSON is what is in force; zero means no limit.
@@ -113,7 +130,7 @@ func (s *Server) boardStats() []boardJSON {
 	return out
 }
 
-// statusSnapshotTTL is how long the status page and /api/stats reuse one snapshot. Building a snapshot takes s.mu, the lock
+// statusSnapshotTTL is how long the status views reuse one snapshot. Building a snapshot takes s.mu, the lock
 // every game request takes, for time that grows with the number of players, and the status address answers any number of
 // requests: with the snapshot shared, the cost to the game is one build a second however often the page is asked for.
 const statusSnapshotTTL = time.Second
@@ -145,13 +162,30 @@ func (c *snapshotCache) get(build func() statsJSON) statsJSON {
 	return c.val
 }
 
-// statsView is the snapshot the status page and /api/stats show: up to statusSnapshotTTL old when the cache is on (main turns it
+// statsView is the snapshot the status views share: up to statusSnapshotTTL old when the cache is on (main turns it
 // on with -http), always current when it is nil (tests and anything that embeds the server).
 func (s *Server) statsView() statsJSON {
 	if s.statsCache == nil {
-		return s.snapshot()
+		return s.statusSnapshot()
 	}
-	return s.statsCache.get(s.snapshot)
+	return s.statsCache.get(s.statusSnapshot)
+}
+
+func (s *Server) statusSnapshot() statsJSON {
+	st := s.snapshot()
+	if s.publicRooms {
+		// The snapshot already filters and sorts rooms. Build and encode the public view once, outside the game lock,
+		// so a request only writes these bytes.
+		feed := publicRoomsJSON{Version: st.Version, Clients: st.Clients, Rooms: make([]publicRoomJSON, len(st.Rooms))}
+		for i, r := range st.Rooms {
+			feed.Rooms[i] = publicRoomJSON{
+				ID: r.ID, Title: r.Title, Label: r.Label, Max: r.Max, Members: r.Members, Age: r.Age,
+			}
+		}
+		b, _ := json.Marshal(feed) // strings, numbers and slices only: it cannot fail
+		st.roomsFeed = append(b, '\n')
+	}
+	return st
 }
 
 func (s *Server) snapshot() statsJSON {
@@ -284,6 +318,24 @@ func newStatusServer(addr string, h http.Handler) *http.Server {
 	}
 }
 
+func (s *Server) servePublicRooms(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		w.Header().Set("Allow", "GET, HEAD")
+		w.WriteHeader(http.StatusMethodNotAllowed)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if r.URL.Query().Has("token") {
+		// a shared cache would keep the URL, and the status token in it, as its key
+		w.Header().Set("Cache-Control", "no-store")
+	} else {
+		w.Header().Set("Cache-Control", "public, max-age=1")
+	}
+	if r.Method == http.MethodGet {
+		w.Write(s.statsView().roomsFeed)
+	}
+}
+
 func (s *Server) HTTP() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
@@ -322,6 +374,10 @@ func (s *Server) HTTP() http.Handler {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
+		if s.publicRooms && r.URL.Path == "/api/rooms" {
+			s.servePublicRooms(w, r)
+			return
+		}
 		if !s.authorized(r) {
 			// the path only: the token may be in the query string
 			s.log.Warn("status page refused", "addr", s.clientAddr(r), "path", r.URL.Path, "reason", "token missing or wrong")

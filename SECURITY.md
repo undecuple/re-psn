@@ -13,6 +13,10 @@ address, the same as on real PSN P2P.
 - **The status page** (`-http`, off by default; `127.0.0.1:36101` is the usual address) lists every
   connected player's online ID. Don't expose it publicly. If you bind it
   beyond localhost, set `-http-token`; the server warns when you don't.
+- **Public rooms** (`-public-rooms`, off by default) make `/api/rooms` answer without the token, even when
+  `-http-token` is set: anyone who can reach the status listener sees the server version, the connected-client count
+  and the online ID of every member of a public room. The server logs a warning at start when the listener is reachable
+  from elsewhere. Leave it off unless you mean to publish those names.
 - **The relay** (`-relay`, off by default) carries traffic between players
   in the same room. It can't tell what the traffic is, but it does see how
   much there is and between whom, and it uses the host's bandwidth.
@@ -47,7 +51,7 @@ See [docs/running.md](docs/running.md) for the flags.
   bound relay bytes or protect a saturated network link; see [UDP guardrails](docs/udp-guardrails.md). A relay
   stream (TCP) is closed after `-relay-idle` seconds (default 600) with no bytes either way, and a write that a peer does
   not read is dropped after 30 seconds; a stream that keeps moving bytes has no byte cap.
-- `-http-token` protects the status page and `/api/stats`.
+- `-http-token` protects the status page, `/api/stats` and `/healthz`, and `/api/rooms` unless `-public-rooms` is on.
 - A UDP probe or relayed datagram must come from the player's TCP address, so a stolen token or a forged source can't
   point other players' traffic at a third party. It can't stop someone who sends from the player's own address, and it
   refuses players whose UDP leaves from another address; `-udp-any-source` turns it off. See [docs/running.md](docs/running.md#udp-source-address).

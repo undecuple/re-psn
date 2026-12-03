@@ -90,6 +90,9 @@ for a server you cannot afford to carry traffic for.
   [`docker-compose.host.yml`](../docker/docker-compose.host.yml) (Linux, host networking) so the container sees real addresses.
 - **A reverse proxy fronts the TCP port only**, with PROXY protocol, and only if you need one; UDP is not proxied. The
   proxy examples are in [deploy/](../deploy/README.md); only the Traefik one has been run.
+- **`-public-rooms` publishes names despite the token.** With it on, `/api/rooms` answers anyone who reaches the status
+  listener with the version, the client count and every public-room member's online ID; the token still guards the
+  other paths. Fetch it without `?token=` so the token does not end up in a cache key or log.
 - **The status page can be fronted by a proxy** if you want it reachable: keep the token on, and keep it off the public
   game port. Cloudflare's ordinary proxy cannot carry the game port.
 
