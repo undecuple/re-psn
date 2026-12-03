@@ -17,6 +17,7 @@ import (
 	"net/netip"
 	"os"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -32,6 +33,7 @@ const (
 	adminTableSize    = 4096 // addresses remembered by the failure table
 	adminBodyCap      = 4096 // bytes of request body
 	adminMaxHeader    = 8 << 10
+	adminPlayerCap    = 1024 // player connections in one operator response
 )
 
 // adminConfig is what -admin and its companions say.
@@ -60,6 +62,7 @@ type adminServer struct {
 	moderation *moderation
 	changeMu   sync.Mutex // serializes reloads and moderation actions
 	fail       *failTable
+	now        func() time.Time
 }
 
 type adminTokens struct {
@@ -193,7 +196,7 @@ func newAdminServer(s *Server, cfg adminConfig) (*adminServer, error) {
 		return nil, errors.New("-admin-write-token-file and -admin-ban-file go together")
 	}
 	a := &adminServer{s: s, tls: useTLS, readPath: cfg.ReadTokenFile, writePath: cfg.WriteTokenFile,
-		banPath: cfg.BanFile, fail: newFailTable(adminTableSize)}
+		banPath: cfg.BanFile, fail: newFailTable(adminTableSize), now: time.Now}
 	if cfg.StatusToken != "" {
 		d := sha256.Sum256([]byte(cfg.StatusToken))
 		a.status = &d
@@ -204,7 +207,7 @@ func newAdminServer(s *Server, cfg adminConfig) (*adminServer, error) {
 	}
 	a.tokens.Store(tokens)
 	if cfg.BanFile != "" {
-		bans, err := loadModerationBans(cfg.BanFile, time.Now())
+		bans, err := loadModerationBans(cfg.BanFile, a.now())
 		if err != nil {
 			return nil, err
 		}
@@ -296,7 +299,7 @@ func (a *adminServer) reload() error {
 		return err
 	}
 	if a.banPath != "" {
-		bans, err := loadModerationBans(a.banPath, time.Now())
+		bans, err := loadModerationBans(a.banPath, a.now())
 		if err != nil {
 			return err
 		}
@@ -391,6 +394,32 @@ func (a *adminServer) handler() http.Handler {
 			a.refuse(w, r, http.StatusUnauthorized, "token missing or wrong")
 			return
 		}
+		if tokens.write != nil {
+			method := http.MethodGet
+			var serve http.HandlerFunc
+			switch r.URL.Path {
+			case "/admin/v1/connections":
+				serve = a.connections
+			case "/admin/v1/bans":
+				serve = a.bans
+			case "/admin/v1/unban":
+				method = http.MethodPost
+				serve = func(w http.ResponseWriter, r *http.Request) { a.moderate(w, r, got) }
+			}
+			if serve != nil {
+				if !write {
+					http.Error(w, "forbidden", http.StatusForbidden)
+					return
+				}
+				if r.Method != method {
+					h.Set("Allow", method)
+					http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+					return
+				}
+				serve(w, r)
+				return
+			}
+		}
 		action := r.URL.Path == "/admin/v1/kick" || r.URL.Path == "/admin/v1/ban"
 		if write && action && r.Method == http.MethodPost {
 			a.moderate(w, r, got)
@@ -462,6 +491,66 @@ func (a *adminServer) state(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodHead {
 		return
 	}
+	json.NewEncoder(w).Encode(st)
+}
+
+type adminConnections struct {
+	Schema      int               `json:"schema"`
+	Connections []adminConnection `json:"connections"`
+	Truncated   bool              `json:"truncated"`
+}
+
+type adminConnection struct {
+	UserID           uint32 `json:"user_id"`
+	OnlineID         string `json:"online_id"`
+	Subject          string `json:"subject,omitempty"`
+	Address          string `json:"address"`
+	Title            string `json:"title"`
+	RoomID           uint64 `json:"room_id"`
+	ConnectedSeconds int64  `json:"connected_seconds"`
+}
+
+func (a *adminServer) connections(w http.ResponseWriter, r *http.Request) {
+	s := a.s
+	// Sort IDs outside the game lock and copy only the rows the response needs.
+	s.mu.Lock()
+	ids := make([]uint32, 0, len(s.clients))
+	for id, c := range s.clients {
+		if c.commID != "" {
+			ids = append(ids, id)
+		}
+	}
+	s.mu.Unlock()
+	slices.Sort(ids)
+	now := a.now()
+	st := adminConnections{Schema: 1, Connections: make([]adminConnection, 0, min(len(ids), adminPlayerCap))}
+	for _, id := range ids {
+		s.mu.Lock()
+		c := s.clients[id]
+		if c == nil || c.commID == "" || c.outputClosed() {
+			s.mu.Unlock()
+			continue
+		}
+		if len(st.Connections) == adminPlayerCap {
+			s.mu.Unlock()
+			st.Truncated = true
+			break
+		}
+		addr := c.addr
+		row := adminConnection{
+			UserID: id, OnlineID: c.onlineID, Subject: c.sub, Title: c.commID,
+			ConnectedSeconds: int64(max(0, now.Sub(c.connectedAt)/time.Second)),
+		}
+		for roomID := range c.rooms {
+			if row.RoomID == 0 || roomID < row.RoomID {
+				row.RoomID = roomID
+			}
+		}
+		s.mu.Unlock()
+		row.Address = addr.Unmap().WithZone("").String()
+		st.Connections = append(st.Connections, row)
+	}
+	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(st)
 }
 

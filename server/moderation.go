@@ -82,6 +82,55 @@ func (m *moderation) banned(target banTarget, now int64) bool {
 	return m != nil && m.bans[target] > now
 }
 
+type moderationTargetBody struct {
+	Address string `json:"address"`
+	Subject string `json:"subject"`
+}
+
+// target parses an API target. The API takes a single address, while the ban file also takes an IPv6 /64.
+func (b moderationTargetBody) target() (banTarget, netip.Addr, bool) {
+	if b.Address == "" {
+		target, ok := parseBanTarget("subject", b.Subject)
+		return target, netip.Addr{}, ok
+	}
+	addr, err := netip.ParseAddr(b.Address)
+	if err != nil || addr.Zone() != "" || b.Subject != "" {
+		return banTarget{}, netip.Addr{}, false
+	}
+	return addressBan(addr), addr, true
+}
+
+type adminBanEntry struct {
+	Kind             string `json:"kind"`
+	Target           string `json:"target"`
+	ExpiresInSeconds int64  `json:"expires_in_seconds"`
+}
+
+func (a *adminServer) bans(w http.ResponseWriter, r *http.Request) {
+	// Writers publish a new map after saving, so this one stays immutable after releasing the lock.
+	a.s.mu.Lock()
+	bans := a.moderation.bans
+	a.s.mu.Unlock()
+	now := a.now().Unix()
+	st := struct {
+		Schema int             `json:"schema"`
+		Bans   []adminBanEntry `json:"bans"`
+	}{Schema: 1, Bans: make([]adminBanEntry, 0, len(bans))}
+	for target, expiry := range bans {
+		if expiry > now {
+			st.Bans = append(st.Bans, adminBanEntry{target.kind, target.value, expiry - now})
+		}
+	}
+	slices.SortFunc(st.Bans, func(a, b adminBanEntry) int {
+		if a.Kind != b.Kind {
+			return strings.Compare(a.Kind, b.Kind)
+		}
+		return strings.Compare(a.Target, b.Target)
+	})
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(st)
+}
+
 // loadModerationBans checks every record, including expired ones, before discarding expired entries.
 func loadModerationBans(path string, now time.Time) (map[banTarget]int64, error) {
 	data, err := readAdminFile(path, "admin ban file", moderationBanFileCap, true)
@@ -148,7 +197,7 @@ func (a *adminServer) replaceModerationBans(bans map[banTarget]int64) {
 	defer s.mu.Unlock()
 	m := a.moderation
 	m.bans = bans
-	now := time.Now().Unix()
+	now := a.now().Unix()
 	for _, c := range s.clients {
 		if m.banned(addressBan(c.addr), now) || m.banned(banTarget{"subject", c.sub}, now) {
 			c.stopOutput()
@@ -160,6 +209,7 @@ func (a *adminServer) moderate(w http.ResponseWriter, r *http.Request, token *[s
 	var userID uint32
 	var target banTarget
 	seconds := int64(defaultBanSeconds)
+	unban := r.URL.Path == "/admin/v1/unban"
 	if r.URL.Path == "/admin/v1/kick" {
 		var body struct {
 			UserID uint32 `json:"user_id"`
@@ -174,34 +224,25 @@ func (a *adminServer) moderate(w http.ResponseWriter, r *http.Request, token *[s
 		}
 	} else {
 		var body struct {
-			Address string `json:"address"`
-			Subject string `json:"subject"`
+			moderationTargetBody
 			Seconds *int64 `json:"expires_in_seconds"`
 		}
-		if !readModerationBody(w, r, &body) {
+		var dst any = &body
+		if unban {
+			dst = &body.moderationTargetBody
+		}
+		if !readModerationBody(w, r, dst) {
 			return
 		}
-		kind, value := "address", body.Address
-		if body.Address == "" {
-			kind, value = "subject", body.Subject
-		}
-		var ok bool
-		target, ok = parseBanTarget(kind, value)
-		if !ok || (body.Address != "" && body.Subject != "") {
+		parsed, addr, ok := body.target()
+		if !ok {
 			http.Error(w, "supply one valid address or subject", http.StatusBadRequest)
 			return
 		}
-		if body.Address != "" {
-			// The API takes a single address only; the /64 prefix form is for the ban file.
-			addr, err := netip.ParseAddr(body.Address)
-			if err != nil {
-				http.Error(w, "supply one valid address or subject", http.StatusBadRequest)
-				return
-			}
-			if unbannableAddress(addr) {
-				http.Error(w, "that address cannot be banned (unspecified, loopback, multicast or link-local)", http.StatusBadRequest)
-				return
-			}
+		target = parsed
+		if !unban && addr.IsValid() && unbannableAddress(addr) {
+			http.Error(w, "that address cannot be banned (unspecified, loopback, multicast or link-local)", http.StatusBadRequest)
+			return
 		}
 		if body.Seconds != nil {
 			seconds = *body.Seconds
@@ -235,7 +276,11 @@ func (a *adminServer) moderate(w http.ResponseWriter, r *http.Request, token *[s
 		s.mu.Unlock()
 		s.log.Info("moderation action", "kind", "kick", "id", subTag("kick:"+strconv.FormatUint(uint64(userID), 10)))
 	} else {
-		now := time.Now().Unix()
+		now := a.now().Unix()
+		if unban && !m.banned(target, now) {
+			http.Error(w, "ban not found", http.StatusNotFound)
+			return
+		}
 		bans := make(map[banTarget]int64, len(m.bans))
 		// changeMu keeps the current map immutable while the file is written. Publish only after rename succeeds.
 		for entry, expiry := range m.bans {
@@ -243,7 +288,11 @@ func (a *adminServer) moderate(w http.ResponseWriter, r *http.Request, token *[s
 				bans[entry] = expiry
 			}
 		}
-		bans[target] = now + seconds
+		if unban {
+			delete(bans, target)
+		} else {
+			bans[target] = now + seconds
+		}
 		if len(bans) > moderationBanCap {
 			http.Error(w, "ban list is full", http.StatusConflict)
 			return
@@ -252,8 +301,16 @@ func (a *adminServer) moderate(w http.ResponseWriter, r *http.Request, token *[s
 			http.Error(w, "could not save ban list", http.StatusInternalServerError)
 			return
 		}
-		a.replaceModerationBans(bans)
-		s.log.Info("moderation action", "kind", "ban_"+target.kind, "id", subTag(target.kind+":"+target.value))
+		kind := "ban_"
+		if unban {
+			s.mu.Lock()
+			m.bans = bans
+			s.mu.Unlock()
+			kind = "unban_"
+		} else {
+			a.replaceModerationBans(bans)
+		}
+		s.log.Info("moderation action", "kind", kind+target.kind, "id", subTag(target.kind+":"+target.value))
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
