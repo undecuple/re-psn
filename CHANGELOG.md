@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 - Docs: the README, `docker/README.md` and the roadmap name 0.11.0 as the newest release and its image (they still named 0.10.0), and the protocol page, running and public-server guides, roadmap and feature list say moderation and per-title rules are first in v0.11.0 instead of not released.
 - Docs: the app framework pages and the feature list describe what hosts do not share in plain words.
+- Server: `-public-rooms` adds an opt-in `/api/rooms` feed with the server version, connected-client count and public rooms with their member names. It needs `-http` and works without a token while `-http-token` still protects every other status path.
 
 ## [0.11.0] - 2026-12-03
 

@@ -48,8 +48,9 @@ docker compose -f docker/docker-compose.yml up -d
 |---|---|---|
 | `-addr` | `:36100` | TCP and UDP address for game clients |
 | `-tcp-addr`, `-udp-addr` | `-addr` | Give TCP or UDP its own address (a different port, or one interface). Unset, each takes `-addr`. |
-| `-http` | none (off) | Status page, `/api/stats` and `/healthz` on this address, for example `127.0.0.1:36101`. Unset or empty, none of them is served. |
+| `-http` | none (off) | Status page, `/api/stats`, `/api/rooms` (with `-public-rooms`) and `/healthz` on this address, for example `127.0.0.1:36101`. Unset or empty, none of them is served. |
 | `-http-token` | none | Require this token on the status page, as `Authorization: Bearer <token>` or `?token=<token>`. Set it whenever `-http` is not on localhost; the server logs a warning if it is not. |
+| `-public-rooms` | off | Serve `/api/rooms` without a token (`RE_PSN_PUBLIC_ROOMS=true`). Requires `-http`. Anyone who can reach it sees the online IDs of public-room members. |
 | `-trusted-proxies` | none | Reverse proxies allowed to name the real client: CIDRs or addresses, comma-separated. See [Behind a reverse proxy](#behind-a-reverse-proxy). |
 | `-proxy-protocol` | off | Require a PROXY protocol v1 or v2 header on the game TCP port from a trusted proxy. Needs `-trusted-proxies`. |
 | `-max-rooms` | `1000` | Room limit across all titles |
@@ -119,7 +120,7 @@ Refresh now still works while paused. A failed refresh retains the previous snap
 and tabs stay in place during updates. The browser fetches only this server's `/api/stats`; nothing loads from other sites.
 Without JavaScript both tables are visible, the system colour scheme applies, and the page reloads every five seconds.
 The existing `-http-token` protects both views: browser links may use `?token=...`, which the refresh request preserves
-without saving it in appearance settings. Responses disable caching and referrer forwarding.
+without saving it in appearance settings. The page and `/api/stats` disable caching and referrer forwarding.
 
 Assets are embedded in the binary with `embed` and `html/template`; there is no frontend build or runtime dependency.
 The HTML response uses hashes for its embedded CSS and script in its Content Security Policy. `go test ./...` checks
@@ -134,6 +135,18 @@ and score over real loopback TCP, writes its ephemeral HTTP URL to that file, an
 two minutes. Its token is the public synthetic string `synthetic-status-token`, never a deployment credential.
 The check takes a Chromium debug port, that URL with the synthetic token, and an artifact directory. Do not aim it at
 a deployed server: it changes browser preferences and tests deliberate refresh failures in its isolated browser profile.
+
+### Public rooms feed
+
+To publish the room list, enable `-public-rooms` or set `RE_PSN_PUBLIC_ROOMS=true` alongside `-http`. The option is off
+by default, and the server refuses to start if you enable it without a status address. Anyone who can reach `/api/rooms`
+can see the online IDs of public-room members, just as token holders see them on the status page. Invite-only rooms are
+excluded. The status token still protects every other path, including `/api/stats`.
+
+The response contains `version`, `clients` and `rooms`. Each room contains `id`, `title`, `label`, `max`, `members` and
+`age` from the shared one-second status snapshot. Successful responses carry `Cache-Control: public, max-age=1`.
+Set a request-rate limit at your reverse proxy if you publish the feed. The status listener has no request-rate limiter.
+See [Public rooms](api.md#public-rooms) for the HTTP contract.
 
 ## UDP source address
 

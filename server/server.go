@@ -66,7 +66,8 @@ type Server struct {
 
 	titleRules atomic.Pointer[titleRulesState] // -title-rules: peer, relay and room limits applied, max_players only shown; nil without the flag (title_rules.go)
 
-	httpToken string // -http-token: required by the status page when set (api.go)
+	httpToken   string // -http-token: required by the status page when set (api.go)
+	publicRooms bool   // -public-rooms: serve /api/rooms without a token (api.go)
 
 	lifeMu   sync.Mutex
 	tcp      net.Listener
@@ -92,7 +93,7 @@ type Server struct {
 
 	scores store.Store // leaderboards (scores.go); memory unless -db says otherwise
 
-	statsCache *snapshotCache // the status page and /api/stats share one snapshot per second (api.go); nil: every request builds its own
+	statsCache *snapshotCache // all status views share one snapshot per second (api.go); nil: every request builds its own
 
 	maxPlayerRooms int                        // rooms one player may be in at once
 	titleRooms     map[string]int             // open rooms per communication ID, under mu; kept by roomAdded and roomRemoved (title_rules.go)

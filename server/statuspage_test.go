@@ -180,14 +180,21 @@ func TestStatusPageOff(t *testing.T) {
 // at that address, as before, and -http-token still guards them.
 func TestStatusPageOn(t *testing.T) {
 	for _, c := range []struct {
-		name  string
-		env   func(addr string) []string
-		args  func(addr string) []string
-		token string
+		name        string
+		env         func(addr string) []string
+		args        func(addr string) []string
+		token       string
+		publicRooms bool
 	}{
-		{"flag", nil, func(a string) []string { return []string{"-http", a} }, ""},
-		{"variable", func(a string) []string { return []string{"RE_PSN_HTTP=" + a} }, nil, ""},
-		{"token", nil, func(a string) []string { return []string{"-http", a, "-http-token", "s3cret-test"} }, "s3cret-test"},
+		{"flag", nil, func(a string) []string { return []string{"-http", a} }, "", false},
+		{"variable", func(a string) []string { return []string{"RE_PSN_HTTP=" + a} }, nil, "", false},
+		{"token", nil, func(a string) []string { return []string{"-http", a, "-http-token", "s3cret-test"} }, "s3cret-test", false},
+		{"public rooms flag", nil, func(a string) []string {
+			return []string{"-http", a, "-http-token", "s3cret-test", "-public-rooms"}
+		}, "s3cret-test", true},
+		{"public rooms variable", func(a string) []string {
+			return []string{"RE_PSN_HTTP=" + a, "RE_PSN_HTTP_TOKEN=s3cret-test", "RE_PSN_PUBLIC_ROOMS=true"}
+		}, nil, "s3cret-test", true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			addr := freePort(t)
@@ -228,6 +235,49 @@ func TestStatusPageOn(t *testing.T) {
 			var v map[string]any
 			if resp.StatusCode != http.StatusOK || json.NewDecoder(resp.Body).Decode(&v) != nil {
 				t.Fatalf("/api/stats: %s", resp.Status)
+			}
+			roomsURL := "http://" + addr + "/api/rooms"
+			want := http.StatusNotFound
+			if c.publicRooms {
+				want = http.StatusOK
+			} else if c.token != "" {
+				roomsURL += "?token=" + c.token
+			}
+			rooms, err := cl.Get(roomsURL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rooms.Body.Close()
+			if rooms.StatusCode != want {
+				t.Errorf("/api/rooms: got %s, want %d", rooms.Status, want)
+			}
+		})
+	}
+}
+
+func TestPublicRoomsRequiresStatusListener(t *testing.T) {
+	if testing.Short() {
+		t.Skip("starts the server in a subprocess")
+	}
+	for _, c := range []struct {
+		name string
+		args string
+		env  []string
+	}{
+		{"flag", "-public-rooms", nil},
+		{"variable", "", []string{"RE_PSN_PUBLIC_ROOMS=true"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestMainProcess$")
+			cmd.Env = append(cleanEnv(), "RE_PSN_TEST_MAIN=1", "RE_PSN_TEST_ARGS="+c.args, "RE_PSN_ADDR=127.0.0.1:0")
+			cmd.Env = append(cmd.Env, c.env...)
+			out, err := cmd.CombinedOutput()
+			exit, ok := err.(*exec.ExitError)
+			if !ok || exit.ExitCode() != 1 || !strings.Contains(string(out), "-public-rooms needs -http") ||
+				strings.Contains(string(out), "msg=started") {
+				t.Fatalf("want startup refusal with exit 1, got %v:\n%s", err, out)
 			}
 		})
 	}
