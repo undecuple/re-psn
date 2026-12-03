@@ -74,6 +74,8 @@ needs no extra step to open.
 
 ## Saved servers
 
+See [Servers you can try](servers.md) for addresses you can copy and add by hand.
+
 Below the Play target, **Saved servers** is a list you keep yourself. Add a name, a game `HOST:PORT` and optionally a status
 URL; the list holds at most 64 entries. **Check** asks one server, **Check all** asks every entry (a few at a time, up to
 five seconds each, after a confirmation that says how many), and **Use** copies an entry into the Play target above, which
@@ -121,7 +123,7 @@ saved server nor your saved setting, you are asked before it is replaced. The dr
 server" when the two boxes no longer match a saved server. With no saved servers the drop-down is hidden and the form says that you can
 save one further down the page. **Manage saved servers** jumps to the list below.
 
-The check buttons run on demand. The app never fetches a list from anywhere, and there is no central directory. Entries on a loopback, private or link-local
+The check buttons run on demand. The app never fetches a list from anywhere. [Servers you can try](servers.md) is a page for people to read, and the app does not read it. Entries on a loopback, private or link-local
 address (for example `192.168.0.5:36100` or `localhost`) carry a
 "local network address" tag, so you can see when a check would reach inside your own network. A check shows reachable or
 not, when it ran, its Ping (the round trip in milliseconds: under 100 ms is Fast, under 250 ms is OK, anything more is Slow) and

@@ -563,11 +563,13 @@ not affiliated with Sony. Bug reports still belong in [issues](https://github.co
 | Document | What is in it |
 |---|---|
 | [docs/client-ui.md](docs/client-ui.md) | Optional browser client, Play/Host/Both, reopen, local trophies/friends, updates and platform evidence |
+| [docs/servers.md](docs/servers.md) | Servers that operators list for players to add by hand |
 | [docs/app-framework.md](docs/app-framework.md) | Local C/C++ trophy SDK, portable profile recovery and authenticated friend companion |
 | [docs/integrating.md](docs/integrating.md) | Developer integration paths, a tested C example, runtime startup/callback details and acceptance checks |
 | [docs/architecture.md](docs/architecture.md) | The parts, the threadless client, why game traffic is peer to peer, the relay |
 | [docs/api.md](docs/api.md) | The protocol: framing, session, rooms, leaderboards, UDP, relay, HTTP |
 | [docs/running.md](docs/running.md) | Flags, variables, UDP source check, reverse proxy, logging, ports, firewall, storage |
+| [docs/operating.md](docs/operating.md) | Day-to-day room watching, moderation, logs and restarts for a public server |
 | [docs/fail2ban.md](docs/fail2ban.md) | Optional status-token jail, JSON journal logging, firewall placement, tests and recovery; host enforcement unverified |
 | [docs/features.md](docs/features.md) | Every feature with its status and evidence (generated from [docs/features.tsv](docs/features.tsv)) |
 | [docs/connecting.md](docs/connecting.md) | Ways players connect: LAN, port forwarding, a public server, Tailscale or ZeroTier |
