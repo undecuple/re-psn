@@ -226,7 +226,7 @@ file is reported and never overwritten. Last-check results are not stored in thi
 `check-history.json` sits beside `servers.json` and keeps the last 10 finished Check results of each saved server on this
 computer: `{"version": 1, "servers": [{"key": "...", "samples": [[time, status, ms, rooms]]}]}`, where `time` is Unix
 seconds, `status` is 0 (unavailable) or 1 (reachable), `ms` is the round trip (0 unless reachable) and `rooms` is the room
-count. The `key` is the 64-character lowercase hex SHA-256 of the saved server's address and status URL, so the file holds
+count, at most 200, or -1 when the server was unavailable or the check read no room list. The `key` is the 64-character lowercase hex SHA-256 of the saved server's address and status URL, so the file holds
 no names, room titles, error text, addresses or status URLs, and a long address makes no difference. Nothing is sent
 anywhere. At most 64 servers, 64 KiB, mode 0600, written by atomic replacement. Removing a server, or changing its
 address or status URL, deletes its history; renaming it keeps it. A file that is damaged or from a newer app is left as it is and
@@ -248,7 +248,7 @@ Check or list change writes the file again.
 `games.json` sits beside `re-psn.ini` and holds the Play screen's games list:
 `{"version": 1, "games": [{"name": "...", "server": "host:port", "status_url": "...", "player_name": "..."}]}`. At most 64
 entries and no two with the same name; a name of 1 to 64 characters without control or text-direction characters; `server` and `status_url` the
-address pair of a saved server, valid as in the saved-servers file and made only of letters, digits, dots, dashes, underscores, colons and square brackets; an optional `player_name` that the settings file would accept
+address pair of a saved server, valid as in the saved-servers file, with `server` made only of letters, digits, dots, dashes, underscores, colons and square brackets; an optional `player_name` that the settings file would accept
 as an online ID (3 to 16 letters, digits, `-` or `_`). The file is at most 64 KiB, mode 0600, written by atomic replacement,
 and read strictly (unknown fields, a different version or trailing data are refused). An unreadable file is reported and never
 overwritten. It holds no keys or tokens, and the app starts no game and runs nothing from it. See [Games](../docs/client-ui.md#games).

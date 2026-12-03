@@ -30,7 +30,8 @@ here is a Sony protocol, and the protocol is not related to any title's own onli
 
 ## 1. Status and scope
 
-This page describes the server in this repository at version 0.9.0 (`VERSION`, `server/main.go`). It covers the game
+This page describes the server in this repository's current source, version 0.10.0 (`VERSION`, `server/main.go`) plus
+the unreleased changes listed in the changelog (moderation bans and per-title rules are not in the v0.10.0 release). It covers the game
 protocol: TCP frames, the UDP control packets that share the game port, and the relay. It does not cover the HTTP
 status page, `/api/stats` or the [admin API](admin-api.md), the PROXY protocol header, the desktop app's local broker
 ([app-framework-api.md](app-framework-api.md)), or the command-line flags except where a flag changes what is on the
@@ -194,7 +195,8 @@ ERROR 7 before HELLO. Under connect mode, before AUTH, it gets ERROR 10. The ser
 ```text
 accept
   |  caps at accept: -max-conns, -max-conns-per-addr (IPv6 counts as its /64),
-  |  and under connect mode the unsigned caps. Over a cap the connection is closed, no reply.
+  |  under connect mode the unsigned caps, and an address banned in the -admin-ban-file list.
+  |  Over a cap, or when banned, the connection is closed, no reply.
   |  A PROXY header comes first when the server is configured for one.
   v
 [NEW]
@@ -264,7 +266,7 @@ Before HELLO, HEARTBEAT gets ERROR 7 like any other request (in connect mode too
 ### 6.3 GET_CAPS (0x04)
 
 Allowed after HELLO, and in connect mode before AUTH. Reply CAPS: `bits u32`, `version blob`. `version` is the server's
-software version text (here `0.9.0`).
+software version text (here `0.10.0`).
 
 | Bit | Value | Name | Set when |
 |---|---|---|---|
@@ -345,7 +347,8 @@ the owner. A new room is public. ERROR 6 at the room limit or per-player room li
 **SEARCH_ROOMS.** `start` is a 0-based offset into the list of the caller's title's public rooms that are not full,
 oldest first. `max` is the most entries wanted; 0 returns none. `total` in the reply is the length of the whole list, not
 of the page. The reply stops adding entries when the next would take it past 65535 bytes, so `count` can be under `max`
-and under what remains; the caller continues at `start + count`. A first entry too big to fit gets ERROR 6.
+and under what remains; the caller continues at `start + count`. A first entry too big to fit on its own is sent with empty
+external data.
 
 **JOIN_ROOM.** ERROR 2 for an unknown room, another title's room, or an invite-only room the caller is not in. ERROR 3
 when members equal `max`. Joining a room the caller is already in returns ROOM_JOINED again with the old member data,
@@ -523,7 +526,8 @@ ends at SIGHUP when either account is revoked. Both legs are closed without an E
 ### 10.3 Datagrams
 
 A datagram `PSNR 03 from_user token to_user payload` sent to the server's UDP port is forwarded when both players are
-registered, the token matches, they share a room, the title allows peers, passes allow it (if required), the target has
+registered, the token matches, they share a room, the server runs with `-relay`, neither player's title has peer or relay
+turned off (`-no-peer-titles`, `-title-rules`), passes allow it (if required), the target has
 probed, and, unless `-udp-any-source`, the sender's source IPv4 address equals its TCP address. The forward is `PSNR 03
 from_user payload`, sent from the server's UDP port to the target's probe endpoint. An empty payload is forwarded as 9
 bytes. Drops are counted by reason: `malformed`, `relay_disabled`, `relay_no_pass`, `unauthorized`, `source_mismatch`,
@@ -565,7 +569,8 @@ The server sends no ERROR for: a payload under 4 bytes; HEARTBEAT after HELLO; P
 It closes the connection without an ERROR for: 90 s without a frame; more than 200 frames a second; an outbound queue
 over 2048 frames or 128 KiB; a frame that declares too long a payload before sign-in; no sign-in in time; a pass that
 has expired (connect mode); the third refused AUTH in a row (an ERROR may be queued first, but none is guaranteed); too
-many wrong room codes; the connection caps at accept; both legs of a relay stream that a pass has stopped covering.
+many wrong room codes; the connection caps and address bans at accept; an admin kick, or an admin ban that matches
+the connection's address or account; both legs of a relay stream that a pass has stopped covering.
 
 ## 12. Limits
 
@@ -608,7 +613,7 @@ being exactly these.
 | Stream idle | 600 s (`-relay-idle`), write stall 30 s |
 | UDP rate | 1000 a second per source and burst (`-max-udp-rate`), 4096 tracked sources |
 | Score store | 1000 titles, 1000 boards each, 10000 players per board |
-| C client | heartbeat 20 s; a send stalled 5 s ends the client; connect and HELLO wait 5 s |
+| C client | heartbeat 20 s; a send stalled 5 s ends the client; TCP connect uses the system timeout and the HELLO reply wait is 5 s; `psnr_connect_timeout` bounds both |
 
 ## 13. Versioning and compatibility
 
@@ -759,7 +764,7 @@ over loopback. A client or server that passes the tests that apply to it matches
 python3 tools/loopback.py          # the native C client and the Go app client, four named Go tests
 python3 tools/loopback.py --race
 go test ./server                   # the server suite
-go test ./app/internal/client      # the Go client
+go -C app test ./internal/client   # the Go client (app/ is its own module)
 ```
 
 `tools/loopback.py` runs through `tools/check_conformance.py`, which requires the named tests to run and pass, and fails
@@ -807,7 +812,6 @@ These are stated above from the source. A client or server MAY rely on them, but
 - An unknown request type answers ERROR 1 after HELLO and ERROR 7 before.
 - GET_RANKING `start` 0 and `count` over 100 answer ERROR 1; a `count` of 0 returns no rows.
 - ROOM_MESSAGE to an absent member or oneself answers OK and delivers nothing.
-- SEARCH_ROOMS `total` is the length of the whole list, and `count` may be under it.
 - The order of PEER_KEY after MEMBER_JOINED and ROUTE at a join.
 - The 62-minute bound on pass lifetime and the 65490-byte
   relay payload limit: both are arithmetic over the constants.

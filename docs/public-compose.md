@@ -88,12 +88,12 @@ A pass proves an account signed in at your service. It does not authenticate the
 |---|---|
 | TLS | The game port has no TLS and the server offers none. Tokens and names cross it in the clear. A TLS proxy would only front the status page, which stays on localhost. |
 | DDoS protection | The server limits connections, requests and UDP packets per source. That bounds memory and work, and does not protect a saturated link. That is your network's or provider's job. |
-| Moderation | There is none: the admin API is read-only and off. You can restart the server, set limits or firewall an address. |
+| Moderation | Left off: the file sets no admin API. Kick and ban exist through the admin API with a write token and a ban file ([admin-api.md](admin-api.md#moderation-actions); not in v0.10.0). Without them you can restart the server, set limits or firewall an address. |
 | A relay bandwidth cap | No setting exists. Cap it at your provider or with traffic shaping, and watch `relay_bytes` in `/api/stats`, before you set `RE_PSN_RELAY`. |
 | A log file and volume | Logs go to stdout and the driver rotates them. A log file needs a volume and logrotate. Choose that only if a tool such as [fail2ban](fail2ban.md) must read a file. |
 | `-trusted-proxies`, PROXY protocol | Only with a proxy you run, and UDP is never proxied. See [public-server.md](public-server.md#network). |
 | `-udp-any-source` | It weakens the check against spoofed UDP probes. |
-| `-admin` | Experimental and read-only. |
+| `-admin` | Experimental and off by default; read-only unless a write token and a ban file are also set. |
 | Host networking | The file uses the default bridge. If every player appears to come from the gateway, UDP probes are refused; use [`docker-compose.host.yml`](../docker/docker-compose.host.yml) and copy the settings over, with two changes. Set `RE_PSN_HTTP` to `127.0.0.1:36101`, not `0.0.0.0:36101`: on host networking the `0.0.0.0` bind would put the status page, which lists every online ID, on every interface of the host, guarded only by the token. And copy the lines the host file lacks: `mem_limit`, `memswap_limit`, `cpus`, `pids_limit`, `ulimits`, `healthcheck`, `logging`, the env file and the other `RE_PSN_` settings. |
 | Backups | There is nothing to back up: rooms and scores are in memory. |
 

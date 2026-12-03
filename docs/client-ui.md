@@ -1,11 +1,13 @@
 # Optional desktop client
 
-Run `re-psn-app` or `re-psn-app ui` to open the Windows/Linux client in your browser. The app serves its own
+Run `re-psn-app` or `re-psn-app ui` to open the Windows/Linux client. When `re-psn-window` is installed beside it, as in the
+release archives, the client opens in that window (see [The native window](#the-native-window)); otherwise, or with
+`--browser`, it opens in your browser. The app serves its own
 interface on a private loopback address; no website account, frontend package manager or external asset is needed.
 Its dark colors, local monospace fonts, compact metadata and double frames follow
 [undecuple/me](https://undecuple.github.io/me/). Settings also offers Light and System appearance.
 
-Release archives also hold `re-psn-window`, which shows the same interface in a window of its own: see [The native window](#the-native-window). This guide describes the current source. Published app archives can predate this interface and its paired host
+This guide describes the current source. Published app archives can predate this interface and its paired host
 component. Games still connect directly to the standalone server without this app, a profile or a friend account.
 
 ## Choose a workspace
@@ -106,7 +108,8 @@ save one further down the page. **Manage saved servers** jumps to the list below
 Nothing is contacted until you press a check button. The app never fetches a list from anywhere, and there is no central
 directory. Entries on a loopback, private or link-local address (for example `192.168.0.5:36100` or `localhost`) carry a
 "local network address" tag, so you can see when a check would reach inside your own network. A check shows reachable or
-not, when it ran and how many public rooms it saw. The latest result is shown in the app; the last 10 results of each
+not, when it ran, its Ping (the round trip in milliseconds: under 100 ms is Fast, under 250 ms is OK, anything more is Slow) and
+how many public rooms it saw. Rooms shows a dash when the server was not reachable or the check read no room list. The latest result is shown in the app; the last 10 results of each
 server are also kept on this computer, in a small file in the app's settings folder. That file is never sent anywhere. The
 keys cannot be read back, but someone who has the file and already knows an address can check whether it is in the list.
 

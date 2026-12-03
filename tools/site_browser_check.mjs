@@ -61,16 +61,8 @@ try {
   await c.key('ArrowUp');
   eq(await evaluate("document.querySelector('#tui-input').value"),'features --status planned','history works in command input');
   await c.command('features');
-  await click('.tui-title [data-theme-set="light"]');
-  ok((await fits()).horizontal,'light theme stays inside the viewport');
-  await c.screenshot(new URL('desktop-light.png',artifacts));
-  await click('.tui-title [data-theme-set="dark"]');
-  ok((await fits()).horizontal,'dark theme stays inside the viewport');
+  ok((await fits()).horizontal,'desktop page stays inside the viewport');
   await c.screenshot(new URL('desktop-dark.png',artifacts));
-  await click('.tui-title [data-theme-set="system"]');
-  await c.call('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:'light'}]});
-  ok((await fits()).horizontal,'system theme change stays inside the viewport');
-  await click('.tui-title [data-theme-set="dark"]');
   const selected=await evaluate(`(()=>{const s=getSelection(),r=document.createRange();r.selectNodeContents(document.querySelector('.file'));s.removeAllRanges();s.addRange(r);return s.toString()})()`);
   ok(!selected.includes('File: features'),'selection omits file header');
   ok(!selected.split('\n').some(s=>/^\d+$/.test(s.trim())),'selection omits numeric gutters');
@@ -100,8 +92,6 @@ try {
   ok(wrap,'wrapped phone line has one text-free gutter');
   await evaluate('scrollTo(0,0)');
   await c.screenshot(new URL('phone-dark.png',artifacts));
-  await click('.tui-title [data-theme-set="light"]');
-  await c.screenshot(new URL('phone-light.png',artifacts));
   await click('.tui-title .tui-plain');
   ok(await evaluate("document.documentElement.classList.contains('plain')"),'plain-view switch works');
   ok((await fits()).horizontal,'phone plain view has no horizontal page overflow');

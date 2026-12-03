@@ -139,7 +139,7 @@ client's `psnr_poll` sends a HEARTBEAT every 20 seconds.
 | 6 | discover | the server answers LAN discovery (`-discover`) |
 | 7 | pass for relay | `-relay` and `-require-pass relay` are on, the title is not in `-no-peer-titles` and its `-title-rules` entry sets neither `peer` nor `relay` false (before AUTH under `-require-pass connect` this is the only bit GET_CAPS shows, and its version text is empty): the relay needs a pass (see [Sign-in passes](#sign-in-passes)); bit 5 stays clear until one with the `relay` scope is accepted |
 
-A clear bit means the server does not offer the feature to this player. Ignore bits you do not know: later versions may add them. GET_CAPS before HELLO gets ERROR 7 (no hello). A server that predates GET_CAPS answers it with ERROR 1 (bad request); treat that as "nothing reported". The relay bit repeats HELLO_ACK's bit 0.
+A clear bit means the server does not offer the feature to this player. Ignore bits you do not know: later versions may add them. GET_CAPS before HELLO gets ERROR 7 (no hello). A server that predates GET_CAPS answers it with ERROR 1 (bad request); treat that as "nothing reported". The relay bit matches HELLO_ACK's bit 0, except under `-require-pass relay`, where it stays clear until a pass with the `relay` scope is accepted.
 
 **Error codes:**
 
@@ -153,7 +153,7 @@ A clear bit means the server does not offer the feature to this player. Ignore b
 | 6 | limit reached: the server's room limit, or the player is already in `-max-player-rooms` rooms; for CREATE_ROOM, the title's `max_rooms` or `max_player_rooms`, or a `max` above its `max_room_size`, in the operator's `-title-rules` file; for JOIN_ROOM or JOIN_BY_CODE, the title's `max_player_rooms`; for a score request, the server's score store failed or a title, board or player limit was reached (see [Leaderboards](#leaderboards)); for JOIN_ROOM, JOIN_BY_CODE or SET_ROOM_DATA, the room's state would not fit one ROOM_JOINED reply (see Rooms) |
 | 7 | no HELLO yet |
 | 8 | name taken (HELLO; under `-require-pass connect`, AUTH): another player on this server has it |
-| 9 | no relay (STREAM_*): the server runs without `-relay` |
+| 9 | no relay (STREAM_*): the server runs without `-relay`, or the relay is off for either player's title (`-no-peer-titles`, or a `-title-rules` entry with `peer` or `relay` false) |
 | 10 | pass refused (AUTH), or a pass is needed (STREAM_*): the pass is malformed, expired, for another server, signed by an unknown key, revoked or not allowed here; nothing changed. Under `-require-pass connect`, also any request but HELLO, AUTH, HEARTBEAT and GET_CAPS before AUTH is accepted (see [Connect mode](#connect-mode)) |
 
 ## Sign-in passes
@@ -366,7 +366,7 @@ These are modelled on sceNpMatching2 rooms.
 | 0xA5 | KICKED | `room_id u64`, sent to the kicked member only; the rest get MEMBER_LEFT |
 | 0xA6 | STREAM_OFFER | `stream_id u32` `from_user u32` `vport u16`: a relayed stream is waiting for you (see "Relay") |
 | 0xA8 | PEER_KEY | `room_id u64` `user u32` `key [16]`: the key you share with that member in that room (see "Peer keys"); sent only to a member who sent PEER_AUTH, about a member who did too |
-| 0xA7 | ROUTE | `room_id u64` `user u32` `flags u8`: how to reach that member; bit 0 set = streams to it go through the relay (the server sets it for a player whose probe came from an address other than the `local_ip` it sent, and who is on another network, and for every player with `-relay-force`; never for a player of a title in `-no-peer-titles`). Sent to both sides when a member joins, only with `-relay` |
+| 0xA7 | ROUTE | `room_id u64` `user u32` `flags u8`: how to reach that member; bit 0 set = streams to it go through the relay (the server sets it for a player whose probe came from an address other than the `local_ip` it sent, and who is on another network, and for every player with `-relay-force`; never, even with `-relay-force`, when either player's title is in `-no-peer-titles` or has a `-title-rules` entry with `peer` or `relay` false). Sent to both sides when a member joins, only with `-relay` |
 
 ## Peer keys
 
@@ -572,7 +572,7 @@ This is a separate listener, off unless `-http` names an address (for example
 
 `/api/stats` also reports, for an operator watching a server: `version`, `relay` (whether `-relay` is on), `relay_bytes` (payload the
 relay has carried since start; not interface traffic, so it is not a bandwidth figure), `limits` (`max_rooms`, `max_player_rooms`,
-`max_conns`, `max_conns_per_addr`, `max_req_rate`, `max_udp_rate`; 0 means no limit; with `-title-rules` also `title_rules_state`,
+`max_conns`, `max_conns_per_addr`, `max_req_rate`, `max_udp_rate`; 0 means no limit, except for `max_rooms`, where 0 allows no rooms; with `-title-rules` also `title_rules_state`,
 `loaded` or `reload_failed`, `title_rules`, the rules as written, one entry per title plus one marked `defaults`, and
 `title_rules_shown_only`, the rule fields read and shown but not applied, now `["max_players"]`) and `tcp_refusals` (`conns`, connections turned
 away because `-max-conns` were already open; `conns_per_addr`, connections turned

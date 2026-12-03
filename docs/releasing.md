@@ -25,8 +25,9 @@ checked on the way. Pre-releases come often and on no schedule, whenever there i
   heading in [CHANGELOG.md](../CHANGELOG.md) and the `<!-- version -->...<!-- /version -->` span in the
   [README](../README.md) status line state the same number; `TestVersionAgrees` fails when they differ. Release builds
   also set the version with `-ldflags -X main.version=...` from the tag.
-- The status badge in the README top row (`status-alpha`) is not inside the version span, so a bump does not touch it. Change it
-  by hand only when the project's stage changes (for example from alpha to beta), in the same pull request as that decision.
+- The project's stage is the `pre-release` label of the version badge, inside the version span in the README top row. A
+  bump changes only the number in that span, not the label. Change the label by hand only when the project's stage changes
+  (for example at 1.0.0), in the same pull request as that decision.
 - A tag is `v` + `VERSION` at the tagged commit, for example `v0.2.0`. Tags are never moved, deleted or reused. A bad
   release is followed by the next version.
 - Every release is a pre-release while the version is below 1.0.0: the workflow creates it with the pre-release flag,
@@ -219,10 +220,10 @@ How it is built ([`scripts/build-appimage.sh`](../scripts/build-appimage.sh), ru
 ## Not checked yet
 
 - The window program (`re-psn-window`): the app archives have carried it since v0.8.0 (`THIRD-PARTY-WINDOW.txt`, the licence texts of its Rust crates, came later; the list names every platform's crates, so it is a superset of one binary). It is built per system with a
-- `THIRD-PARTY-GO.txt` (the licence texts of the Go standard library and of the modules the Go programs link) has not yet been produced by a real release run. The generator was run only on synthetic and cached module data, and the first real run is the next tag build. The container image carries no licence texts yet, and the install scripts keep it only in the downloaded archive.
   Rust toolchain that the runner downloads at the pinned version, and `install.sh --app` /
   `install.ps1 -App` install it when the release has it. The Windows window has not been run at all. The binaries are
   unsigned.
+- `THIRD-PARTY-GO.txt` (the licence texts of the Go standard library and of the modules the Go programs link) has shipped in every release archive and the AppImage since v0.10.0. The container image carries no licence texts yet, and the install scripts keep it only in the downloaded archive.
 - That the Windows and arm64 binaries run; they are cross-built. The exe, the AppImage and `SHA256SUMS` are unsigned.
 - The AppImage on other distributions: it was built and run (with FUSE and with `--appimage-extract-and-run`) on one
   x86_64 Linux machine only.

@@ -438,9 +438,10 @@ the second cannot bind; `./re-psn-vX.Y.Z-x86_64.AppImage -replace` stops the fir
 
 ## State, backup, upgrade
 
-- **State:** everything lives in memory. Restarting the server closes every room
-  and empties every leaderboard.
-- **Backup:** there is nothing to back up.
+- **State:** rooms and leaderboards live in memory. Restarting the server closes every room
+  and empties every leaderboard. The one state kept across a restart is the `-admin-ban-file`, when it is set: the
+  server saves its bans there.
+- **Backup:** the ban file, if you use one, and the files you wrote yourself (settings, token and key files).
 - **Upgrade:** stop the server, rebuild it, start it again. Titles reconnect when
   they next go online.
 

@@ -77,7 +77,8 @@ sits behind one mutex (`Server.mu`, `server/server.go:80`); the score store has 
 | Proxy, logging | `server/proxy.go` (PROXY v1/v2, `-trusted-proxies`); `server/logging.go` (`log/slog`) |
 | Lifecycle | `server/lifecycle.go` (`Shutdown`, `ready`); `server/replace.go` (pid file, `listenGame`, `-replace`); `server/proc_linux.go`, `server/proc_other.go`, `server/sys_unix.go`, `server/sys_windows.go` |
 | Status HTTP (`-http`) | `server/api.go` (`HTTP()`, `/healthz`, `/api/stats`, `authorized`); `server/status.go` embeds `status.html`, `status.css`, `status.js` and builds the CSP; `server/titles.go` + `server/titles.tsv` |
-| Admin HTTP (`-admin`, experimental, read-only) | `server/admin.go`: `newAdminServer`, `handler`, `/admin/v1/state` |
+| Admin HTTP (`-admin`, experimental) | `server/admin.go`: `newAdminServer`, `handler`, `/admin/v1/state` (GET), `/admin/v1/kick` and `/admin/v1/ban` (POST, write token); `server/moderation.go` (`moderate`, the persisted ban file: `loadModerationBans`, `saveModerationBans`) |
+| Title rules (`-title-rules`) | `server/title_rules.go`: `loadTitleRules`, `parseTitleRules`, `reloadTitleRules`, `peerRelayOff`, `relayOffPair`, `limitsFor`; `server/title_peer.go` (`-no-peer-titles`) |
 | Medius (`-medius`) | `server/medius.go`: a listener that accepts and closes every connection; no Medius protocol is implemented |
 
 ## C and Python clients (`client/`)
@@ -142,7 +143,7 @@ sits behind one mutex (`Server.mu`, `server/server.go:80`); the score store has 
 | --- | --- |
 | Server binary | `server/main.go` `main` |
 | TCP, UDP, status, admin, Medius loops | `Server.Serve` (`server/server.go`), `Server.ServeUDP` (`server/udp.go`), `Server.HTTP` (`server/api.go`), `adminServer.Serve` (`server/admin.go`), `mediusListener.Serve` (`server/medius.go`) |
-| Reload on SIGHUP | `Server.reloadPass` (`server/pass.go`), `adminServer.reload` (`server/admin.go`), wired in `server/main.go` |
+| Reload on SIGHUP | `Server.reloadPass` (`server/pass.go`), `adminServer.reload` (`server/admin.go`), `Server.reloadTitleRules` (`server/title_rules.go`), wired in `server/main.go` |
 | App binary | `app/cmd/re-psn-app/main.go` `main`; subcommands `ui` (default), `tui`, `host serve`, `check`, profile commands |
 | Native window | `app/shell/src/main.rs` `main` |
 | C API | `client/psnr.h`, `client/psnr_app.h` |
@@ -278,7 +279,7 @@ Commands run from the repository root. [BUILDING.md](../BUILDING.md) and [testin
 
 | What is tested | Command | Where it runs |
 | --- | --- | --- |
-| Server format, vet, unit and loopback tests | `gofmt -l server`, `go vet ./...`, `go test -race -json ./...` through `tools/check_conformance.py` (7 required tests) | `ci.yml` job `test`, Linux |
+| Server format, vet, unit and loopback tests | `gofmt -l server`, `go vet ./...`, `go test -race -json ./...` through `tools/check_conformance.py` (the tests passed as `--require` in `ci.yml`) | `ci.yml` job `test`, Linux |
 | Server tests without race | `go test -v ./...` | `ci.yml` job `test`, Windows |
 | C client (`test_psnr.c`, `test_stream.c`, `test_auth.c`, `test_connect_wait.c`, `test_call_deadline.c`, `test_queue_bounds.c`, `test_relay_pair.c`, `test_relay_wrap.c`, `test_call.c`, `minimal.c`) | Go tests in `server/` (`client_test.go`, `rtt_client_test.go`, `client_stream_test.go`, `client_auth_test.go`, `client_connect_wait_test.go`, `client_relay_pair_test.go`, `client_relay_wrap_test.go`, `client_call_test.go`, `client_call_deadline_test.go`) compile and run them; skipped without `cc`, `gcc` or `clang` | Linux CI inside `go test`; also `python3 tools/loopback.py` (`TestCClient` plus four app tests) |
 | C client on MSVC | compile and link of `psnr.c`, `minimal.c`, `psnr_app.c`, `app_trophy.c`; not run | `ci.yml` job `test`, Windows |

@@ -267,7 +267,7 @@ frames follow [undecuple/me](https://undecuple.github.io/me/), with Light and Sy
 With `re-psn-window` beside it (app archives from v0.8.0 on hold it) the same interface opens in a window of its
 own instead of a browser tab ([the native window](docs/client-ui.md#the-native-window)).
 
-![The app's Overview in Both mode: a checked Play target at 127.0.0.1:36100 and the app's own running host at 127.0.0.1:37100, with local trophies and friends below](docs/img/app-overview.png)
+![The app's Home page in Both mode: a checked Play target at 127.0.0.1:36100 and the app's own running host at 127.0.0.1:37100, with local trophies and friends below](docs/img/app-overview.png)
 
 Choose **Play / connect** to save/check a remote game server and inspect public snapshots, **Host** to explicitly
 start/stop the app's own local server, or **Both** to keep those targets independent. Selecting a role starts no
@@ -393,7 +393,7 @@ Each release carries `re-psn-vX.Y.Z-windows-amd64.zip`, `re-psn-vX.Y.Z-linux-amd
 install scripts `install.sh` and `install.ps1` ([docs/installing.md](docs/installing.md)), seven assets in all (v0.3.0 has
 five, without the scripts). From v0.5.0 a release adds three archives of the desktop app, `re-psn-app-vX.Y.Z-<os>-<arch>` (same
 three platforms: the `re-psn-app` binary, the matching `re-psn-host` server binary (from v0.7.0), `re-psn-window` (from v0.8.0), `LICENSE`, `NOTICE.md` and the app's README), ten assets in all; the install scripts
-install the app only when asked (`install.sh --app`, `install.ps1 -App`). Archives from v0.10.0 on also hold `THIRD-PARTY-GO.txt`, the licence texts of the Go standard library and modules in the programs. App archives from v0.7.0 on also carry the
+install the app only when asked (`install.sh --app`, `install.ps1 -App`). Archives from v0.10.0 on also hold `THIRD-PARTY-GO.txt`, the licence texts of the Go standard library and modules in the programs, and app archives also hold `THIRD-PARTY-WINDOW.txt`, the licence texts of the Rust crates in `re-psn-window`. App archives from v0.7.0 on also carry the
 matching `re-psn-host` component, and the installers refuse older archives without it. See [paired update limits](docs/client-ui.md#install-and-update). `SHA256SUMS` lists the archives and the AppImage, and from v0.4.0 the scripts. Check a download with `sha256sum -c SHA256SUMS --ignore-missing` on Linux, or compare the output of
 `Get-FileHash <archive>` with the line in `SHA256SUMS` on Windows.
 
@@ -531,10 +531,12 @@ What to set before the server goes behind a proxy or on the internet.
 ## Security and privacy
 
 - **Game-server persistence:** rooms, player names and scores stay in memory by default. A runtime pidfile tracks the
-  process; an optional `-log-file` persists online IDs and addresses, never tokens. See [runtime metadata](docs/running.md#stopping-and-replacing).
+  process; an optional `-log-file` persists online IDs and addresses, never tokens; an optional `-admin-ban-file` keeps
+  banned addresses and sign-in IDs until each ban expires (30 days at most). See [runtime metadata](docs/running.md#stopping-and-replacing).
 - **What other players learn:** everyone in a room receives the other members' IP addresses and P2P ports, because that is how they
-  connect. The status page lists every connected online ID. That is why it is off unless `-http` is set, and then
-  stays on localhost or behind a token.
+  connect. The status page names the members of public rooms and each leaderboard's leader (who may be offline), and only
+  counts invite-only rooms and verified players. That is why it is off unless `-http` is set, and then stays on localhost
+  or behind a token.
 - **Game-protocol names:** a name is not authenticated; by default anyone who can reach TCP 36100 can join; only a host that sets `-require-pass connect` with its own login service (none exists yet) can change that. Run it for people you would let onto your
   network.
 
@@ -548,7 +550,7 @@ Limits, the UDP source check and how to report a vulnerability privately are in 
 
 ## More
 
-[ROADMAP.md](ROADMAP.md) lists what is done, what is planned (storage, health checks, desktop apps, private rooms and more) and what
+[ROADMAP.md](ROADMAP.md) lists what is done, what is planned (database storage, room passwords and private slots, a standby server and more) and what
 is out of scope. re-psn is for groups running their own server, not a public PSN replacement. Issues and pull requests are
 welcome; [CONTRIBUTING.md](CONTRIBUTING.md) has the ground rules and the tests to run. The [documentation index](docs/README.md) lists every page in `docs/`.
 

@@ -6,7 +6,7 @@ instance and there are no accounts: you run your own server. The [project README
 ## Play and connect
 
 - [Connecting players](connecting.md): the ways players can reach a server (one LAN, port forward, public address, VPN, reverse proxy).
-- [Optional desktop client](client-ui.md): run `re-psn-app` to open the Windows/Linux client in your browser.
+- [Optional desktop client](client-ui.md): run `re-psn-app` to open the Windows/Linux client in its own window when `re-psn-window` is installed beside it, otherwise in your browser.
 - [Desktop app](../app/README.md): the optional app for Play, Host or Both, local trophies and authenticated friends.
 - [Features](features.md): what re-psn does today and what is planned, with the evidence for each row.
 
@@ -36,13 +36,13 @@ instance and there are no accounts: you run your own server. The [project README
 - [Code map](code-map.md): where things live: the layers and modules of the server, clients, app, site and CI, the main flows, entry points and which test runs where.
 - [App framework API](app-framework-api.md): the Go package for an app-owned trophy store, identities and friends.
 - [Desktop profiles, trophies and authenticated friends](app-framework.md): how the desktop app uses that framework.
-- [Admin API](admin-api.md): an experimental, read-only second HTTP listener.
+- [Admin API](admin-api.md): an experimental second HTTP listener that reads the server's state, with optional kick and ban actions behind a separate write token.
 - [Medius scope and candidate profile](medius-scope.md): a scope and evidence record, not an implementation.
 
 ## Operate
 
 - [Running the server](running.md): the flags, ports and firewall rules.
-- [Admin API](admin-api.md): read the server's state from another machine.
+- [Admin API](admin-api.md): read the server's state from another machine, and optionally kick or ban players.
 - [Health checks and restarts](restarts.md): supervising the server process.
 
 ## Maintain
