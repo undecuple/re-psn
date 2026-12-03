@@ -52,6 +52,7 @@ docker compose -f docker/docker-compose.yml up -d
 | `-http-token` | none | Require this token on the status page, as `Authorization: Bearer <token>` or `?token=<token>`. Set it whenever `-http` is not on localhost; the server logs a warning if it is not. |
 | `-public-rooms` | off | Serve `/api/rooms` without a token (`RE_PSN_PUBLIC_ROOMS=true`). Requires `-http`. Anyone who can reach it sees the online IDs of public-room members. |
 | `-trusted-proxies` | none | Reverse proxies allowed to name the real client: CIDRs or addresses, comma-separated. See [Behind a reverse proxy](#behind-a-reverse-proxy). |
+| `-trust-cf-connecting-ip` | off | Prefer `CF-Connecting-IP` from a trusted proxy in status-page logs (`RE_PSN_TRUST_CF_CONNECTING_IP=true`). With no trusted proxies configured, it has no effect and startup logs a warning. |
 | `-proxy-protocol` | off | Require a PROXY protocol v1 or v2 header on the game TCP port from a trusted proxy. Needs `-trusted-proxies`. |
 | `-max-rooms` | `1000` | Room limit across all titles |
 | `-max-player-rooms` | `8` | Rooms one player may be in at once (0: no limit) |
@@ -182,11 +183,11 @@ Without a proxy nothing changes. With one, the server must learn the real player
   everyone look like one address. A header from a peer that is not in the list is not believed.
 - **UDP:** not proxied. Publish UDP straight to the host (the address probes need the player's own source address). A
   player behind your proxy still needs UDP reachable on its own.
-- **Status page:** from a listed proxy, `CF-Connecting-IP`, else `X-Forwarded-For` taken from the right past other listed
-  proxies, is the address in the log. The token check does not change.
+- **Status page:** for requests from a listed proxy, the server walks `X-Forwarded-For` from the right, past other listed
+  proxies, to find the client address for the log. With `-trust-cf-connecting-ip` enabled, a valid `CF-Connecting-IP`
+  from a listed proxy takes precedence. If neither supplies a usable address, the log shows the socket peer.
 - **The list is trust.** Put only your own proxies in it. A list that includes `0.0.0.0/0` lets any client claim any address; the
-  server logs a warning at start if it sees one. Cloudflare's address ranges change, so they are not built in: copy
-  Cloudflare's published list into `RE_PSN_TRUSTED_PROXIES` yourself and keep it current.
+  server logs a warning at start if it sees one.
 
 Traefik, with a TCP router sending PROXY protocol v2 to re-psn (tested with Traefik 3.1 under Podman: the HELLO reply and the log
 showed the client's own address, and a forged `X-Forwarded-For` on the status page was not believed):
@@ -214,7 +215,9 @@ and UDP direct; leave `-proxy-protocol` off for that setup. It removes the clien
 before forwarding and uses the status page's existing token check. It has not been run or validated with Caddy.
 
 > [!NOTE]
-> **Cloudflare:** the ordinary proxy carries only HTTP and HTTPS, so it can front the status page but not the game port. Cloudflare Spectrum can send
+> **Cloudflare:** for the status page, enable `-trust-cf-connecting-ip` and put Cloudflare's published IP ranges in
+> `-trusted-proxies`. Keep the ranges current. Behind any other proxy, leave `-trust-cf-connecting-ip` off.
+> The ordinary proxy carries only HTTP and HTTPS, so it can front the status page but not the game port. Cloudflare Spectrum can send
 > PROXY protocol for TCP and UDP, but its documentation lists it as an Enterprise feature, so below that plan Cloudflare is not a way to get real
 > player addresses on the game port (check Cloudflare's current plan page).
 
@@ -229,7 +232,8 @@ The old names, `PSNR_<FLAG>`, still work. The order is: the flag on the command 
 `PSNR_<FLAG>`, then the default; set-but-empty counts as set for both names. When the server reads an old name it logs a
 warning at start naming the old and the new variable, once per variable. When both are set with different values it uses
 `RE_PSN_<FLAG>` and logs a warning saying so. These warnings name variables only, never their values. Rename the old
-variables when convenient; nothing else changes.
+variables when convenient; nothing else changes. Settings added after the rename, such as
+`RE_PSN_TRUST_CF_CONNECTING_IP`, have no old name: the server ignores `PSNR_TRUST_CF_CONNECTING_IP` and logs a warning.
 
 The Docker image has no fixed flags: it is configured only by these variables. The status page is off, and not reachable from
 the host, until you set `RE_PSN_HTTP` (for example `0.0.0.0:36101` inside the container) and `RE_PSN_HTTP_TOKEN`; the compose file

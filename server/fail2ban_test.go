@@ -13,6 +13,13 @@ import (
 // These fixtures exercise the real HTTP handler and logger. The optional file
 // feeds tools/check_fail2ban.py; the assertions always run without that tool.
 func TestHTTPStatusFail2banFixtures(t *testing.T) {
+	const cfAddr = "203.0.113.99"
+	const xffAddr = "198.51.100.19"
+	const fwdAddr = "203.0.113.98" // the Forwarded header is never read
+	trusted, err := parseTrusted("192.0.2.0/24")
+	if err != nil {
+		t.Fatal(err)
+	}
 	type fixture struct {
 		Name string `json:"name"`
 		Line string `json:"line"`
@@ -20,7 +27,7 @@ func TestHTTPStatusFail2banFixtures(t *testing.T) {
 	}
 	cases := []struct {
 		name, remote, path, format, token, header, query, kind, addr, match string
-		forwarded                                                           bool
+		forwarded, trustCF                                                  bool
 		status                                                              int
 	}{
 		{name: "missing-v4", remote: "198.51.100.12:44100", path: "/api/stats", addr: "198.51.100.12", match: "198.51.100.12", status: 401},
@@ -31,6 +38,10 @@ func TestHTTPStatusFail2banFixtures(t *testing.T) {
 		{name: "quoted-path", remote: "198.51.100.13:44100", path: `/a","addr":"203.0.113.99","path":"/`, addr: "198.51.100.13", match: "198.51.100.13", status: 401},
 		{name: "newline-path", remote: "198.51.100.14:44100", path: "/a\n" + `{"time":"x","level":"WARN","msg":"status page refused","addr":"203.0.113.99","path":"/","reason":"token missing or wrong"}`, addr: "198.51.100.14", match: "198.51.100.14", status: 401},
 		{name: "untrusted-forwarded", remote: "198.51.100.15:44100", path: "/api/stats", forwarded: true, addr: "198.51.100.15", match: "198.51.100.15", status: 401},
+		{name: "untrusted-forwarded-opt-in", remote: "198.51.100.15:44100", path: "/api/stats", forwarded: true, trustCF: true, addr: "198.51.100.15", match: "198.51.100.15", status: 401},
+		{name: "trusted-forwarded", remote: "192.0.2.10:44100", path: "/api/stats", forwarded: true, addr: xffAddr, match: xffAddr, status: 401},
+		{name: "trusted-forwarded-opt-in", remote: "192.0.2.10:44100", path: "/api/stats", forwarded: true, trustCF: true, addr: cfAddr, match: cfAddr, status: 401},
+		{name: "trusted-forwarded-text", remote: "192.0.2.10:44100", path: "/api/stats", format: "text", forwarded: true, addr: xffAddr, status: 401},
 		{name: "hostname-refused", remote: "untrusted.example:44100", path: "/api/stats", addr: "untrusted.example", status: 401},
 		{name: "default-text", remote: "198.51.100.16:44100", path: "/api/stats", format: "text", addr: "198.51.100.16", status: 401},
 		{name: "info-level", kind: "info", addr: "198.51.100.17"},
@@ -46,6 +57,8 @@ func TestHTTPStatusFail2banFixtures(t *testing.T) {
 				t.Fatal("hostile fixture must contain a real newline and literal forged JSON")
 			}
 			s := NewServer(10, false)
+			s.trustedProxies = trusted
+			s.trustCFConnectingIP = tc.trustCF
 			var buf bytes.Buffer
 			format := tc.format
 			if format == "" {
@@ -72,9 +85,9 @@ func TestHTTPStatusFail2banFixtures(t *testing.T) {
 					r.Header.Set("Authorization", tc.header)
 				}
 				if tc.forwarded {
-					r.Header.Set("X-Forwarded-For", "203.0.113.99")
-					r.Header.Set("CF-Connecting-IP", "203.0.113.99")
-					r.Header.Set("Forwarded", "for=203.0.113.99")
+					r.Header.Set("X-Forwarded-For", xffAddr+", 192.0.2.11")
+					r.Header.Set("CF-Connecting-IP", cfAddr)
+					r.Header.Set("Forwarded", "for="+fwdAddr)
 				}
 				w := httptest.NewRecorder()
 				s.HTTP().ServeHTTP(w, r)
@@ -105,8 +118,20 @@ func TestHTTPStatusFail2banFixtures(t *testing.T) {
 					if tc.kind == "" && (record["path"] != tc.path || record["level"] != "WARN" || record["msg"] != "status page refused") {
 						t.Fatalf("HTTP refusal fields changed: %v", record)
 					}
-					if tc.forwarded && strings.Contains(line, "203.0.113.99") {
-						t.Fatal("untrusted forwarded address appeared in log")
+				} else if !strings.Contains(line, " addr="+tc.addr+" ") {
+					t.Fatalf("text line lacks addr=%s: %q", tc.addr, line)
+				}
+				// In every format: a forwarded address the server did not
+				// choose must not reach the line fail2ban reads.
+				if tc.forwarded {
+					if tc.addr != cfAddr && strings.Contains(line, cfAddr) {
+						t.Fatal("ignored CF-Connecting-IP appeared in log")
+					}
+					if tc.addr != xffAddr && strings.Contains(line, xffAddr) {
+						t.Fatal("ignored X-Forwarded-For appeared in log")
+					}
+					if strings.Contains(line, fwdAddr) {
+						t.Fatal("Forwarded header appeared in log")
 					}
 				}
 			}

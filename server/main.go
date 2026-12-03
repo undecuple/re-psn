@@ -62,6 +62,7 @@ func main() {
 	logFormat := flag.String("log-format", envStr("log-format", "text"), "log format: text or json")
 	logFile := flag.String("log-file", envStr("log-file", ""), "also append the log to this file (mode 0600)")
 	trustedList := flag.String("trusted-proxies", envStr("trusted-proxies", ""), "comma-separated CIDRs or addresses of reverse proxies allowed to name the real client (empty: none)")
+	trustCFConnectingIP := toggle("trust-cf-connecting-ip", false, "prefer CF-Connecting-IP from a trusted proxy for status-page logs (has no effect without -trusted-proxies)")
 	proxyProto := toggle("proxy-protocol", false, "require a PROXY protocol v1/v2 header on the game TCP port from a trusted proxy (needs -trusted-proxies)")
 	udpAny := toggle("udp-any-source", false, "accept UDP probes and relay packets from an address other than the player's TCP address (for players whose UDP leaves from another address, such as some multi-WAN or carrier NAT setups; weakens the check against spoofed or stolen-token probes)")
 	relay := toggle("relay", false, "carry traffic between players who can't reach each other directly (uses this server's bandwidth)")
@@ -166,12 +167,16 @@ func main() {
 	if *proxyProto && len(trusted) == 0 {
 		fatal(errors.New("-proxy-protocol needs -trusted-proxies: a header is only believed from a listed proxy"))
 	}
+	if *trustCFConnectingIP && len(trusted) == 0 {
+		logger.Warn("-trust-cf-connecting-ip has no effect without -trusted-proxies")
+	}
 	for _, p := range trusted {
 		if p.Bits() == 0 {
 			logger.Warn("trusted proxies include every address; any client can claim to be anyone", "prefix", p.String())
 		}
 	}
 	s.trustedProxies, s.proxyProto = trusted, *proxyProto
+	s.trustCFConnectingIP = *trustCFConnectingIP
 	s.udpAnySource = *udpAny
 	passConnect, passRelay, err := parseRequirePass(*requirePass)
 	if err != nil {

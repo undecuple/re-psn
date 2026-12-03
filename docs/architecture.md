@@ -49,8 +49,10 @@ flowchart LR
   proxy -- "TCP + PROXY protocol header<br/>(only from -trusted-proxies)" --> srv[("re-psn server")]
   player -. "UDP 36100, published directly" .-> srv
   admin["status page client"] -- "HTTP" --> proxy
-  proxy -- "HTTP + X-Forwarded-For / CF-Connecting-IP" --> srv
+  proxy -- "HTTP + X-Forwarded-For<br/>(from -trusted-proxies)" --> srv
 ```
+
+With `-trust-cf-connecting-ip` enabled, a valid `CF-Connecting-IP` from a trusted proxy takes priority for status-page logs.
 
 ## The parts
 

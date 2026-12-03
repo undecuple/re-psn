@@ -19,10 +19,11 @@ no network ban. This example assumes the source IP in the log also reaches the h
 | Bridged containers or published container ports | Check the host's forwarding/NAT path and use an action for that path. The sample INPUT-chain action is not a tested container recipe. |
 
 Behind a proxy, configure only the actual proxy addresses in `-trusted-proxies` and ensure it reconstructs forwarded
-headers from trusted information. For trusted peers re-psn prefers `CF-Connecting-IP`, then walks `X-Forwarded-For`
-from the right. A non-CDN edge must strip client-supplied `CF-Connecting-IP`; the [Caddy example](../deploy/caddy/README.md)
-does this. An incorrect trust configuration can put an innocent address in a ban log. Verify the logged address against
-your actual request path before enabling the jail; see [proxy settings](running.md#behind-a-reverse-proxy).
+headers from trusted information. For trusted peers, re-psn walks `X-Forwarded-For` from the right. Behind Cloudflare,
+enable `-trust-cf-connecting-ip` and put Cloudflare's published IP ranges in `-trusted-proxies` so a valid
+`CF-Connecting-IP` takes precedence. Behind any other proxy, leave the flag off. An incorrect trust configuration can
+put an innocent address in a ban log. Verify the logged address against your actual request path before enabling the
+jail. See [proxy settings](running.md#behind-a-reverse-proxy).
 
 ## Configure logging
 

@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Check that deploy/re-psn.env.example and the server's flags agree: every flag has a RE_PSN_<FLAG> line (commented is fine), every
-# line names a real flag, and the deprecated-names comment block lists the old PSNR_<FLAG> name of every flag and nothing else.
+# line names a real flag, and the deprecated-names comment block lists the old PSNR_<FLAG> name of every flag older than the
+# rename and nothing else. Flags added after the rename have no PSNR_ name; they are listed in newonly below and must match
+# newOnlyEnv in server/config.go (TestNewOnlyEnvLists).
 # Also that no live deploy/re-psn.env or deploy/psnr.env is in the tree, and that the example files exist and name no real host
 # or secret, and that deploy/re-psn.service starts /usr/local/bin/re-psn and reads both env files (old first, new second).
 # Run by release-build.sh and runnable on its own: scripts/check-deploy.sh
@@ -23,7 +25,8 @@ if grep -n '^#\?PSNR_[A-Z0-9_]*=' "$example" >&2; then
   echo "deploy/re-psn.env.example has a PSNR_ setting line: old names belong in the deprecated-names comment only" >&2; exit 1
 fi
 old="$(sed -n '/^# --- deprecated names ---$/,/^# --- end of deprecated names ---$/p' "$example" | grep '^#   ' | grep -o 'PSNR_[A-Z0-9_]\+' | sort -u || true)"
-wantold="$(echo "$suffixes" | sed 's/^/PSNR_/')"
+newonly="TRUST_CF_CONNECTING_IP"
+wantold="$(echo "$suffixes" | grep -vxF -f <(tr ' ' '\n' <<<"$newonly") | sed 's/^/PSNR_/')"
 if [ "$old" != "$wantold" ]; then
   echo "the deprecated names in deploy/re-psn.env.example and the server's flags differ:" >&2
   diff <(echo "$wantold") <(echo "$old") >&2 || true
