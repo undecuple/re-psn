@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+- Docs: the README, `docker/README.md` and the roadmap name 0.11.0 as the newest release and its image (they still named 0.10.0), and the protocol page, running and public-server guides, roadmap and feature list say moderation and per-title rules are first in v0.11.0 instead of not released.
+
 ## [0.11.0] - 2026-12-03
 
 Summary: The desktop app can watch saved servers you choose and show their public rooms on Play, with a Play there button that only switches your Play target; it asks those servers by itself about every 30 seconds while its window is open, and only those you ticked. It also keeps a short history of each server's checks, shows ping in words, and has an Edit button and tabs instead of a side menu. Servers gain per-title rules (rooms, room size, peer and relay) and admin moderation: kick, timed bans, and lists of connections and bans. Two things to know before you upgrade: a saved-server list with a watched server, or a games list with a title ID, is written as file version 2, which older app builds cannot read; and the admin write token now reveals every signed-in player's IP address, online ID and sign-in account, so guard it like a password.

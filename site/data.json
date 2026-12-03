@@ -993,7 +993,7 @@
    "status": "partial",
    "since": "0.6.0",
    "evidence": "server/admin.go, server/admin_test.go, server/moderation.go, server/moderation_test.go, docs/admin-api.md",
-   "note": "Experimental, first in v0.6.0 as read-only; moderation (connection and ban lists, kick, ban, unban) is current source. No limit change and no app view yet. Not run against a reverse proxy, on Windows, or on a container secret mount.",
+   "note": "Experimental, first in v0.6.0 as read-only; moderation (connection and ban lists, kick, ban, unban) is first in v0.11.0. No limit change and no app view yet. Not run against a reverse proxy, on Windows, or on a container secret mount.",
    "status_label": "partial",
    "status_class": "warn"
   },
