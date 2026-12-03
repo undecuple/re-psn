@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/undecuple/re-psn/app/internal/config"
+	"github.com/undecuple/re-psn/app/internal/games"
 	"github.com/undecuple/re-psn/app/internal/history"
 	"github.com/undecuple/re-psn/app/internal/servers"
 	"github.com/undecuple/re-psn/app/internal/tui"
@@ -387,11 +388,59 @@ func (s *Server) serverAction(w http.ResponseWriter, r *http.Request) error {
 	}
 	switch r.URL.Path {
 	case "/api/servers/add":
-		var q servers.Entry
+		// The form sends the original address pair when editing an entry in place.
+		var q struct {
+			servers.Entry
+			Replace *serverRef `json:"replace"`
+			Partner *bool      `json:"partner"`
+		}
 		if err := decode(r, &q); err != nil {
 			return err
 		}
-		return s.servers.edit(func(l *servers.List) error { return l.Add(q) })
+		// An edit that changes the address pair changes the entry's key; the games that use it follow it to the new pair.
+		var oldKey, newKey string
+		var moved servers.Entry
+		if q.Replace != nil {
+			oldKey = servers.Key(servers.Normalize(servers.Entry{Server: q.Replace.Server, StatusURL: q.Replace.StatusURL}))
+			moved = servers.Normalize(q.Entry)
+			newKey = servers.Key(moved)
+			if newKey != oldKey && s.games.uses(oldKey) && !games.PlainServer(moved.Server) {
+				return errors.New("A game uses this server, and a game's server must be a plain host name or address and a port; remove or change that game first")
+			}
+		}
+		err := s.servers.edit(func(l *servers.List) error {
+			e := q.Entry
+			if q.Partner != nil {
+				e.Partner = *q.Partner
+			}
+			if q.Replace == nil {
+				return l.Add(e)
+			}
+			original := servers.Normalize(servers.Entry{Server: q.Replace.Server, StatusURL: q.Replace.StatusURL})
+			i := l.Index(servers.Key(original))
+			if i < 0 {
+				return errors.New("that server is not in the list")
+			}
+			if q.Partner == nil {
+				e.Partner = l.Entries[i].Partner
+			}
+			e = servers.Normalize(e)
+			if err := servers.Validate(e); err != nil {
+				return err
+			}
+			if j := l.Index(servers.Key(e)); j >= 0 && j != i {
+				return errors.New("that server is already in the list")
+			}
+			l.Entries[i] = e
+			return nil
+		})
+		if err != nil || q.Replace == nil || newKey == oldKey {
+			return err
+		}
+		if err := s.games.repoint(oldKey, moved); err != nil {
+			return errors.New("The server was saved, but the games that use it could not be updated: " + err.Error())
+		}
+		return nil
 	case "/api/servers/remove":
 		var q serverRef
 		if err := decode(r, &q); err != nil {
@@ -449,6 +498,9 @@ func (s *Server) serverAction(w http.ResponseWriter, r *http.Request) error {
 		other, err := servers.Parse(strings.NewReader(q.File))
 		if err != nil {
 			return errors.New("That is not a saved servers file: " + err.Error())
+		}
+		for i := range other.Entries {
+			other.Entries[i].Partner = false
 		}
 		if r.URL.Path == "/api/servers/preview" {
 			s.servers.mu.Lock()

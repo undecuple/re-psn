@@ -213,9 +213,13 @@ the connection because a partial frame cannot safely be reused.
 `{"version": 1, "servers": [{"name": "...", "server": "host:port", "status_url": "..."}]}`. At most 64 entries, names of 1 to
 64 characters without control characters, a `host:port` that the settings file would accept, an optional `http://` or
 `https://` status URL without a user name or password, and no two entries with the same server and status URL once
-host names are lower-cased and default ports dropped. The file is at most 64 KiB, mode 0600, written by atomic replacement,
-and read strictly (unknown fields, a different version or trailing data are refused). An unreadable file is reported and
-never overwritten. Last-check results are not stored in this file; see Check history below. See [Saved servers](../docs/client-ui.md#saved-servers).
+host names are lower-cased and default ports dropped. Checking **Show this server's rooms** on any entry writes version 2
+with `"partner": true` on each checked entry. This choice requires an HTTPS status URL, or an HTTP status URL on your local
+network. With the choice off for every entry, the app writes version 1; older app builds read only version 1 and refuse a version 2 file whole. Export keeps the choice and import clears it for
+each imported entry. The file is at most 64 KiB, mode 0600, and written by atomic replacement. The app accepts versions 1
+and 2, and the room watching field is allowed only in version 2. Unknown fields and trailing data are refused. An unreadable
+file is reported and never overwritten. Last-check results are not stored in this file; see Check history below. See
+[Saved servers](../docs/client-ui.md#saved-servers).
 
 ## Check history file
 

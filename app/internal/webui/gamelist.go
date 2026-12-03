@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"github.com/undecuple/re-psn/app/internal/games"
+	"github.com/undecuple/re-psn/app/internal/servers"
 )
 
 // GameRow is one saved game as the page sees it. ServerName is the saved server's name, empty when that server has since
@@ -84,6 +85,40 @@ func (st *gameStore) find(name string) (games.Entry, bool) {
 		return st.list.Entries[i], true
 	}
 	return games.Entry{}, false
+}
+
+// uses reports whether any game uses the saved server with this key.
+func (st *gameStore) uses(key string) bool {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	for _, e := range st.list.Entries {
+		if games.ServerKey(e) == key {
+			return true
+		}
+	}
+	return false
+}
+
+// repoint moves the games that use the saved server oldKey to the server pair of to, after an Edit changed that pair.
+// It does nothing when no game uses oldKey or games.json is unreadable (that file is then left as it is).
+func (st *gameStore) repoint(oldKey string, to servers.Entry) error {
+	if !st.uses(oldKey) {
+		return nil
+	}
+	return st.edit(func(l *games.List) error {
+		for i, e := range l.Entries {
+			if games.ServerKey(e) != oldKey {
+				continue
+			}
+			e.Server, e.StatusURL = to.Server, to.StatusURL
+			e = games.Normalize(e)
+			if err := games.Validate(e); err != nil {
+				return err
+			}
+			l.Entries[i] = e
+		}
+		return nil
+	})
 }
 
 type gameRef struct {

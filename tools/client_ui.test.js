@@ -52,6 +52,23 @@ test('saved-server routes are fixed local POSTs and nothing else under that pref
   for (const other of ['/api/servers', '/api/servers/', '/api/servers/import/', '/api/servers/../settings', '/api/servers/add?x=1', '/api/servers/history', '/api/servers/clear-history/']) await assert.rejects(api.post(other, {}), /Unsupported/);
   assert.equal(calls.length, 9);
 });
+test('the saved-server form sends the room watching choice and the original address pair for an edit', () => {
+  const fields = {name: ' Friends ', server: ' play.example.org:36100 ', statusURL: ' https://play.example.org/status ', watching: false};
+  const added = {name: 'Friends', server: 'play.example.org:36100', status_url: 'https://play.example.org/status', partner: false};
+  assert.deepEqual(ui.serverFormBody(fields, null), added);
+  const original = {server: 'play.example.org:36100', status_url: 'https://play.example.org/old-status'};
+  assert.deepEqual(ui.serverFormBody({...fields, watching: true}, original), {...added, partner: true, replace: original});
+  assert.deepEqual(ui.serverFormBody(fields, original), {...added, replace: original});
+});
+test('the saved-server checkbox starts unchecked and Edit restores the saved choice', () => {
+  const html = fs.readFileSync(path.join(__dirname, '../app/internal/webui/assets/index.html'), 'utf8');
+  const js = fs.readFileSync(path.join(__dirname, '../app/internal/webui/assets/app.js'), 'utf8');
+  assert.match(html, /<form id="servers-form">[\s\S]*?<input id="server-watch-rooms" type="checkbox" autocomplete="off">Show this server's rooms<\/label>/);
+  assert.match(js, /serverButton\('Edit', e, editServer\)/);
+  assert.match(js, /\$\('server-watch-rooms'\)\.checked = e\.partner === true/);
+  assert.match(js, /watching: \$\('server-watch-rooms'\)\.checked/);
+  assert.match(js, /if \(e\.partner\).*'Watching rooms'/);
+});
 test('game routes are fixed local POSTs and nothing else under that prefix is reachable', async () => {
   const calls = [], api = ui.makeAPI(token, async (url, options) => {calls.push([url, options]); return json({settings: {mode: 'play'}});});
   for (const route of ['add', 'remove', 'use']) await api.post('/api/games/' + route, {name: 'g'});
