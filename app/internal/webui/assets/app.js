@@ -6,7 +6,7 @@
   // Check all runs 4 servers at a time with 5 s each; 64 unreachable ones take 80 s.
   const CHECK_ALL_MS = 100000;
   const SESSION_KEY = 're-psn-ui-token-v1';
-  const ROUTES = new Set(['/api/settings', '/api/play', '/api/host/start', '/api/host/stop', '/api/host/invite', '/api/host/status', '/api/lan/find', '/api/profile/create', '/api/catalog', '/api/grant', '/api/revoke', '/api/friends', '/api/profile/export', '/api/profile/restore', '/api/shutdown', '/api/servers/add', '/api/servers/remove', '/api/servers/check', '/api/servers/check-all', '/api/servers/use', '/api/servers/export', '/api/servers/preview', '/api/servers/import', '/api/servers/clear-history', '/api/games/add', '/api/games/remove', '/api/games/use']);
+  const ROUTES = new Set(['/api/settings', '/api/play', '/api/host/start', '/api/host/stop', '/api/host/invite', '/api/host/status', '/api/lan/find', '/api/doctor', '/api/profile/create', '/api/catalog', '/api/grant', '/api/revoke', '/api/friends', '/api/profile/export', '/api/profile/restore', '/api/shutdown', '/api/servers/add', '/api/servers/remove', '/api/servers/check', '/api/servers/check-all', '/api/servers/use', '/api/servers/export', '/api/servers/preview', '/api/servers/import', '/api/servers/clear-history', '/api/games/add', '/api/games/remove', '/api/games/use']);
   const personal = mode => mode === 'play' || mode === 'both';
   const hosting = mode => mode === 'host' || mode === 'both';
   function readGuard() { let generation = 0; return {capture: () => generation, invalidate: () => {generation++;}, current: value => value === generation}; }
@@ -209,6 +209,27 @@
     if (count === 0) return 'No server answered. Only servers on this network that have discovery turned on reply, and a broadcast does not cross a router. You can still type an address yourself.';
     return count + (count === 1 ? ' server answered' : ' servers answered') + '. Use fills the Game server box; nothing is saved until you press Save & check server. Names and counts are what each server says about itself and are not verified.';
   }
+  // The connection doctor's answer, as the page shows it. Every word comes from the app's own Go side, but it is still
+  // cleaned and bounded here, and a result the page does not know is shown as "could not tell", never as OK.
+  const DOCTOR_WORDS = {pass: ['\u2713 OK', 'tone-good'], warn: ['! Check', 'tone-warn'], fail: ['\u2715 Problem', 'tone-alert'], unknown: ['? Could not tell', ''], skipped: ['\u2013 Not tried', '']};
+  function doctorWord(result) { return Object.prototype.hasOwnProperty.call(DOCTOR_WORDS, result) ? DOCTOR_WORDS[result] : DOCTOR_WORDS.unknown; }
+  function doctorSteps(d) {
+    const steps = d && Array.isArray(d.steps) ? d.steps : [];
+    return steps.slice(0, 8).filter(s => s && typeof s.title === 'string').map(s => ({
+      title: clean(s.title).slice(0, 80),
+      result: Object.prototype.hasOwnProperty.call(DOCTOR_WORDS, s.result) ? s.result : 'unknown',
+      detail: clean(s.detail).slice(0, 1200),
+      advice: (Array.isArray(s.advice) ? s.advice : []).slice(0, 6).map(a => clean(a).slice(0, 600)).filter(Boolean)
+    }));
+  }
+  // What to say above the checklist: before a run, while it runs, after it, or why it could not run.
+  function doctorNote(d, running, server) {
+    if (running) return 'Checking ' + clean(server) + '. This takes up to about 15 seconds.';
+    if (d && d.error) return clean(d.error);
+    if (d) return clean(d.summary) || 'The doctor finished.';
+    if (!server) return 'Save a game server address first. The doctor checks the saved game server, not a status URL.';
+    return 'Not run yet. It checks the saved game server, ' + clean(server) + '.';
+  }
   async function responseBytes(response, limit) {
     const declared = Number(response.headers.get('Content-Length'));
     if (declared > limit) throw new Error('The response exceeds its size limit.');
@@ -267,7 +288,7 @@
   }
   // Home's Check never reads the Play page's unsaved boxes: with unsaved or invalid edits it sends the person to Play instead.
   const homeCheckGate = (dirty, valid) => dirty || !valid ? 'go-play' : 'check';
-  const exported = {homeCheckGate, noticeLine, filterRooms, buildWords, nowPlaying, nowPlayingWords, nowPlayingLine, copyAddressNote, copyAddressLabel, statusWord, hostWord, statusTone, pingWord, pingTone, gameLine, MAX_ARCHIVE, SESSION_KEY, personal, hosting, ageWords, historyLine, historySpark, historySparkLabel, historyAge, historyClearWords, setupSteps, roomsNote, failureHints, copyText, lanPortFrom, lanRows, lanNote, inviteKind, inviteLoopbackOnly, inviteWanted, statusUptime, statusSummary, statusRows, statusKey, readGuard, clean, fragmentToken, takeToken, openSession, catalogBody, base64, clientAddress, localBind, selectedRelay, responseBytes, makeAPI, serverFormBody};
+  const exported = {homeCheckGate, noticeLine, filterRooms, buildWords, nowPlaying, nowPlayingWords, nowPlayingLine, copyAddressNote, copyAddressLabel, statusWord, hostWord, statusTone, pingWord, pingTone, gameLine, MAX_ARCHIVE, SESSION_KEY, personal, hosting, ageWords, historyLine, historySpark, historySparkLabel, historyAge, historyClearWords, setupSteps, roomsNote, failureHints, copyText, lanPortFrom, lanRows, lanNote, inviteKind, inviteLoopbackOnly, inviteWanted, statusUptime, statusSummary, statusRows, statusKey, readGuard, clean, fragmentToken, takeToken, openSession, catalogBody, base64, clientAddress, localBind, selectedRelay, responseBytes, makeAPI, serverFormBody, doctorWord, doctorSteps, doctorNote};
   if (typeof module !== 'undefined' && module.exports) module.exports = exported;
   if (typeof document === 'undefined') return;
 
@@ -309,6 +330,7 @@
     $('host-stop').disabled = blocked || !state.host.running;
     $('overview-host-stop').hidden = !state.host.running; $('overview-host-stop').disabled = blocked || !state.host.running;
     $('overview-check').disabled = blocked;
+    $('doctor-run').disabled = blocked || !state.settings.server;
     $('use-host').disabled = blocked || state.settings.mode !== 'both' || !state.host.running;
   }
   async function action(fn, success) {
@@ -614,6 +636,35 @@
       li.append(code, node('span', r.label, 'muted'), button); return li;
     }));
   }
+  // The doctor runs only when the person presses its button; it is never polled or loaded with the state. Its answer
+  // lives in the page's memory and is dropped when the saved game server changes.
+  let doctor = null, doctorServer = '', doctorRunning = false, doctorShown = '';
+  async function runDoctor() {
+    const server = state.settings.server;
+    doctorRunning = true; doctor = null; doctorServer = server; text('doctor-copy-note', ''); renderDoctor();
+    try { const result = await api.post('/api/doctor', {title: $('play-title-id').value.trim()}); if (doctorServer === server && !stopped) doctor = result; }
+    catch (error) { if (error.status === 401) throw error; doctor = {error: clean(error.message) || 'The doctor could not run. Try again.'}; }
+    finally { doctorRunning = false; renderDoctor(); }
+    return null;
+  }
+  function renderDoctor() {
+    if (!state) return;
+    const server = state.settings.server || '';
+    if (!doctorRunning && doctor && doctorServer !== server) doctor = null;
+    const key = JSON.stringify([server, doctor, doctorRunning]); if (key === doctorShown) return; doctorShown = key;
+    text('doctor-status', doctorNote(doctor, doctorRunning, server));
+    const steps = doctor && !doctor.error ? doctorSteps(doctor) : [];
+    $('doctor-list').replaceChildren(...steps.map(s => {
+      const [word, tone] = doctorWord(s.result), li = node('li', undefined, 'doctor-step'), head = node('div', undefined, 'doctor-head');
+      head.append(node('span', word, ('tag ' + tone).trim()), node('strong', s.title));
+      li.append(head, node('p', s.detail, 'muted'));
+      if (s.advice.length) { const list = node('ul'); list.append(...s.advice.map(a => node('li', a))); li.append(node('p', 'What to try:', 'doctor-try'), list); }
+      return li;
+    }));
+    const report = doctor && !doctor.error && typeof doctor.report === 'string' ? clean(doctor.report) : '';
+    $('doctor-report').value = report; show('doctor-report-box', !!report);
+    if (!report) text('doctor-copy-note', '');
+  }
   const NEXT_STEP = {
     unchecked: 'Next: save a server and press Save & check server. It is not checked until you do.',
     reachable: 'Next: put this address in your game\'s own network setting. This app does not do that. A check is not a game session.',
@@ -870,7 +921,7 @@
     text('profile-label', profile ? profile.label : 'Local profile'); $('profile-id').value = profile ? profile.account_id : '';
     text('profile-error', state.profile_error || ''); text('restore-note', profile ? 'A profile already exists here. Restore into a new private profile location using the CLI; this interface never replaces it.' : 'Restore into this new, empty profile. Remote registration and friendships are fetched from each relay after authentication.');
     text('grant-message', state.grant.message || (state.grant.active ? 'Game reporting is enabled. Keep this app running; revoke it when finished.' : 'Local game reporting is off.')); show('grant-path', state.grant.active && !!state.grant.path); text('grant-path', state.grant.active ? 'Private descriptor: ' + state.grant.path : '');
-    fillSettings(); renderPlay(); renderAge(); renderPartners(); renderServers(); renderPicker(); renderHistoryAges(); renderHistoryConfirm(); renderGames(); renderGameServers(); renderLan(); renderTrophies(); renderFriends(); navigate(currentPage, false); controls();
+    fillSettings(); renderPlay(); renderAge(); renderPartners(); renderServers(); renderPicker(); renderHistoryAges(); renderHistoryConfirm(); renderGames(); renderGameServers(); renderLan(); renderDoctor(); renderTrophies(); renderFriends(); navigate(currentPage, false); controls();
     text('bridge-state', 'Private app session · local state updated'); text('bridge-time', new Date().toLocaleTimeString());
   }
   async function readState(initial = false) {
@@ -911,6 +962,12 @@
     text('play-saved-note', 'Filled in ' + e.name + (e.status_url ? ' with its status URL' : ', and cleared the status URL') + '. Nothing was contacted. Press Save & check server when you are ready.');
   });
   $('play-saved-manage').addEventListener('click', () => { const title = $('servers-title'); title.tabIndex = -1; title.focus(); });
+  $('doctor-run').addEventListener('click', () => { if (doctorRunning || !state || !state.settings.server) return; action(runDoctor, null).then(() => $('doctor-run').focus()); });
+  $('doctor-copy').addEventListener('click', async () => {
+    const field = $('doctor-report'), result = await copyText(field.value, navigator.clipboard);
+    if (result === 'copied') { text('doctor-copy-note', 'Report copied.'); return; }
+    field.focus(); field.select(); text('doctor-copy-note', 'Copying was blocked here. The report is selected: press Ctrl+C (Cmd+C on a Mac) to copy it.');
+  });
   $('lan-find').addEventListener('click', () => { if (busy || lanSearching || !authenticated || stopped || !state) return; lanConfirming = true; renderLan(); $('lan-go').focus(); });
   $('lan-cancel').addEventListener('click', () => { lanConfirming = false; renderLan(); $('lan-find').focus(); });
   $('lan-confirm').addEventListener('keydown', e => { if (e.key === 'Escape') { lanConfirming = false; renderLan(); $('lan-find').focus(); } });

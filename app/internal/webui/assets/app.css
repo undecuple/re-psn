@@ -67,7 +67,7 @@ html{
 body{
   margin:0
 }
-button,input,select{
+button,input,select,textarea{
   font:inherit
 }
 button,a,input,select,summary{
@@ -1043,6 +1043,53 @@ th,td,.friend-item,.friend-group>h2 {
 }
 #lan-status:empty{
   display:none
+}
+#doctor-status:empty,#doctor-copy-note:empty{
+  display:none
+}
+.doctor-list{
+  list-style:none;
+  margin:.5rem 0;
+  padding:0
+}
+.doctor-step{
+  padding:.6rem 0;
+  border-top:1px solid var(--detail)
+}
+.doctor-head{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:baseline;
+  gap:.4rem .8rem
+}
+.doctor-step p{
+  margin:.35rem 0 0;
+  overflow-wrap:anywhere
+}
+.doctor-step ul{
+  margin:.25rem 0 0;
+  padding-left:1.2rem
+}
+.doctor-step li{
+  overflow-wrap:anywhere
+}
+.doctor-try{
+  font-size:.85rem
+}
+#doctor-report{
+  display:block;
+  background:var(--page);
+  color:var(--strong);
+  border:1px solid var(--frame);
+  border-radius:0;
+  width:100%;
+  min-width:0;
+  margin-top:.35rem;
+  padding:.55rem .65rem;
+  font-family:inherit;
+  font-size:.75rem;
+  white-space:pre-wrap;
+  resize:vertical
 }
 
 .status-list{
