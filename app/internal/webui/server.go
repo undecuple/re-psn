@@ -188,6 +188,11 @@ func setupDone(v config.Settings) bool {
 	return true
 }
 
+// wsaeConnRefused is the code a Windows socket returns for a refused connection (WSAECONNREFUSED). On Windows Go's
+// syscall.ECONNREFUSED is a different, invented value that no socket returns, so both are checked; on other systems no
+// socket returns 10061.
+const wsaeConnRefused = syscall.Errno(10061)
+
 // failureKind sorts a failed check by what the error shows, never by a guess about the network. "status" means no game
 // server was set, so only the status URL was tried; "refused" is a connection actively turned away; "timeout" is no
 // answer in time; anything else (including a reply that was not the game protocol) is "other".
@@ -196,7 +201,7 @@ func failureKind(err error, server string) string {
 	switch {
 	case server == "":
 		return "status"
-	case errors.Is(err, syscall.ECONNREFUSED):
+	case errors.Is(err, syscall.ECONNREFUSED), errors.Is(err, wsaeConnRefused):
 		return "refused"
 	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &ne) && ne.Timeout():
 		return "timeout"

@@ -85,6 +85,8 @@ func TestUIPlayFailureKinds(t *testing.T) {
 		want   string
 	}{
 		{"refused", "play.example.org:36100", fmt.Errorf("dial: %w", &net.OpError{Op: "dial", Err: syscall.ECONNREFUSED}), "refused"},
+		// As a Windows socket reports it: WSAECONNREFUSED inside the os.SyscallError the net package wraps.
+		{"refused windows", "play.example.org:36100", &net.OpError{Op: "dial", Err: os.NewSyscallError("connectex", syscall.Errno(10061))}, "refused"},
 		{"deadline", "play.example.org:36100", context.DeadlineExceeded, "timeout"},
 		{"net timeout", "play.example.org:36100", &net.OpError{Op: "read", Err: os.ErrDeadlineExceeded}, "timeout"},
 		{"other", "play.example.org:36100", errors.New("bad hello"), "other"},
