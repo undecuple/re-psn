@@ -945,7 +945,7 @@
    "status": "available",
    "since": "0.5.0",
    "evidence": "server/discover.go, TestDiscoverReply, TestDiscoverOffNoReply, TestDiscoverWrongLengthAndOtherTypes, TestDiscoverSourceClasses, TestDiscoverPublicSourceRefused, TestDiscoverRateLimited, TestDiscoverNameRules",
-   "note": "Not in v0.4.0. Off by default. Server side only: no client helper yet. A broadcast does not cross subnets or Wi-Fi client isolation.",
+   "note": "Not in v0.4.0. Off by default. This row is the server side; the C client's psnr_discover (client-lan-discover) and the desktop app's Find on LAN (app-lan-discover) send the request. A broadcast does not cross subnets or Wi-Fi client isolation.",
    "status_label": "available",
    "status_class": "ok"
   },

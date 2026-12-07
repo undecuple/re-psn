@@ -9,21 +9,17 @@ the game's peer traffic, synchronization or proprietary backend works.
 
 | Your project | Start here |
 |---|---|
-| A ps3recomp port using its NP modules | Keep its existing `np_psnr` bridge and vendored C client; configure and test that path. Do not link a second client copy. |
+| A ps3recomp port using its NP modules | [Add re-psn to a ps3recomp port](recomp-quickstart.md): keep its existing `np_psnr` bridge and client copy, start it with the right settings and test that path. Do not link a second client copy. |
 | Another recomp runtime or a custom online adapter | Vendor the C client, map your runtime's asynchronous operations and implement peer transport around it. |
 | A title that has its own game server | Use re-psn as a side service for rooms and leaderboards only: [Running re-psn beside a title's own server](side-service.md). |
 | A tool inspecting a running server | Use the optional [HTTP status API](api.md#http); it is separate from the game protocol. |
 | A recomp reporting local trophies to the desktop app | Use the separate [desktop framework and trophy SDK](app-framework.md); the adapter still owns its game/HLE semantics. |
 
-This guide was checked against re-psn main `15bb542fd5a27d539781691d5bc9dca16244314b` and ps3recomp
-[`de4f090328ea08bef6b2f15caec0b85e343a7ece`](https://github.com/sp00nznet/ps3recomp/tree/de4f090328ea08bef6b2f15caec0b85e343a7ece)
-on 2026-11-07. The C example is compiled and run by this repository's required native-client check. Runtime observations
-below are source inspection at that pin, not an executed game-compatibility claim. Record your exact server, client,
+The ps3recomp details here and in the quickstart were read from ps3recomp source at
+[`e85647a3`](https://github.com/sp00nznet/ps3recomp/tree/e85647a3) (2026-11-22) and checked against this repository's
+0.12.0 source on 2026-12-07. The C example is compiled and run by this repository's required native-client check. The
+ps3recomp observations are source reading, not an executed game-compatibility claim. Record your exact server, client,
 runtime and title-build revisions when testing; later versions can differ.
-
-The pin is older than `main`. Later changes (player-reported latency, the lobby view, `-relay-force` and server-side peer keys, then the connect policy,
-`-no-peer-titles` and sign-in passes) are not
-covered by this guide's source inspection and are in v0.5.0 or later, not v0.4.0; see the [CHANGELOG](../CHANGELOG.md).
 
 ```mermaid
 flowchart LR
@@ -37,7 +33,7 @@ flowchart LR
 ```
 
 The desktop app is not currently a game-control proxy or automatic launcher. Games connect to the server directly.
-The app's `re-psn.ini` is not automatically loaded by the C client or the inspected runtime. LAN discovery exists (`psnr_discover`; the app's LAN search),
+The app's `re-psn.ini` is not loaded by the C client or by ps3recomp. LAN discovery exists (`psnr_discover`; the app's LAN search),
 but the app has no wide-area server discovery, no game-launch profiles and no provider verification, and the
 Anonymous/Verified/Both relay admission modes remain planned. Relay sign-in passes (`-require-pass relay`) are a separate,
 server-side feature.
@@ -87,84 +83,9 @@ reachability. These commands were exercised on Linux; use the PR's hosted result
 
 ## Existing ps3recomp ports
 
-### Build and initialize the existing bridge
-
-At the inspected pin, the runtime CMake source collection already includes the NP bridge and vendored client. A port
-using the standard runtime target should retain its normal HLE initialization, system-module registration and NID
-setup. There is no separate re-psn CMake switch to turn on. Avoid duplicate `psnr.c` objects or a second client manager.
-Check your port's modified build and launch code rather than assuming every project follows the template.
-[Runtime CMake](https://github.com/sp00nznet/ps3recomp/blob/de4f090328ea08bef6b2f15caec0b85e343a7ece/CMakeLists.txt#L29-L45),
-[project template](https://github.com/sp00nznet/ps3recomp/blob/de4f090328ea08bef6b2f15caec0b85e343a7ece/templates/project/CMakeLists.txt#L69-L99).
-
-### Configure before process startup
-
-For a portable baseline, set the environment before starting the executable. Keep the normal executable arguments
-required by your own port. Run two instances in separate terminals with different names and peer ports:
-
-```sh
-# Terminal A: replace ./your-recompiled-game with your own port's executable and usual arguments.
-PS3_NET_ONLINE=1 PSNR_SERVER=127.0.0.1:36100 PS3_NP_ONLINE_ID=DevOne PS3_NET_P2P_PORT=3658 ./your-recompiled-game
-
-# Terminal B
-PS3_NET_ONLINE=1 PSNR_SERVER=127.0.0.1:36100 PS3_NP_ONLINE_ID=DevTwo PS3_NET_P2P_PORT=3659 ./your-recompiled-game
-```
-
-PowerShell equivalent for the first instance; use another window with `DevTwo` and port `3659` for the second:
-
-```powershell
-$env:PS3_NET_ONLINE = '1'
-$env:PSNR_SERVER = '127.0.0.1:36100'
-$env:PS3_NP_ONLINE_ID = 'DevOne'
-$env:PS3_NET_P2P_PORT = '3658'
-& .\your-recompiled-game.exe
-```
-
-The inspected bridge checks whether variables are present: `PS3_NET_ONLINE=0` still enables its online path when
-`PSNR_SERVER` is set. Remove the online variables for an offline run, and restart the process after changing cached
-configuration. Use a valid online name starting with a letter, 3–16 letters/digits/`-`/`_`, and peer port 1–65535.
-That name rule is the desktop app's and this guide's advice. The server itself only needs a non-empty communication ID (12 bytes
-at most) and takes a name of up to 16 bytes as sent, empty included. It compares names without regard to case, and the C client
-refuses longer ones (`psnr_connect` returns NULL). The port parser does not validate that range for you. `PSNR_SERVER` is a host or IPv4 address with an optional port
-(default 36100), not an HTTP URL. The C transport uses IPv4; use a name resolving to IPv4 or an IPv4 literal.
-[Setup and enable checks](https://github.com/sp00nznet/ps3recomp/blob/de4f090328ea08bef6b2f15caec0b85e343a7ece/libs/network/np_psnr.c#L60-L100).
-
-The boot test runner implements `--psnr` and `--username`; the standard project launcher at this pin does not. Add
-those flags only if your launcher parses them and calls `np_psnr_setup` before the first environment lookup. Explicit
-setup can override inherited endpoint/name settings; do not advertise universal flag precedence without checking your
-launcher. Leave tracing unset unless needed: `PS3_NET_TRACE=0` still enables presence-based tracing.
-[Boot runner](https://github.com/sp00nznet/ps3recomp/blob/de4f090328ea08bef6b2f15caec0b85e343a7ece/runtime/ppu/tests/boot_main.cpp#L1093-L1112),
-[template launcher](https://github.com/sp00nznet/ps3recomp/blob/de4f090328ea08bef6b2f15caec0b85e343a7ece/templates/project/main.cpp#L405-L450).
-
-### Let the host refuse a connection
-
-A runtime that restricts where a game may connect can register one callback with `psnr_set_connect_policy(fn, user)` before the first
-`psnr_connect`. The client asks it before it opens a TCP connection: for the server connection (once per resolved address, with the
-host as typed) and for each relay leg. The callback returns nonzero to allow and 0 to refuse. A refused address is skipped; if every
-address is refused, `psnr_connect` returns NULL and `psnr_connect_error()` is `PSNR_E_POLICY`. A refused relay leg returns -1 and opens
-no socket. With no callback registered nothing changes. The registration is process-wide and not locked, so set it from the thread
-that connects, and do not call the library from inside the callback. It does not cover `psnr_discover` or the title's own P2P socket.
-
-### Preserve callback and connection ownership
-
-Matching2 context start or Score title-context creation initiates the shared connection. It uses the title's NP
-communication ID, a 12-byte protocol field such as `NPWR00001_00`; a disc/product ID is not a substitute. Keep the same
-actual communication ID across participating instances. The inspected bridge owns one process-global client, scoped
-by its first connection, rather than one independent connection for each guest context.
-
-`cellSysutilCheckCallback` pumps network completions and then drains guest callbacks. Score polling/waiting can also
-pump the bridge. Preserve the runtime's synchronization and guest completion queues; do not call guest callbacks
-directly from an arbitrary host network thread or assume the entire bridge has one exclusive caller.
-[Connection lifecycle](https://github.com/sp00nznet/ps3recomp/blob/de4f090328ea08bef6b2f15caec0b85e343a7ece/libs/network/np_psnr.c#L120-L173),
-[sysutil pump](https://github.com/sp00nznet/ps3recomp/blob/de4f090328ea08bef6b2f15caec0b85e343a7ece/libs/system/cellSysutil.c#L216-L229),
-[Score pump](https://github.com/sp00nznet/ps3recomp/blob/de4f090328ea08bef6b2f15caec0b85e343a7ece/libs/network/sceNpScore.c#L139-L160).
-
-At this pin the bridge attempts connection once per process and provides no general reconnect/shutdown API. Start the
-server first; restart the game after an initial connection failure or disconnect. NP manager ONLINE reflects startup
-configuration, not a completed handshake or authenticated identity. Check the actual server HELLO and title callbacks.
-Public-room formats align by source comparison; current server invite-code operations do not have a Matching2 bridge
-API here. NP room flags/passwords do not automatically become re-psn invite codes.
-[Manager status](https://github.com/sp00nznet/ps3recomp/blob/de4f090328ea08bef6b2f15caec0b85e343a7ece/libs/network/sceNp.c#L246-L274),
-[room translation](https://github.com/sp00nznet/ps3recomp/blob/de4f090328ea08bef6b2f15caec0b85e343a7ece/libs/network/sceNpMatching2.c#L1124-L1165).
+ps3recomp already contains the bridge and a copy of the C client. Setup, launcher glue, finding the communication ID,
+running two instances, what the bridge maps and its known limits are on one page:
+[Add re-psn to a ps3recomp port](recomp-quickstart.md).
 
 ## Direct C/C++ integration
 
@@ -180,7 +101,7 @@ For a CMake target, adapt the paths and existing executable target:
 ```cmake
 add_library(re_psn_client STATIC vendor/re-psn/psnr.c)
 target_include_directories(re_psn_client PUBLIC vendor/re-psn)
-target_compile_features(re_psn_client PUBLIC c_std_11)
+set_target_properties(re_psn_client PROPERTIES C_STANDARD 11 C_EXTENSIONS ON)  # gnu11, as the Makefile
 if(WIN32)
   target_link_libraries(re_psn_client PUBLIC ws2_32)
 endif()
@@ -190,6 +111,15 @@ target_link_libraries(your_game_target PRIVATE re_psn_client)
 The public C declarations are the integration surface. The desktop Go client lives under `app/internal/client`;
 Go's `internal` boundary makes it unsuitable as an external SDK import. The standalone Go server is not an embeddable
 game library. Other languages need an FFI wrapper or a separately tested implementation of [the wire protocol](api.md).
+
+### Let the host refuse a connection
+
+A runtime that restricts where a game may connect can register one callback with `psnr_set_connect_policy(fn, user)` before the first
+`psnr_connect`. The client asks it before it opens a TCP connection: for the server connection (once per resolved address, with the
+host as typed) and for each relay leg. The callback returns nonzero to allow and 0 to refuse. A refused address is skipped; if every
+address is refused, `psnr_connect` returns NULL and `psnr_connect_error()` is `PSNR_E_POLICY`. A refused relay leg returns -1 and opens
+no socket. With no callback registered nothing changes. The registration is process-wide and not locked, so set it from the thread
+that connects, and do not call the library from inside the callback. It does not cover `psnr_discover` or the title's own P2P socket.
 
 ### Own the client and every returned message
 
@@ -269,7 +199,7 @@ marked the connection dead, so go straight to step 2.
 This section says which re-psn messages a title's NP calls would map onto. It names API families, not individual
 functions. No NP function name was confirmed against this repository or a public SDK reference, so the exact `sce*`
 names and `SCE_NP_*` constants must come from the title's own SDK headers and the port's bridge code. The
-[existing ps3recomp bridge](#existing-ps3recomp-ports) at the inspected pin is the reference for what a port already does.
+[ps3recomp quickstart](recomp-quickstart.md#what-the-bridge-maps) says what the stock ps3recomp bridge already does.
 
 Every row below is **suggested, not tested in a title**. Neither this file nor [features.md](features.md) records a title
 run of this mapping. The room and score rows are covered by server tests, which test the server, not a title.
@@ -308,7 +238,7 @@ service or stay offline for them.
   [medius-scope.md](medius-scope.md) say Medius worlds, parties and memberships are not assumed to be equivalent to rooms. Not offered.
 - **Matching2 room passwords, private slots and join by room ID as a private room**: planned. [features.md](features.md) `rooms-private`.
 - **Invite codes through a Matching2 bridge**: the server has SET_ROOM_ACCESS, JOIN_BY_CODE and GET_ROOM_ACCESS (0x17-0x19,
-  [api.md](api.md), Rooms), but this file says no Matching2 bridge API exposes them at the inspected pin (see Existing ps3recomp ports). NP room
+  [api.md](api.md), Rooms), but the stock ps3recomp bridge has no Matching2 mapping for them ([quickstart](recomp-quickstart.md#details-that-catch-people-out)). NP room
   flags or passwords do not become invite codes.
 - **Signaling beyond the UDP helpers**: connection checks and UPnP are planned or later ([features.md](features.md) `net-checks`,
   `net-upnp`). Peer keys are on the server, but no client uses them yet and nothing is tagged on the wire
@@ -371,15 +301,15 @@ traffic. A zero setting disables the limiter; this is not source authentication 
 [UDP guardrails](udp-guardrails.md) for configuration, drop counters and capacity limits.
 
 With server `-relay`, handle relay capability, ROUTE/STREAM_OFFER pushes and datagram wrapping/unwrapping or separate
-stream sockets. Fallback is transport policy, not an automatic property of calling `psnr_connect`. The inspected
-ps3recomp runtime already contains optional relay hooks, even though some upstream prose says game traffic is never
-relayed. Test the path your own build actually uses. This repository's `psnr_stream_connect` and `psnr_stream_accept`
+stream sockets. Fallback is transport policy, not an automatic property of calling `psnr_connect`. ps3recomp's
+bridge at `e85647a3` already contains optional relay hooks, although its `docs/ONLINE.md` says the server does not carry
+game traffic. Test the path your own build actually uses. This repository's `psnr_stream_connect` and `psnr_stream_accept`
 share one `timeout_ms` budget across TCP connect, setup writes and the complete READY reply. Interrupted waits retry
 with the remaining budget; a negative timeout waits without a deadline, including after interruptions. They return a
 blocking raw stream on success, whose later I/O deadlines belong to the caller.
-The pinned runtime's separate helper timeout parameters do not bound all connect/write/body-read operations.
-[Runtime socket hooks](https://github.com/sp00nznet/ps3recomp/blob/de4f090328ea08bef6b2f15caec0b85e343a7ece/libs/network/np_psnr.h#L68-L104),
-[relay policy](https://github.com/sp00nznet/ps3recomp/blob/de4f090328ea08bef6b2f15caec0b85e343a7ece/libs/network/np_psnr.c#L390-L420).
+That bridge's own client copy is older and its stream timeouts do not bound every connect, write and read.
+[Runtime socket hooks](https://github.com/sp00nznet/ps3recomp/blob/e85647a3/libs/network/np_psnr.h#L68-L104),
+[relay policy](https://github.com/sp00nznet/ps3recomp/blob/e85647a3/libs/network/np_psnr.c#L387-L421).
 
 Do not implement gameplay over the optional HTTP status port. It is observability, and `/healthz` only checks local
 serving readiness. Neither establishes peer reachability or title compatibility. A TCP reverse proxy does not forward
@@ -400,7 +330,7 @@ the game's UDP automatically; preserve the player's real source address and foll
 For a compatibility report record source/build revisions, OS/compiler, communication ID, tested features, instance/
 network topology and exact pass/fail limits. Keep game assets local; publish no keys, saves or private logs. Redact
 tokens, addresses and user-specific paths from shared diagnostics. Preserve runtime-specific vendoring adaptations:
-at the inspected pin ps3recomp's C client retains host send-flag changes around the otherwise aligned client API.
+ps3recomp's client copy at `e85647a3` is this repository's client from commit `d392098` with its own send flags.
 
 ## Troubleshooting
 

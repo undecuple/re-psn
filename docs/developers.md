@@ -52,7 +52,7 @@ is nothing to download for it. The desktop app in `app/` has a few; `go test` fe
 
 1. **Say what it is.** Open a feature request, or find the row in [ROADMAP.md](../ROADMAP.md). Ask first if the change adds a flag, a message or a dependency, or touches more than one area; the answer comes on that issue. Small fixes need no ask.
 2. **Write the server code** in `server/` and a test beside it. The test goes in the same commit.
-3. **If the wire format changes,** bump the protocol version and update [api.md](api.md) in the same commit. Then update the C client (`client/`) and the Go client in `app/` so they still match.
+3. **If the wire format changes,** follow [protocol.md section 13](protocol.md#13-versioning-and-compatibility): there is no protocol version number on the wire, so a change must stay compatible or come with a new capability bit or message type. Update [protocol.md](protocol.md) (the reference) and [api.md](api.md) in the same commit, then the C client (`client/`) and the Go client in `app/` so they still match.
 4. **If you add a flag,** add its `RE_PSN_` variable, a line in `deploy/re-psn.env.example`, a row in [running.md](running.md) and a row in the README settings table. Never log a setting's value.
 5. **Record the status.** Add or edit the row in `docs/features.tsv`. A row may say `available` only with evidence: a path, a test name or a pull request. Tag the item in `ROADMAP.md`.
 6. **Regenerate** the generated files (next section) and commit them with the change.
@@ -115,6 +115,6 @@ these you did not run.
 - A claim that a title works without a run that shows it. See [what tested means](title-requests.md#what-tested-means).
 - A new dependency in the server module, or one added in a change that does something else.
 - Renames of the names that stay (see [AGENTS.md](../AGENTS.md)): the Go module path, the `psnr_*` C functions and the UDP magic.
-- A wire-format change without the version bump and the `api.md` update.
+- A wire-format change that breaks [protocol.md section 13](protocol.md#13-versioning-and-compatibility) instead of adding a capability bit or message type, or that leaves `protocol.md` and `api.md` out of date.
 - Anything that reaches a service you do not run yourself. There is no public instance and there are no accounts.
 - Security problems as issues or pull requests: use [SECURITY.md](../SECURITY.md).

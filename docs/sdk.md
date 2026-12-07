@@ -66,6 +66,18 @@ Pass `-DCMAKE_PREFIX_PATH=/tmp/psnr-cmake-prefix` when configuring your project.
 `find_package(psnr 1.2 ...)` with a version is not supported; ask for `psnr` without one. The target keeps compiler extensions
 on (gnu11) and links `ws2_32` on Windows; the Windows part is not tested here.
 
+### Windows
+
+From a Developer Command Prompt (Visual Studio C++ tools), MSVC builds the client and the minimal example directly:
+
+```bat
+cl /W4 /std:c11 /Iclient client\psnr.c client\examples\minimal.c ws2_32.lib
+```
+
+Add `client\psnr_app.c` for the local trophy SDK. CI compiles and links these with MSVC but does not run them. The CMake
+route above is the other way; its Windows part is not tested here. For a ps3recomp port nothing is built here: see
+[Add re-psn to a ps3recomp port](recomp-quickstart.md).
+
 ## Python client
 
 `client/python/psnr_client.py` is one file with no dependencies beyond the Python 3 standard library. It covers

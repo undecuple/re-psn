@@ -159,7 +159,8 @@ Leaderboards use the same TCP connection. More in [docs/architecture.md](docs/ar
 ### Using it from a game
 
 Games are recompiled with [ps3recomp](https://github.com/sp00nznet/ps3recomp), whose NP modules talk to re-psn through the C client.
-That side is upstream's work and not part of this repository. It needs a ps3recomp build with
+That side is upstream's work and not part of this repository; [Add re-psn to a ps3recomp port](docs/recomp-quickstart.md) is the
+one-page start for a port. It needs a ps3recomp build with
 [ps3recomp#200](https://github.com/sp00nznet/ps3recomp/pull/200) (merged into ps3recomp on 2026-10-07). There, `PS3_NET_ONLINE=1` and `PSNR_SERVER=host[:port]`
 point a game at the server (its `docs/ONLINE.md` lists the rest). With it, upstream has played Simpsons Arcade online, two players
 from lobby to Stage 1 in sync, on one machine and later across two with either player behind a NAT.
@@ -296,10 +297,12 @@ source use and platform qualifications.
 
 ## For recomp developers
 
-Start with [Integrating re-psn into a recompiled game](docs/integrating.md): existing ps3recomp bridge setup, direct
-C/C++ integration, callback ownership, peer/relay transport and failure handling. The [minimal C example](client/examples/minimal.c)
+For a ps3recomp port, start with [Add re-psn to a ps3recomp port](docs/recomp-quickstart.md): launcher settings, the
+title's ID, two local instances, what the bridge maps and its limits. For other runtimes, see
+[Integrating re-psn into a recompiled game](docs/integrating.md): direct C/C++ integration, callback ownership, peer/relay transport and failure handling. The [minimal C example](client/examples/minimal.c)
 is compiled and exercised against a loopback server by the required native-client check. For app-managed local trophies,
-use the separate [scoped C/C++ SDK](docs/app-framework.md#recomp-developer-contract). Source-level runtime findings
+use the separate [local trophy SDK](docs/app-framework.md#recomp-developer-contract). The [SDK guide (C client)](docs/sdk-guide.md)
+covers the client calls in depth. Source-level runtime findings
 are pinned; synthetic checks do not certify a title's gameplay or NAT behavior. To contribute, see the
 [developer guide](docs/developers.md); to ask for a game to be checked, see [Requesting a title](docs/title-requests.md).
 
@@ -567,7 +570,8 @@ not affiliated with Sony. Bug reports still belong in [issues](https://github.co
 | [docs/client-ui.md](docs/client-ui.md) | Optional browser client, Play/Host/Both, reopen, local trophies/friends, updates and platform evidence |
 | [docs/servers.md](docs/servers.md) | Servers that operators list for players to add by hand |
 | [docs/app-framework.md](docs/app-framework.md) | Local C/C++ trophy SDK, portable profile recovery and authenticated friend companion |
-| [docs/integrating.md](docs/integrating.md) | Developer integration paths, a tested C example, runtime startup/callback details and acceptance checks |
+| [docs/recomp-quickstart.md](docs/recomp-quickstart.md) | Adding re-psn to a ps3recomp port: launcher settings, title ID, local run, bridge limits |
+| [docs/integrating.md](docs/integrating.md) | Developer integration paths, a tested C example, callback ownership, peer transport and acceptance checks |
 | [docs/architecture.md](docs/architecture.md) | The parts, the threadless client, why game traffic is peer to peer, the relay |
 | [docs/api.md](docs/api.md) | The protocol: framing, session, rooms, leaderboards, UDP, relay, HTTP |
 | [docs/running.md](docs/running.md) | Flags, variables, UDP source check, reverse proxy, logging, ports, firewall, storage |
