@@ -31,7 +31,12 @@ type roomJSON struct {
 	Verified int    `json:"verified"`
 	Max      uint8  `json:"max"`
 	Age      string `json:"age"`
+	// Compat is the room's compatibility key (compat.go), empty for none. It is not secret and names no player.
+	Compat string `json:"compat_key"`
 }
+
+// CompatShort is the key as the status page shows it.
+func (r roomJSON) CompatShort() string { return compatShort(r.Compat) }
 
 type publicRoomJSON struct {
 	ID      uint64   `json:"id"`
@@ -40,6 +45,7 @@ type publicRoomJSON struct {
 	Max     uint8    `json:"max"`
 	Members []string `json:"members"`
 	Age     string   `json:"age"`
+	Compat  string   `json:"compat_key"`
 }
 
 type publicRoomsJSON struct {
@@ -179,7 +185,7 @@ func (s *Server) statusSnapshot() statsJSON {
 		feed := publicRoomsJSON{Version: st.Version, Clients: st.Clients, Rooms: make([]publicRoomJSON, len(st.Rooms))}
 		for i, r := range st.Rooms {
 			feed.Rooms[i] = publicRoomJSON{
-				ID: r.ID, Title: r.Title, Label: r.Label, Max: r.Max, Members: r.Members, Age: r.Age,
+				ID: r.ID, Title: r.Title, Label: r.Label, Max: r.Max, Members: r.Members, Age: r.Age, Compat: r.Compat,
 			}
 		}
 		b, _ := json.Marshal(feed) // strings, numbers and slices only: it cannot fail
@@ -225,7 +231,7 @@ func (s *Server) snapshot() statsJSON {
 			continue
 		}
 		rj := roomJSON{ID: r.id, Title: r.commID, Max: r.max,
-			Age: time.Since(r.created).Round(time.Second).String()}
+			Age: time.Since(r.created).Round(time.Second).String(), Compat: r.compatKey}
 		rj.Label, rj.Game, rj.Serials = titleLabel(r.commID)
 		for _, m := range r.members {
 			rj.Members = append(rj.Members, m.c.onlineID)

@@ -1165,6 +1165,7 @@ static const char* error_text(int code)
 | `psnr_call` | 1 | 0 timeout, -1 dead, bad send or too long | `ERROR` is a successful 1 with `type == PSNR_ERROR` |
 | `psnr_poll` | 1 message | 0 nothing, -1 lost | `psnr_dead_reason`, `psnr_last_os_error` |
 | `psnr_auth` | 0 | a positive server `ERROR` code, or negative `PSNR_AUTH_E_*` (ARG -1, IO -2, TIMEOUT -3, REPLY -4, NOMEM -5) | -3 may still have been accepted: call again |
+| `psnr_set_compat_key` | 0 | a positive server `ERROR` code (1 from an older server), or negative `PSNR_AUTH_E_*` as for `psnr_auth` | |
 | `psnr_stream_connect`, `psnr_stream_accept` | a socket as `int64_t` | -1 for any failure, no code | the connect policy and the server's `ERROR` are not distinguished |
 | `psnr_discover` | servers found (0 or more) | -1 (also for `out == NULL`, `max <= 0`, or no send worked) | |
 | `psnr_*_parse` | 1 | 0 (short, damaged, over-long) | check the reply type yourself |
@@ -1175,7 +1176,7 @@ There is no `psnr_error_string` function; write your own table, like the one abo
 
 ### The `ERROR` codes
 
-The wire code is the first four bytes of the `ERROR` payload after the request id. Code 0 and codes 11 and up are unassigned:
+The wire code is the first four bytes of the `ERROR` payload after the request id. Code 0 and codes 12 and up are unassigned:
 treat any unknown code as a general failure.
 
 | Constant | Code | Where you will meet it |
@@ -1190,6 +1191,7 @@ treat any unknown code as a general failure.
 | `PSNR_E_NAME_TAKEN` | 8 | HELLO with a name held from another address |
 | `PSNR_E_NO_RELAY` | 9 | a relay request to a server without `-relay`, or where either title opts out of the relay (`-no-peer-titles` or `-title-rules`) |
 | `PSNR_E_PASS` | 10 | a sign-in pass is needed or was refused |
+| `PSNR_E_INCOMPATIBLE` | 11 | `JOIN_ROOM` or `JOIN_BY_CODE` into a room whose compatibility key is not yours: the room needs a different version or mods (see `psnr_set_compat_key`) |
 | `PSNR_E_POLICY` | 1000 | **local only**, never on the wire; appears only from `psnr_connect_error()` |
 
 Note the asymmetry for unknown rooms: `JOIN_ROOM` answers 2, every other room request answers 5. See
@@ -1272,8 +1274,9 @@ the server answers `CAPS`, a `u32` of bits and a blob with its version text. The
 | `PSNR_CAP_RELAY` | 5 | `-relay` is on, the title is not in `-no-peer-titles` and has no `-title-rules` entry with `peer` or `relay` false; with `-require-pass relay`, only after a pass with relay scope is accepted |
 | `PSNR_CAP_DISCOVER` | 6 | the server answers LAN discovery (`-discover`) |
 | `PSNR_CAP_PASS_RELAY` | 7 | `-relay` plus `-require-pass relay`, and the title is not in `-no-peer-titles` and has no `-title-rules` entry with `peer` or `relay` false: the relay needs a pass; a hint |
+| `PSNR_CAP_COMPAT_KEY` | 8 | always, after 0.12.0: `psnr_set_compat_key` is understood and rooms match only players with the same key ([integrating.md](integrating.md#compatibility-keys)) |
 
-Bits 8 and up are reserved. A clear bit means "not offered to this player". `GET_CAPS` before HELLO gets `ERROR 7`. Under
+Bits 9 and up are reserved. A clear bit means "not offered to this player". `GET_CAPS` before HELLO gets `ERROR 7`. Under
 `-require-pass connect`, before `AUTH` is accepted `GET_CAPS` shows only bit 7 (or 0) and an empty version. A plain 0.9.0 server
 answered `0x1f` with the version text `0.9.0`; the Python client's `caps()` returns `(31, '0.9.0')` against it. See
 [protocol.md 6.3](protocol.md#63-get_caps-0x04) and [api.md](api.md#session).

@@ -183,6 +183,7 @@ func TestHTTPStatusNativeViewsAndQuery(t *testing.T) {
 	}
 	h.Rooms[0].Members[0] = "alice\x1b[2J\n"
 	h.Rooms[0].Title = "NPWR00001_00\r"
+	h.Rooms[0].Compat = "\x1b0123456789abcdef"
 	h.Boards[0].Leader = "alice\x1b[2J\n"
 	f := &fake{snap: Snapshot{HTTP: h}}
 	set := config.Settings{Mode: config.ModePlay, StatusURL: "https://status.example.invalid/base", StatusTokenFile: "synthetic-token-file"}
@@ -202,7 +203,10 @@ func TestHTTPStatusNativeViewsAndQuery(t *testing.T) {
 		m.menu = paneOverview
 		mustShow(t, m, "42s", "3", "18446744073709551615", "HTTP status reachable")
 		m.menu = paneRooms
-		mustShow(t, m, "18446744073709551615", "alice[2J", "12s", "invite-only")
+		mustShow(t, m, "18446744073709551615", "alice[2J", "12s", "invite-only", "Build", "01234567")
+		if out := m.render(); strings.Contains(out, "89abcdef") {
+			t.Fatal("room compatibility key not shortened")
+		}
 		m.menu = paneBoards
 		mustShow(t, m, "4294967295", "-9223372036854775808", "board summaries")
 		for _, width := range []int{100, 45} {

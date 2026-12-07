@@ -768,9 +768,9 @@ function watchedServersHarness(partners, {title = '', games = [], settings} = {}
     cut('async function useServer(', 'async function removeServer'),
     'return renderPartners;'
   ].join('\n');
-  const render = new Function('$', 'document', 'state', 'api', 'action', 'message', 'confirm', 'clean', 'ageWords', 'statusWord', 'statusTone', body)(
+  const render = new Function('$', 'document', 'state', 'api', 'action', 'message', 'confirm', 'clean', 'ageWords', 'statusWord', 'statusTone', 'buildWords', body)(
     id => elements[id], doc, state, api, run => run(), () => {}, () => assert.fail('unexpected confirmation'),
-    ui.clean, ui.ageWords, ui.statusWord, ui.statusTone
+    ui.clean, ui.ageWords, ui.statusWord, ui.statusTone, ui.buildWords
   );
   const all = (root = list) => [root, ...root.children.flatMap(child => all(child))];
   render();
@@ -933,4 +933,11 @@ test('the server that already is the Play target gets no hint, and each Play the
   h.state.settings = {server: 'elsewhere.example.org:36100', status_url: ''};
   h.render();
   assert.deepEqual(h.tagged('button').map(n => n.attributes['aria-label']), ['Play there: Friends', 'Play there: Second']);
+});
+test('buildWords shows the first 8 characters of a room compatibility key, and nothing without one', () => {
+  assert.equal(ui.buildWords('0123456789abcdef'), ' · build 01234567');
+  assert.equal(ui.buildWords('b7'), ' · build b7');
+  assert.equal(ui.buildWords(''), '');
+  assert.equal(ui.buildWords(undefined), '');
+  assert.equal(ui.buildWords(42), '');
 });

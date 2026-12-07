@@ -517,6 +517,34 @@ int psnr_auth(psnr_client* c, const void* pass, size_t len, int timeout_ms)
     return rc;
 }
 
+int psnr_set_compat_key(psnr_client* c, const char* key, int timeout_ms)
+{
+    uint8_t body[2 + PSNR_COMPAT_KEY_MAX];
+    psnr_msg m;
+    size_t i, len;
+    int r, rc;
+    if (!c || !key || timeout_ms <= 0) return PSNR_AUTH_E_ARG;
+    for (len = 0; key[len] && len <= PSNR_COMPAT_KEY_MAX; len++) {
+        if ((unsigned char)key[len] < 0x21 || (unsigned char)key[len] > 0x7E) return PSNR_AUTH_E_ARG;
+    }
+    if (len == 0 || len > PSNR_COMPAT_KEY_MAX) return PSNR_AUTH_E_ARG;
+    if (c->dead) return PSNR_AUTH_E_IO;
+    psnr_put16(body, (uint16_t)len);
+    for (i = 0; i < len; i++) body[2 + i] = (uint8_t)key[i];
+    r = psnr_call(c, PSNR_SET_COMPAT_KEY, body, (uint32_t)(2 + len), &m, timeout_ms);
+    if (r == 0) return PSNR_AUTH_E_TIMEOUT;
+    if (r < 0) return PSNR_AUTH_E_IO;
+    if (m.type == PSNR_OK) {
+        rc = 0;
+    } else if (m.type == PSNR_ERROR && m.len >= 4 && psnr_get32(m.data) != 0 && psnr_get32(m.data) <= 0x7FFFFFFFu) {
+        rc = (int)psnr_get32(m.data);
+    } else {
+        rc = PSNR_AUTH_E_REPLY;
+    }
+    psnr_msg_free(&m);
+    return rc;
+}
+
 int psnr_relay_available(const psnr_client* c)
 {
     return c->relay;

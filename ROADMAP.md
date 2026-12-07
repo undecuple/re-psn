@@ -48,6 +48,7 @@ Merged into main. Releases v0.2.0 to v0.12.0 are tagged. Some lines name the rel
 - [rooms-basic] Create, search, join and leave rooms, with room messages, owner kicks and owner handoff.
 - [rooms-data] Room and member data, and room flags that searchers see.
 - [rooms-codes] Invite-only rooms with an 8-character code, hidden from search and the status page.
+- [rooms-compat] Compatibility keys: rooms match only players of the same build and mods (on main only).
 
 [Leaderboards](docs/features.md#leaderboards) and [players](docs/features.md#players)
 - [scores-boards] Leaderboards with a best score per player, kept in memory.

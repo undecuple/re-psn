@@ -246,6 +246,42 @@ The direct C library does not restore membership. Client disconnect removes live
 in-memory rooms and scores. Do not promise persistence, authenticated accounts, voice audio, rollback/synchronization,
 or a publisher's backend merely because rooms work.
 
+### Compatibility keys
+
+Players of one game can run different builds and different mod sets, and a room that mixes them desyncs. If your game can
+tell builds or mod sets apart, give the server a compatibility key: the server then lists and lets players join only rooms
+made by players with the same key (after 0.12.0; [api.md](api.md#compatibility-keys) has the rules,
+[protocol.md](protocol.md#75-compatibility-keys) the bytes).
+
+1. After `psnr_connect` (and `psnr_auth`, when the server wants a pass), send GET_CAPS and check `PSNR_CAP_COMPAT_KEY`.
+2. Call `psnr_set_compat_key(c, key, timeout_ms)` once, before the first CREATE_ROOM, SEARCH_ROOMS, JOIN_ROOM or
+   JOIN_BY_CODE. It returns 0 when the server took the key. `PSNR_E_BAD_REQUEST` means an older server (or a second,
+   different key on the same connection): rooms are not filtered, so a modded game should not offer public rooms there,
+   or should warn the player.
+3. A join that answers `PSNR_E_INCOMPATIBLE` (11) is a room for another version or mod set. Say so: "This room needs a
+   different version or mods." Retrying does not help.
+
+Build the key the same way on every machine, from what decides whether two copies of the game stay in sync, and from
+nothing else:
+
+- **Use:** the game's build id (the version string or build number the game already shows, or a hash of its executable
+  that the game computes itself), then the ids of the installed mods that change gameplay, each with its version, sorted
+  bytewise so the install order does not matter.
+- **Never use:** file paths, folder names, user or account names, online IDs, machine or hardware ids, dates, or anything
+  else that differs between two players with the same build and mods, or that says something about the player. The key is
+  shown on the server's status page and in its JSON to anyone who can read them.
+- **Format:** hash the list and send the hash as printable text, for example the first 16 bytes of SHA-256 in lowercase
+  hex (32 characters). The key may be 1 to 64 bytes from `!` to `~` (no spaces). An optional short prefix such as `v2-`
+  lets you change the recipe later without two recipes colliding.
+
+For example, the text hashed for build `1.05` with two mods could be the lines `build=1.05`, `mod=better-ai@2.1` and
+`mod=hd-hud@1.0`, joined with newlines in that sorted order.
+
+An unmodded game has a choice. If it sends no key, it plays with every other player who sends none, including those with
+clients from before keys. If builds of the unmodded game cannot play together either, send a key from the build id alone.
+Mods that change nothing for the other players (for example a texture pack) can be left out of the list, so their users
+still meet everyone else.
+
 ### When the connection drops
 
 `psnr_poll` returns -1 once the queued messages have drained, and the library never reconnects by itself. The recipe:
@@ -340,6 +376,7 @@ checked against a header in this repository.
 | 8 `PSNR_E_NAME_TAKEN` | another player on the server has the name | sign-in refused, name in use | The title should show a sign-in failure. Retrying with the same name is refused again. | [api.md](api.md), Session, error table; [psnr.h](../client/psnr.h) |
 | 9 `PSNR_E_NO_RELAY` | the server runs without `-relay`, or the relay is off for either player's title (`-no-peer-titles`, or a `-title-rules` entry with `peer` or `relay` false) | transport unavailable or not supported | Only relay streams fail. Fall back to a direct path, or report the stream as unavailable. | [api.md](api.md), Relay; [psnr.h](../client/psnr.h) |
 | 10 `PSNR_E_PASS` | a sign-in pass is refused (AUTH), or needed (a relay stream, or any request before AUTH under `-require-pass connect`) | not authorized or sign-in refused | The pass is malformed, expired, for another server, unknown, revoked or lacks the scope. Retrying the same pass fails again; get a new one. | [api.md](api.md), Sign-in passes; [psnr.h](../client/psnr.h) |
+| 11 `PSNR_E_INCOMPATIBLE` | JOIN_ROOM or JOIN_BY_CODE: the room's compatibility key is not the player's | not allowed, or a version mismatch if the SDK has one | The room needs a different version or mods; tell the player so. Retrying does not help. | [api.md](api.md), Compatibility keys; this file, [Compatibility keys](#compatibility-keys) |
 
 ## Peer sockets, NAT and relay
 

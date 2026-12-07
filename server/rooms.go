@@ -37,6 +37,7 @@ type room struct {
 	internal   []byte // visible to members only
 	owner      uint16
 	code       string // invite-only: the 8-character room code; "" for a public room
+	compatKey  string // the creator's compatibility key, "" for none; only players with the same key find or join the room
 	members    []*member
 	nextMember uint16
 	created    time.Time
@@ -274,7 +275,7 @@ func (s *Server) createRoom(c *client, req uint32, rd *reader) (byte, []byte) {
 	}
 	s.nextRoom++
 	r := &room{id: s.nextRoom, commID: c.commID, max: max, flags: flags,
-		external: ext, internal: in, created: time.Now(), srv: s}
+		external: ext, internal: in, compatKey: c.compatKey, created: time.Now(), srv: s}
 	s.roomAdded(r)
 	me := s.addMember(r, c, mine)
 	r.owner = me.id
@@ -286,9 +287,10 @@ func (s *Server) createRoom(c *client, req uint32, rd *reader) (byte, []byte) {
 // entry: room_id u64 | owner online_id [16] | cur u8 | max u8 | flags u32 | external blob
 //
 // The reply must fit one packet (maxPayload). Entries are added in order while they fit, and count is the number
-// written. total is still every open room in the title, so a caller that sees count < total asks again with
-// start = count. A room whose entry cannot fit even alone goes out with an empty external blob instead, so
-// the list always makes progress; the caller then sees that room's external data as empty.
+// written. total is still every open room in the title with the caller's compatibility key (compat.go), so a
+// caller that sees count < total asks again with start = count. A room whose entry cannot fit even alone goes out
+// with an empty external blob instead, so the list always makes progress; the caller then sees that room's external
+// data as empty.
 func (s *Server) searchRooms(c *client, req uint32, rd *reader) (byte, []byte) {
 	start, max := rd.u16(), rd.u16()
 	if rd.err != nil {
@@ -296,7 +298,7 @@ func (s *Server) searchRooms(c *client, req uint32, rd *reader) (byte, []byte) {
 	}
 	var open []*room
 	for _, r := range s.sortedRooms(c.commID) {
-		if len(r.members) < int(r.max) && r.code == "" {
+		if len(r.members) < int(r.max) && r.code == "" && r.compatKey == c.compatKey {
 			open = append(open, r)
 		}
 	}
@@ -372,6 +374,9 @@ func (s *Server) joinMember(c *client, req uint32, r *room, mine []byte) (byte, 
 			return msgError, errReply(req, errLimitReached), nil
 		}
 		return msgRoomJoined, r.joinedReply(req, r.memberOf(c)), nil
+	case r.compatKey != c.compatKey: // another build or mod set: checked before "full", since waiting would not help
+		s.log.Debug("join refused: compatibility key differs", "room", r.id, "online_id", c.onlineID)
+		return msgError, errReply(req, errIncompatible), nil
 	case len(r.members) >= int(r.max):
 		return msgError, errReply(req, errRoomFull), nil
 	case playerRooms > 0 && len(c.rooms) >= playerRooms:

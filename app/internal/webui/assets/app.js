@@ -258,7 +258,7 @@
   }
   // Home's Check never reads the Play page's unsaved boxes: with unsaved or invalid edits it sends the person to Play instead.
   const homeCheckGate = (dirty, valid) => dirty || !valid ? 'go-play' : 'check';
-  const exported = {homeCheckGate, filterRooms, nowPlaying, nowPlayingWords, nowPlayingLine, copyAddressNote, copyAddressLabel, statusWord, hostWord, statusTone, pingWord, pingTone, gameLine, MAX_ARCHIVE, SESSION_KEY, personal, hosting, ageWords, historyLine, historySpark, historySparkLabel, historyAge, historyClearWords, setupSteps, roomsNote, failureHints, copyText, lanPortFrom, lanRows, lanNote, inviteKind, inviteLoopbackOnly, inviteWanted, statusUptime, statusSummary, statusRows, statusKey, readGuard, clean, fragmentToken, takeToken, openSession, catalogBody, base64, clientAddress, localBind, selectedRelay, responseBytes, makeAPI, serverFormBody};
+  const exported = {homeCheckGate, filterRooms, buildWords, nowPlaying, nowPlayingWords, nowPlayingLine, copyAddressNote, copyAddressLabel, statusWord, hostWord, statusTone, pingWord, pingTone, gameLine, MAX_ARCHIVE, SESSION_KEY, personal, hosting, ageWords, historyLine, historySpark, historySparkLabel, historyAge, historyClearWords, setupSteps, roomsNote, failureHints, copyText, lanPortFrom, lanRows, lanNote, inviteKind, inviteLoopbackOnly, inviteWanted, statusUptime, statusSummary, statusRows, statusKey, readGuard, clean, fragmentToken, takeToken, openSession, catalogBody, base64, clientAddress, localBind, selectedRelay, responseBytes, makeAPI, serverFormBody};
   if (typeof module !== 'undefined' && module.exports) module.exports = exported;
   if (typeof document === 'undefined') return;
 
@@ -422,10 +422,12 @@
   // Latency bands for the Ping column: under 100 ms is Fast, under 250 ms is OK, anything more is Slow.
   function pingWord(ms) { const n = Math.round(Number(ms)); if (!(n > 0)) return ''; return n + ' ms · ' + (n < 100 ? 'Fast' : n < 250 ? 'OK' : 'Slow'); }
   function pingTone(ms) { const n = Math.round(Number(ms)); return !(n > 0) ? '' : n < 100 ? 'tone-good' : n < 250 ? 'tone-warn' : 'tone-alert'; }
+  // A room's compatibility key (the game's build and mods) as a short suffix: the first 8 characters, or nothing.
+  function buildWords(key) { const k = typeof key === 'string' ? key.slice(0, 8) : ''; return k ? ' · build ' + k : ''; }
   function renderRooms() {
     const all = state.play.rooms || [], text_ = $('rooms-filter-text').value, free = $('rooms-filter-free').checked;
     const shown = filterRooms(all, text_, free), filtering = !!text_.trim() || free;
-    tableRows('rooms-body', shown, 4, all.length && filtering ? 'No rooms match this filter.' : 'No room snapshot. Check a server to load its public rooms.', r => [r.id, r.title, r.current + '/' + r.max, (r.members || []).join(', ')]);
+    tableRows('rooms-body', shown, 4, all.length && filtering ? 'No rooms match this filter.' : 'No room snapshot. Check a server to load its public rooms.', r => [r.id, r.title + buildWords(r.compat_key), r.current + '/' + r.max, (r.members || []).join(', ')]);
     text('rooms-filter-note', filtering && all.length ? 'Showing ' + shown.length + ' of ' + all.length : '');
   }
   // The watched servers list is rebuilt when a feed changes (a room's age changes on every poll), so open Members and the
@@ -480,6 +482,7 @@
           const game = label && label !== room.title ? node('span', label) : node('small', room.title || 'Unknown game', 'muted');
           const info = node('div', undefined, 'watched-room-info');
           info.append(game, node('span', roomPlayers(room) + ' of ' + room.max + ' players'));
+          if (buildWords(room.compat_key)) info.append(node('span', buildWords(room.compat_key).slice(3), 'muted'));
           if (room.age) info.append(node('span', room.age, 'muted'));
           row.append(info);
           if (room.members?.length) {

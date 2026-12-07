@@ -67,7 +67,7 @@ sits behind one mutex (`Server.mu`, `server/server.go:80`); the score store has 
 | Entry and flags | `server/main.go` `main` (:25); flag defaults from the environment in `server/config.go` (`envStr`, `envInt`, `envBool`, `lookupSetting`); `var version` at `server/main.go:23` |
 | Core and TCP | `server/server.go`: `Server`, `NewServer`, `Serve` (accept loop), `admit`, `run` (per-connection loop), `handle` (dispatch), `hello`, `register` |
 | Wire framing | `server/proto.go`: message constants, `readPacket`, `writePacket`, `reader`/`writer`. Feature messages live beside their code (`server/caps.go`, `server/peerkey.go`, `server/pass.go`, `server/relay.go`) |
-| Rooms | `server/rooms.go`: `createRoom`, `searchRooms`, `joinRoom`, `leaveRoom`, `setRoomData`, `roomMessage`, `kick`, `setRoomAccess`, `joinByCode` |
+| Rooms | `server/rooms.go`: `createRoom`, `searchRooms`, `joinRoom`, `leaveRoom`, `setRoomData`, `roomMessage`, `kick`, `setRoomAccess`, `joinByCode`; compatibility keys in `server/compat.go` `setCompatKey` |
 | Scores | `server/scores.go`: `scoreRequest`, `recordScore`, `getRanking`, `getRankingByID`; backend in `server/store/store.go` (interface, `Open`), `server/store/memory.go` (the only backend; a planned prefix such as `postgresql://` returns `NotBuiltError`, any other setting `ErrUnknown`) |
 | Relay | `server/relay.go`: `relayStream`, `routePush`, `streamLeg`, `awaitAccept`, `splice`, `relayUDP` |
 | UDP | `server/udp.go` `serveUDP` (probe, discovery, relay); `server/udp_guard.go` `udpLimiter`; `server/discover.go` `discoverUDP` |

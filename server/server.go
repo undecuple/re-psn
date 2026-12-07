@@ -149,6 +149,7 @@ type client struct {
 	udpPort    uint16
 	localIP    [4]byte   // the client's own address, from its UDP probe
 	peerAuth   bool      // asked for PEER_KEY pushes (peerkey.go)
+	compatKey  string    // from SET_COMPAT_KEY; "" for none (compat.go)
 	sub        string    // the account of an accepted pass, counted in subConns (pass.go)
 	passScopes uint8     // scopes of the accepted pass
 	passExp    int64     // its expiry, Unix seconds
@@ -604,6 +605,8 @@ func (s *Server) handle(c *client, t byte, p []byte) {
 		rt, reply, out = s.peerAuth(c, req)
 	case msgGetCaps:
 		rt, reply = s.getCaps(c, req)
+	case msgSetCompatKey:
+		rt, reply = s.setCompatKey(c, req, r)
 	case msgHeartbeat:
 		// An optional body is the player's own last round trip: rtt_ms u16, 0xFFFF for unknown. It is reported by the
 		// player, not measured here, and is only displayed. Servers before this ignored any body; a HEARTBEAT without
