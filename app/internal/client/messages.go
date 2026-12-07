@@ -6,6 +6,10 @@ package client
 import (
 	"fmt"
 	"net/netip"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 // Hello is the HELLO request: who this player is and where it takes peer traffic.
@@ -219,8 +223,28 @@ func decodeRanking(d *decoder) Ranking {
 	return k
 }
 
+// CAPS bits this package names (docs/api.md, Capabilities); ignore the others.
+const (
+	CapRelay  = 1 << 5 // the server relays streams and datagrams for this player
+	CapNotice = 1 << 9 // the server sends NOTICE pushes to a client that asks with WantNotice
+)
+
+// GET_CAPS want bits: the optional pushes this client can read.
+const WantNotice = 1 << 0
+
+// Caps is the CAPS reply to GET_CAPS.
+type Caps struct {
+	Bits    uint32
+	Version string // the server's version text
+}
+
+func decodeCaps(d *decoder) Caps {
+	bits := d.u32()
+	return Caps{Bits: bits, Version: string(d.blob())}
+}
+
 // Push is a server-initiated event. It is one of *MemberJoined, *MemberLeft,
-// *Route, or *RawPush for the push types this package does not decode.
+// *Route, *Notice, or *RawPush for the push types this package does not decode.
 type Push interface{ push() }
 
 // MemberJoined (0xA1): a member joined a room this client is in.
@@ -247,6 +271,38 @@ type Route struct {
 // StreamRelay reports whether streams to the member go through the relay.
 func (r Route) StreamRelay() bool { return r.Flags&1 != 0 }
 
+// Notice (0xA9, only after GET_CAPS with WantNotice) is a short text from the server's operator, such as a warning
+// before a restart.
+type Notice struct {
+	Text    string    // printable text, at most 200 bytes; anything else the server sent is replaced (see cleanNotice)
+	Seconds uint32    // seconds until the server expects to stop, counted from Arrived; 0 when no time was given
+	Arrived time.Time // when this client read it
+}
+
+// StopsAt is when the server expects to stop, or the zero time when the notice gave no time.
+func (n Notice) StopsAt() time.Time {
+	if n.Seconds == 0 {
+		return time.Time{}
+	}
+	return n.Arrived.Add(time.Duration(n.Seconds) * time.Second)
+}
+
+// cleanNotice keeps a notice to what the server promises even if it sends more: valid UTF-8 with printable
+// characters only (anything else becomes U+FFFD), at most maxNotice bytes.
+func cleanNotice(b []byte) string {
+	s := strings.Map(func(r rune) rune {
+		if !unicode.IsPrint(r) {
+			return utf8.RuneError
+		}
+		return r
+	}, strings.ToValidUTF8(string(b), string(utf8.RuneError)))
+	for len(s) > maxNotice {
+		_, n := utf8.DecodeLastRuneInString(s)
+		s = s[:len(s)-n]
+	}
+	return s
+}
+
 // RawPush is a push this package does not decode (ROOM_DATA, ROOM_MSG, KICKED, STREAM_OFFER).
 type RawPush struct {
 	Type    byte
@@ -256,6 +312,7 @@ type RawPush struct {
 func (*MemberJoined) push() {}
 func (*MemberLeft) push()   {}
 func (*Route) push()        {}
+func (*Notice) push()       {}
 func (*RawPush) push()      {}
 
 func decodePush(t byte, p []byte) (Push, error) {
@@ -268,6 +325,9 @@ func decodePush(t byte, p []byte) (Push, error) {
 		out = &MemberLeft{Room: d.u64(), Member: d.u16(), Owner: d.u16()}
 	case typeRoute:
 		out = &Route{Room: d.u64(), UserID: d.u32(), Flags: d.u8()}
+	case typeNotice:
+		seconds := d.u32()
+		out = &Notice{Seconds: seconds, Text: cleanNotice(d.blob()), Arrived: time.Now()}
 	default:
 		return &RawPush{Type: t, Payload: append([]byte(nil), p...)}, nil
 	}

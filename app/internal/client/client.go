@@ -80,7 +80,8 @@ type Conn struct {
 	mu      sync.Mutex
 	waiting map[uint32]chan frame
 	queue   []Push
-	err     error // why the connection ended, once it has
+	notice  *Notice // the latest NOTICE push, see LastNotice
+	err     error   // why the connection ended, once it has
 
 	wake   chan struct{} // a push was queued
 	done   chan struct{} // the read loop ended
@@ -123,6 +124,17 @@ func newConn(nc net.Conn) *Conn {
 // the connection has ended and every queued push was received, or at Close.
 func (c *Conn) Events() <-chan Push { return c.events }
 
+// LastNotice returns the latest NOTICE push this connection read; Events delivers it too. Frames are read in order, so
+// once Caps returns it holds any notice the server sent before the CAPS reply.
+func (c *Conn) LastNotice() (Notice, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.notice == nil {
+		return Notice{}, false
+	}
+	return *c.notice, true
+}
+
 // Close ends the connection. Requests waiting for a reply return ErrClosed.
 func (c *Conn) Close() error {
 	var err error
@@ -157,6 +169,10 @@ func (c *Conn) dispatch(t byte, p []byte) error {
 		}
 		c.mu.Lock()
 		c.queue = append(c.queue, ev)
+		if n, ok := ev.(*Notice); ok {
+			kept := *n
+			c.notice = &kept
+		}
 		c.mu.Unlock()
 		select {
 		case c.wake <- struct{}{}:

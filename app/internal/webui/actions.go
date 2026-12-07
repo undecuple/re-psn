@@ -128,6 +128,7 @@ func (s *Server) actionRequest(w http.ResponseWriter, r *http.Request) error {
 			}
 		} else {
 			play.StatusFallback = snapshot.HTTPUnavailable
+			play.Notice = noticeOf(snapshot.Notice)
 			for _, room := range snapshot.Rooms.Rooms {
 				play.Rooms = append(play.Rooms, Room{strconv.FormatUint(room.ID, 10), q.Title, int(room.Cur), int(room.Max), []string{room.Owner}, ""})
 			}

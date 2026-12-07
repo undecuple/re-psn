@@ -355,11 +355,16 @@ func main() {
 	}
 	go func() { errc <- s.Serve(ln) }()
 	var serveErr error
+	clean := false
 	select {
 	case serveErr = <-errc:
 	case <-stop:
+		clean = true
 	}
 	logger.Info("stopping")
+	if clean { // tell the players who asked for notices before closing, for at most stopNoticeWait
+		s.stopNotice(stopNoticeWait)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	if err := s.Shutdown(ctx); err != nil {

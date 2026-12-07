@@ -9,6 +9,18 @@ All notable changes to this project are documented here. The format follows
 - Docs: the README, `docker/README.md`, the roadmap and the protocol page name 0.13.0 as the newest release and its image; the
   pages that said compatibility keys came "after 0.12.0" now say "from 0.13.0", and `docs/running.md` no longer claims the
   1 MiB/s relay default is far above what games need: no game has been measured against it.
+- Server: players can be warned before a restart. The admin API's write token can send every player a short notice
+  (`POST /admin/v1/notice`, text of at most 200 printable bytes and an optional number of seconds until the stop), and a
+  clean stop (SIGINT or SIGTERM) sends "Server stopping" before it closes the connections, waiting at most 2 seconds. The
+  log gives the length of a notice, never its text.
+- Protocol: a new NOTICE push (0xA9) and CAPS bit 9. A client asks for notices with a new optional `want` field in
+  GET_CAPS; a client that does not ask, which includes every older client, is sent nothing new. See
+  `docs/protocol.md` section 6.6.
+- C client: `PSNR_WANT_NOTICE`, `PSNR_CAP_NOTICE`, `PSNR_NOTICE` and `psnr_notice_parse` read notices.
+- App: the Go client can send GET_CAPS (`Conn.Caps`) and reads notices; a check that uses a game connection now asks for
+  them, and the Play page shows the server's current notice as a banner. A check that reads a working status URL opens no
+  game connection, so it shows no notice.
+
 ## [0.13.0] - 2026-12-08
 
 Summary: Games can now keep players of different builds or mods apart: a game sends a compatibility key, and rooms match only players with the same key (older clients keep working, in rooms without a key). Two new server settings: `-relay-rate` caps relay bandwidth per stream and per player (1 MiB/s by default, a generous bound chosen without measuring any game) and `-relay-rate-total` caps all relay traffic together (off by default), and `-db file:PATH` keeps the leaderboards in a file across restarts (the default stays in memory). Two things to know about the score file: it holds the online IDs players chose, their score comments and times, so keep it as private as your logs; and on Windows a save fails while another program, such as a backup tool or virus scanner, holds the file open, so the server may log repeated save warnings (each failed save keeps the old file and is retried 30 seconds later). There is a new guide for adding re-psn to a ps3recomp port, and the README links the project's public test server, re:psn official.

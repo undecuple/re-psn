@@ -98,7 +98,7 @@ The first column is the type byte. Replies are listed in [4.2](#42-replies).
 | 0x01 | HELLO | `comm_id [12]` `online_id [16]` `p2p_port u16` | HELLO_ACK |
 | 0x02 | HEARTBEAT | optional `rtt_ms u16` | none |
 | 0x03 | PEER_AUTH | none | OK |
-| 0x04 | GET_CAPS | none | CAPS |
+| 0x04 | GET_CAPS | none, or `want u32` | CAPS |
 | 0x05 | AUTH | `version u8` `pass blob` | OK |
 | 0x06 | SET_COMPAT_KEY | `key blob` | OK |
 | 0x10 | CREATE_ROOM | `max u8` `flags u32` `external blob` `internal blob` `member_data blob` | ROOM_JOINED |
@@ -170,8 +170,10 @@ Sent by the server with no request. They carry no `req`.
 | 0xA6 | STREAM_OFFER | `stream_id u32` `from_user u32` `vport u16` | 10 |
 | 0xA7 | ROUTE | `room_id u64` `user u32` `flags u8` | 13 |
 | 0xA8 | PEER_KEY | `room_id u64` `user u32` `key [16]` | 28 |
+| 0xA9 | NOTICE | `seconds u32` `text blob` | 6 + text (7 to 206) |
 
-ROUTE `flags` bit 0: a stream to that user goes through the relay. Types 0xA0 and 0xA9 to 0xAF are unassigned. A client
+ROUTE `flags` bit 0: a stream to that user goes through the relay. NOTICE is sent only to a client that asked for it
+([6.6](#66-notice-0xa9)). Types 0xA0 and 0xAA to 0xAF are unassigned. A client
 SHOULD treat any type from 0xA0 to 0xAF as a push with no `req`, and any other type as a reply with one.
 
 ### 4.4 Type map
@@ -184,7 +186,7 @@ SHOULD treat any type from 0xA0 to 0xAF as a push with no `req`, and any other t
 | 0x30 to 0x31 | stream legs |
 | 0x81, 0x8F | HELLO_ACK, ERROR |
 | 0x90 to 0x97 | room, caps and stream replies |
-| 0xA1 to 0xA8 | pushes |
+| 0xA1 to 0xA9 | pushes |
 | 0xB0 to 0xB1 | score replies |
 
 A request type the server does not know, and a reply or push type sent to it as a request, gets ERROR 1 after HELLO and
@@ -265,8 +267,15 @@ Before HELLO, HEARTBEAT gets ERROR 7 like any other request (in connect mode too
 
 ### 6.3 GET_CAPS (0x04)
 
-Allowed after HELLO, and in connect mode before AUTH. Reply CAPS: `bits u32`, `version blob`. `version` is the server's
-software version text (here `0.13.0`).
+Allowed after HELLO, and in connect mode before AUTH. Request after `req`: nothing, or `want u32`. Reply CAPS: `bits u32`,
+`version blob`. `version` is the server's software version text (here `0.13.0`).
+
+`want` says which optional pushes the client can read. Bit 0 (0x01) asks for NOTICE pushes ([6.6](#66-notice-0xa9)); the
+other bits are reserved, a client MUST send them clear and a server MUST ignore them. A GET_CAPS with `want` sets the
+connection's choice, so a later one with bit 0 clear turns notices off again. A GET_CAPS without it (4 payload bytes)
+leaves the choice as it was; a new connection starts with no optional pushes. Bytes after `want` are ignored. The field
+is newer than GET_CAPS: a server from 0.13.0 or before ignores it, as it ignores trailing bytes on any request (section
+3), and sends no NOTICE.
 
 | Bit | Value | Name | Set when |
 |---|---|---|---|
@@ -279,9 +288,11 @@ software version text (here `0.13.0`).
 | 6 | 0x40 | discover | `-discover` |
 | 7 | 0x80 | pass needed for relay | `-relay`, `-require-pass relay`, the title is not in `-no-peer-titles` and its `-title-rules` entry sets neither `peer` nor `relay` false |
 | 8 | 0x100 | compatibility keys | always (from 0.13.0): SET_COMPAT_KEY is understood and rooms are matched by key, see [7.5](#75-compatibility-keys) |
+| 9 | 0x200 | notice | always (after 0.13.0): the server sends NOTICE to a client that sets `want` bit 0 |
 
 Bit 7 needs `-relay` as well as `-require-pass relay`. Under connect mode, before AUTH, `bits` is 0x80 or 0 and the
-version blob is empty; the whole set is returned after AUTH. A server with no optional settings answers 0x11F.
+version blob is empty; the whole set is returned after AUTH. A server with no optional settings answers 0x31F. A `want` sent before AUTH is kept for after it: if it sets
+bit 0 and a notice is kept, the first AUTH that is accepted sends that notice immediately before its OK.
 
 Only bit 5 says whether this player can use the relay now. A client MUST NOT treat any capability bit, or an ERROR 1 in
 answer to GET_CAPS, as proof of anything: both can be forged on a plain TCP connection.
@@ -323,6 +334,45 @@ connection and the reply to the third is not guaranteed; a good AUTH resets the 
 replaces the first pass's scopes and expiry.
 
 The pass format and its checks are in [section 14.3](#143-the-sign-in-pass).
+
+### 6.6 NOTICE (0xA9)
+
+A push with a short text from the server's operator, such as a warning before a restart. New after 0.13.0; CAPS bit 9
+says the server has it.
+
+```text
+A9 | u16 length | seconds u32 | text blob
+```
+
+- `seconds`: how long until the server expects to stop, counted from when the server sent the push; 0 when the notice
+  gives no time. At most 86400.
+- `text`: 1 to 200 bytes of UTF-8. Every character is printable: a letter, mark, number, punctuation, symbol or the ASCII
+  space (U+0020). Control characters (including line breaks and tabs), format characters (including direction overrides
+  and zero-width characters) and every other space are refused when the operator sets the notice. The payload is 7 to 206
+  bytes.
+
+Rules:
+
+- A server MUST NOT send NOTICE to a connection that has not set `want` bit 0 in GET_CAPS ([6.3](#63-get_caps-0x04)), or
+  that cleared it again. A client from before NOTICE never sets it, so it is never sent one.
+- A server sends NOTICE only to a registered player: under connect mode, not before AUTH is accepted. A client that set
+  `want` bit 0 before AUTH while a notice is kept is sent it immediately before the OK to its first accepted AUTH, with
+  the seconds left (rounded up); a refresh sends nothing.
+- The server keeps the latest notice: until its stop time when `seconds` is not 0, or for 10 minutes otherwise. A client
+  that sets `want` bit 0 while one is kept is sent it, with the seconds left (rounded up), immediately before the CAPS
+  reply, on every such GET_CAPS. A client that has read the CAPS reply has therefore read that notice. A new notice
+  replaces the kept one; there is no way to withdraw one other than to send another.
+- On a clean stop (SIGINT, or SIGTERM where the system has it) the reference server sends `Server stopping` with `seconds`
+  0 to every player who asked, waits until those frames are written or 2 s have passed, and then closes every connection
+  as [running.md](running.md#stopping-and-replacing) describes. The notice is best effort: a slow reader can miss it, and
+  a crash or a stop by any other means sends none.
+- A client SHOULD treat a notice as untrusted text: show it as text only, never as markup or a command, and check the
+  length and character rules again. A client MAY show the latest notice until it reads another or the connection closes,
+  and MAY treat a repeated identical notice as one.
+- A server logs the length of a notice, never its text.
+
+The [admin API](admin-api.md#notices) sends a notice (`POST /admin/v1/notice`). There is no request on the game
+protocol to send one.
 
 ## 7. Rooms
 
@@ -635,6 +685,7 @@ being exactly these.
 | `comm_id`, `online_id` | 12, 16 |
 | AUTH pass | 1 to 2048 |
 | Compatibility key | 1 to 64 |
+| NOTICE text | 1 to 200 |
 | Frame before sign-in (connect mode) | 2055 |
 | UDP read buffer | 65536 |
 | Largest relayed payload, IPv4 | 65490 |
@@ -657,6 +708,7 @@ being exactly these.
 | Unsigned connections (connect mode) | 64 total, 4 per address |
 | Connections per account | 2 (`-pass-max-conns-per-sub`) |
 | Reported round trip | kept up to 60000 ms, shown for 3 min |
+| Notice | `seconds` at most 86400; one without a stop time kept for 10 min; the stop notice waits at most 2 s |
 | Stream accept wait | 10 s |
 | Stream idle | 600 s (`-relay-idle`), write stall 30 s |
 | UDP rate | 1000 a second per source and burst (`-max-udp-rate`), 4096 tracked sources |
@@ -680,8 +732,10 @@ being exactly these.
    `psnr_ranking_parse` and `psnr_caps_parse`) return failure when bytes follow the last entry, so a server MUST NOT grow
    those replies without a capability bit a client has to ask for. This was read from `client/psnr.c`, not run
    (untested).
-6. **Flags and bits.** Ignore the ones you do not know. HELLO_ACK bits 4 to 7, ROUTE bits 1 to 7 and CAPS bits 9 and up
-   are reserved. CAPS bit 8 and SET_COMPAT_KEY came in 0.13.0, without a protocol version change, as point 3 allows.
+6. **Flags and bits.** Ignore the ones you do not know. HELLO_ACK bits 4 to 7, ROUTE bits 1 to 7, CAPS bits 10 and
+   up and GET_CAPS `want` bits 1 and up are reserved. CAPS bit 8 and SET_COMPAT_KEY came in 0.13.0, without a protocol
+   version change, as point 3 allows. CAPS bit 9 (notice) is new after 0.13.0, and so are the GET_CAPS `want` field and
+   the NOTICE push: a server from 0.13.0 or before ignores `want` and never sends NOTICE.
 7. **Names are title-scoped.** Two titles never see each other's rooms or boards.
 8. The release marks in api.md ("0.3 on", "after 0.4") name released versions of this server, not protocol numbers.
 
@@ -800,6 +854,8 @@ sequence number or nonce inside the tagged data and drop repeats. Direct TCP str
   learns who to connect to; a player who does not want a peer to learn their address SHOULD NOT join a room with them.
 - A relay stream that is open when a pass lapses or an account is revoked is closed by the server, but it can carry
   data until the server notices, at the latest 60 s after `exp`.
+- A NOTICE says nothing about who wrote it. Anyone who can alter the connection, or a forged server, can send any text
+  in one, so a client shows it as text and acts on nothing in it ([6.6](#66-notice-0xa9)).
 
 ## 15. Conformance
 
@@ -827,12 +883,13 @@ in-process server.
 
 | Area | Tests |
 |---|---|
-| Native C client against the server | `TestCClient`, `TestCClientReportsRTT`, `TestCClientAuth`, `TestCClientConnectWait`, `TestCClientStreamDeadline`, `TestCClientRelayPair` |
+| Native C client against the server | `TestCClient`, `TestCClientReportsRTT`, `TestCClientAuth`, `TestCClientConnectWait`, `TestCClientStreamDeadline`, `TestCClientRelayPair`, `TestCClientNotice` |
 | Go client: rooms, scores, errors, route | `TestConformanceRoomsAndScores`, `TestConformanceRelayRoute`, `TestConformanceErrors`, `TestConformanceHeartbeatReportsRTT`, `TestHelloChecksFieldsBeforeSending`, `TestDecodeTruncatedPush` |
 | Go client: AUTH | `TestAuthConnectMode`, `TestAuthRefusals`, `TestAuthRelayOnlyMode`, `TestAuthOldServerAnswersBadRequest`, `TestAuthTokenOptional` |
 | HELLO and names | `TestSecondHelloRefused`, `TestSameAddr`, `TestSameNetworkNeedsIPv4`, `TestIPv6NameNotTakenFromAnotherAddress`, `TestEndpointIPv6PlayersNotSameLAN`, `TestRelayStreamIPv6Viewer` |
 | Capabilities | `TestCapsDefault`, `TestCapsRelayDiscoverAndNoPeer`, `TestCapsNeedsHello`, `TestCapsOnlyOnRequest` |
 | Rooms: compatibility keys | `TestCompatKeyCapBit`, `TestCompatKeySearchAndJoin`, `TestCompatKeyBeforeRoomFull`, `TestCompatKeyJoinByCode`, `TestCompatKeyBounds`, `TestCompatKeyOldClientUnchanged`, `TestCompatKeyStatus`; the C client's `psnr_set_compat_key` in `TestCClient` |
+| Notices | `TestNoticeOnlyToClientsThatAsked`, `TestNoticeWantBitCanBeCleared`, `TestNoticeRepeatedToLateAsker`, `TestNoticeBounds`, `TestNoticeWaitsForSignIn`, `TestStopNoticeBeforeShutdown`, `TestStopNoticeIsBounded`, `TestStopSignalSendsNotice`, `TestNoticeTextNeverLogged`, `TestAdminNotice`, `TestAdminNoticeNeedsActions`; Go client `TestConformanceNotice`, `TestDecodeNotice`, `TestCleanNotice` |
 | Heartbeat and reported round trip | `TestHeartbeatReportsRTT`, `TestReportedRTTGoesStale` |
 | Rooms: limits and sizes | `TestBlobLimit`, `TestPlayerRoomLimit`, `TestSetRoomDataReplyLimit`, `TestJoinReplyLimitJoinRoom`, `TestJoinReplyLimitByCode`, `TestJoinReplyLimitRejoin`, `TestJoinedSizeMatchesReply`, `TestSearchReplyFitsPacket`, `TestSearchFirstEntryTooBig` |
 | Rooms: kick, access and codes | `TestRoomKick`, `TestRoomKickDispatchOrder`, `TestInviteOnlyRoom`, `TestRoomAccessErrors`, `TestCodeGuessesCloseTheConnection`, `TestCodeLeavesWithTheRoom`, `TestCodeShape`, `TestCodeMissesCountByAddressAcrossConnections`, `TestAddressCodeMissesExpireWithTheWindow`, `TestAddressCodeMissesAreForgotten` |
@@ -905,6 +962,14 @@ A heartbeat reporting 35 ms:
 
 ```text
 02 0006 00000002 0023
+```
+
+A GET_CAPS with `req` 3 that asks for notices, then a NOTICE `Restart in 5 min` (16 bytes) with `seconds` 300, sent before
+the CAPS reply:
+
+```text
+04 0008 00000003 00000001
+a9 0016 0000012c 0010 5265737461727420696e2035206d696e
 ```
 
 An ERROR 5 in answer to a LEAVE_ROOM with `req` 9:

@@ -86,7 +86,28 @@ type Play struct {
 	StatusFallback bool   `json:"status_fallback"` // the status URL failed and the game connection answered instead
 	Unlisted       int    `json:"unlisted"`        // unlisted rooms counted without names; only a status page reports it (see Source)
 	Kind           string `json:"kind"`            // why a failed check failed: "refused", "timeout", "status" or "other"
+
+	Notice *ServerNotice `json:"notice"` // the server's notice at the last check, such as a restart warning; null for none
 }
+
+// ServerNotice is a notice the game server sent during a check: its text and, when it gave one, when it expects to stop.
+type ServerNotice struct {
+	Text    string `json:"text"`
+	StopsAt int64  `json:"stops_at"` // Unix milliseconds; 0 when the server gave no time
+}
+
+// noticeOf is the banner for a check's notice, or nil.
+func noticeOf(n *client.Notice) *ServerNotice {
+	if n == nil || n.Text == "" {
+		return nil
+	}
+	out := &ServerNotice{Text: n.Text}
+	if at := n.StopsAt(); !at.IsZero() {
+		out.StopsAt = at.UnixMilli()
+	}
+	return out
+}
+
 type Grant struct {
 	Active  bool   `json:"active"`
 	TitleID string `json:"title_id"`

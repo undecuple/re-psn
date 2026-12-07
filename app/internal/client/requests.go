@@ -21,6 +21,18 @@ func (c *Conn) Hello(ctx context.Context, h Hello) (HelloAck, error) {
 	return finish(op, d, decodeHelloAck(d))
 }
 
+// Caps sends GET_CAPS with the want bits (WantNotice, or 0 for none) and returns the server's capabilities. A server
+// from before GET_CAPS answers ErrBadRequest; one from before the want field ignores it. A notice that is current when
+// the client asks arrives before the reply, so LastNotice already has it when Caps returns.
+func (c *Conn) Caps(ctx context.Context, want uint32) (Caps, error) {
+	const op = "get caps"
+	d, err := c.call(ctx, op, typeGetCaps, typeCaps, func(e *encoder) { e.u32(want) })
+	if err != nil {
+		return Caps{}, err
+	}
+	return finish(op, d, decodeCaps(d))
+}
+
 // AuthReply is the OK reply to AUTH.
 type AuthReply struct {
 	// Token is the UDP token the server issued when it accepted the pass under -require-pass connect. It is only

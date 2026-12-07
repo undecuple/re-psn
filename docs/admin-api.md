@@ -5,7 +5,7 @@
 
 The admin API runs on a separate listener from the [status page](running.md). Operators can read aggregate server state
 with the read token. Optional moderation uses a separate write token, which can also list connected players (with
-their names and addresses) and active bans.
+their names and addresses) and active bans, and send players a notice.
 
 ## Turning it on
 
@@ -90,15 +90,38 @@ target and expiry as Unix seconds. An address target is an IPv4 address or an IP
 for example `2001:db8:1:2::/64`. The server atomically replaces the file when it saves a ban or unban, reads it on
 startup and reloads it on `SIGHUP`. Expired records are ignored. Action logs include the kind and a short opaque ID.
 
+## Notices
+
+With moderation enabled, the write token can also send every player a short notice, for example before a restart:
+
+```sh
+curl -sS -H "Authorization: Bearer $(cat write.token)" -H 'Content-Type: application/json' \
+  -d '{"text":"Server restarting in 5 minutes for an update","seconds":300}' http://127.0.0.1:9000/admin/v1/notice
+```
+
+| Request | JSON body or response |
+|---|---|
+| `POST /admin/v1/notice` | `text`: 1 to 200 bytes of UTF-8, printable characters only (no line breaks, tabs, other control or format characters, or spaces other than the plain space). `seconds`: optional, an integer from 0 to 86400, how long until you expect to stop the server; 0 or absent means no time. The answer is `200` with `{"schema":1,"sent":N}`, the number of players it was sent to. |
+
+The server sends the notice at once to every signed-in player whose client asked for notices; an older client never
+asks and is sent nothing, so `sent` can be lower than the number of players. It keeps the latest notice until the stop
+time, or for 10 minutes without one, and sends it to a player who asks in that time. A new notice replaces the old
+one; there is no way to withdraw a notice except to send another. The notice does not stop the server: stop it as
+usual when the time comes, and on that clean stop the server sends its own `Server stopping` notice first (see
+[running.md](running.md#stopping-and-replacing)). The log line `notice sent` gives the text's length in bytes, the
+seconds and the player count, never the text. A text or `seconds` outside the rules, an unknown field or a body that
+is not one JSON object gets `400`; a read token gets `403`, a method other than `POST` `405`. The wire format is in
+[protocol.md](protocol.md#66-notice-0xa9).
+
 ## How it refuses
 
 - A request without a recognized token gets the same `401` for any path. The read token can use `GET` or `HEAD` for
   state. The write token can use the methods in the moderation table when moderation is enabled. A read token gets
-  `403` on the connections, bans and unban paths when enabled. With moderation off, a read token gets `404` on `GET`
+  `403` on the connections, bans, unban and notice paths when enabled. With moderation off, a read token gets `404` on `GET`
   and `HEAD` and `403` on `POST` for those paths.
 - A failure costs the client a growing delay (100 ms, doubling, up to 5 s) before the answer, keyed by IPv4 address or IPv6
   `/64`, in a table of fixed size. With no `Origin` header and an acceptable `Host`, a recognized token is never delayed
-  or counted as a failure. On the connections, bans and unban paths, an unsupported method with the write token gets
+  or counted as a failure. On the connections, bans, unban and notice paths, an unsupported method with the write token gets
   `405`. Other refusals for token scope or method get `403`.
 - Each refusal writes one log line with the socket's remote address and a fixed reason, and nothing the client wrote:
 

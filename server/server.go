@@ -48,6 +48,7 @@ const (
 
 type Server struct {
 	moderation         *moderation // set by the admin listener when actions are enabled; guarded by mu (moderation.go)
+	notice             *notice     // the latest operator notice, repeated to players who ask for notices; guarded by mu (notice.go)
 	log                *slog.Logger
 	relay              bool                       // -relay: carry traffic for players who can't reach each other (relay.go)
 	relayForce         bool                       // -relay-force: with relay, send every stream through it (a test aid)
@@ -157,6 +158,7 @@ type client struct {
 	localIP    [4]byte   // the client's own address, from its UDP probe
 	peerAuth   bool      // asked for PEER_KEY pushes (peerkey.go)
 	compatKey  string    // from SET_COMPAT_KEY; "" for none (compat.go)
+	wantNotice bool      // asked for NOTICE pushes with GET_CAPS (notice.go); under s.mu
 	sub        string    // the account of an accepted pass, counted in subConns (pass.go)
 	passScopes uint8     // scopes of the accepted pass
 	passExp    int64     // its expiry, Unix seconds
@@ -567,6 +569,7 @@ func (s *Server) handle(c *client, t byte, p []byte) {
 		case msgGetCaps:
 			s.mu.Lock()
 			if !c.outputClosed() {
+				readWant(c, r) // kept for after sign-in; no notice is sent before it
 				w := &writer{}
 				w.u32(req)
 				w.u32(s.preAuthCaps(c))
@@ -614,7 +617,7 @@ func (s *Server) handle(c *client, t byte, p []byte) {
 	case msgPeerAuth:
 		rt, reply, out = s.peerAuth(c, req)
 	case msgGetCaps:
-		rt, reply = s.getCaps(c, req)
+		rt, reply = s.getCaps(c, req, r)
 	case msgSetCompatKey:
 		rt, reply = s.setCompatKey(c, req, r)
 	case msgHeartbeat:

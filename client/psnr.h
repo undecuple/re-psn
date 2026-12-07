@@ -110,6 +110,7 @@ enum {
     PSNR_ROOM_MSG = 0xA4,       /**< push: a room message */
     PSNR_KICKED = 0xA5,         /**< push: this player was kicked from the room */
     PSNR_PEER_KEY = 0xA8,       /**< push: PEER_KEY (see PSNR_CAP_PEER_KEYS) */
+    PSNR_NOTICE = 0xA9,         /**< push: NOTICE, a short text from the operator (see psnr_notice_parse) */
 
     /** the relay (docs/api.md, "Relay") - request STREAM_CONNECT (see psnr_stream_connect) */
     PSNR_STREAM_CONNECT = 0x30,
@@ -842,7 +843,7 @@ int psnr_rank_next(psnr_cursor* c, psnr_rank* out);
 /**
  * @brief Capability report.
  *
- * Send PSNR_GET_CAPS (no body, after HELLO) with psnr_call; the reply is PSNR_CAPS, or a
+ * Send PSNR_GET_CAPS (after HELLO; no body, or the want field, see PSNR_WANT_NOTICE) with psnr_call; the reply is PSNR_CAPS, or a
  * PSNR_ERROR with PSNR_E_BAD_REQUEST from a server that predates it (treat that as "nothing reported").
  * A clear bit means the server does not offer the feature to this player; ignore bits you do not know. The
  * probe and relay bits are per title: a server can turn them off for a title (-no-peer-titles).
@@ -856,8 +857,48 @@ enum {
     PSNR_CAP_RELAY = 1u << 5,      /**< relay streams and datagrams for this player */
     PSNR_CAP_DISCOVER = 1u << 6,   /**< the server answers LAN discovery */
     PSNR_CAP_PASS_RELAY = 1u << 7, /**< the relay needs a sign-in pass (-require-pass relay); a hint, see psnr_auth */
-    PSNR_CAP_COMPAT_KEY = 1u << 8  /**< SET_COMPAT_KEY: rooms match only players with the same key (see psnr_set_compat_key) */
+    PSNR_CAP_COMPAT_KEY = 1u << 8, /**< SET_COMPAT_KEY: rooms match only players with the same key (see psnr_set_compat_key) */
+    PSNR_CAP_NOTICE = 1u << 9      /**< the server sends PSNR_NOTICE pushes to a client that asks with PSNR_WANT_NOTICE */
 };
+
+/**
+ * @brief GET_CAPS want bits: optional pushes this client can read.
+ *
+ * GET_CAPS may carry a 4-byte body, `want u32`, after the request id. A client sets PSNR_WANT_NOTICE in it to be sent
+ * PSNR_NOTICE pushes; without the body nothing changes, and a later GET_CAPS with the bit clear turns them off again.
+ * A server from before NOTICE ignores the body. Build it with psnr_put32:
+ *
+ *   uint8_t want[4]; psnr_put32(want, PSNR_WANT_NOTICE); psnr_call(c, PSNR_GET_CAPS, want, 4, &reply, 2000);
+ *
+ * If a notice is current when the client asks, the server sends it just before the CAPS reply, so it is already
+ * queued for psnr_poll when psnr_call returns.
+ */
+#define PSNR_WANT_NOTICE 1u
+
+/** @brief The longest NOTICE text, in bytes (200). */
+#define PSNR_NOTICE_MAX 200
+
+/** @brief A NOTICE push, decoded by psnr_notice_parse. */
+typedef struct {
+    uint32_t seconds;         /**< seconds until the server expects to stop; 0 when no time was given */
+    const uint8_t* text;      /**< UTF-8, not NUL-terminated; points into the message */
+    uint16_t text_len;        /**< length of text in bytes, 1 to PSNR_NOTICE_MAX */
+} psnr_notice;
+
+/**
+ * @brief Decodes a NOTICE push.
+ *
+ * NOTICE (0xA9) is a short text from the server's operator, such as "Server restarting in 5 minutes for an update",
+ * sent only to a client that set PSNR_WANT_NOTICE. The server sends 1 to PSNR_NOTICE_MAX bytes of UTF-8 with
+ * printable characters only, but the text comes from the network: check it again before showing it. Seconds counts
+ * from when the push arrived. The text "Server stopping" with seconds 0 is sent on a clean stop, just before the
+ * connection closes.
+ *
+ * @param m   The push.
+ * @param out Receives the decoded push; text points into m's data.
+ * @return 1 ok, 0 bad (short, an empty or too long text, bytes left over, or m is not a NOTICE).
+ */
+int psnr_notice_parse(const psnr_msg* m, psnr_notice* out);
 
 /** @brief A CAPS reply, decoded by psnr_caps_parse. */
 typedef struct {

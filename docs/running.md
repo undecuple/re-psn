@@ -63,7 +63,7 @@ docker compose -f docker/docker-compose.yml up -d
 | `-discover` | off | Answer LAN discovery broadcasts on the game UDP port, from private-network senders only. See [Finding a server on the LAN](connecting.md#finding-a-server-on-the-lan). With it off, a discovery packet is treated like any other unknown UDP packet. |
 | `-admin` | none (off) | **Experimental.** An admin API on its own address. It needs `-admin-read-token-file`; an address that is not loopback also needs `-admin-tls-cert` and `-admin-tls-key`. It must differ from `-http`. See [admin-api.md](admin-api.md). |
 | `-admin-read-token-file` | none | File holding the admin read token: one line of at least 32 printable characters, mode 0600 (refused when group or others can read it, except on Windows). Read again on SIGHUP. Must differ from `-http-token`. |
-| `-admin-write-token-file` | none (actions off) | Separate file for the moderation token (`RE_PSN_ADMIN_WRITE_TOKEN_FILE`), at least 32 characters, mode 0600. Needs `-admin` and `-admin-ban-file`. Read again on SIGHUP. |
+| `-admin-write-token-file` | none (actions off) | Separate file for the moderation token (`RE_PSN_ADMIN_WRITE_TOKEN_FILE`), at least 32 characters, mode 0600. Needs `-admin` and `-admin-ban-file`. Read again on SIGHUP. The same token sends players a notice, such as a restart warning ([admin-api.md](admin-api.md#notices)). |
 | `-admin-ban-file` | none | Persistent ban file (`RE_PSN_ADMIN_BAN_FILE`), mode 0600. Create an empty file before first use. Needs `-admin-write-token-file`. Read again on SIGHUP. |
 | `-admin-tls-cert`, `-admin-tls-key` | none | Certificate and key for the admin listener (TLS 1.2 or newer, HTTP/1.1 only). Both or neither. |
 | `-medius` | off | Enable Medius compatibility. **No Medius protocol, profile or message is implemented** ([scope](medius-scope.md)): with it on, the server opens the Medius port and closes every connection to it without reading or writing, and logs a warning at start. It does not make any Medius title work. |
@@ -456,8 +456,11 @@ gets ERROR 6 (see [docs/api.md](api.md#leaderboards)); a player already on a boa
 
 ## Stopping and replacing
 
-SIGINT (Ctrl-C) or SIGTERM stops the server: it logs `stopping`, closes the game ports and the status page and exits 0.
-On Windows only Ctrl-C does.
+SIGINT (Ctrl-C) or SIGTERM stops the server: it logs `stopping`, sends a `Server stopping` notice to the players whose
+client asked for notices, waits until those are written or 2 s have passed, then closes the game ports and the status
+page and exits 0. A server with no such player does not wait. On Windows only Ctrl-C does. Older clients never ask and
+see only the connection close. To warn players some minutes ahead, send a notice through the admin API first
+([admin-api.md](admin-api.md#notices)), then stop the server when the time comes.
 
 `/healthz` on the opt-in status listener reports whether both game serving loops are active; it uses the same token
 check as the status page. Shutdown first marks the server unready, then closes accepted connections as well as the

@@ -941,3 +941,14 @@ test('buildWords shows the first 8 characters of a room compatibility key, and n
   assert.equal(ui.buildWords(undefined), '');
   assert.equal(ui.buildWords(42), '');
 });
+
+test('the server notice banner shows the text and the stop time, and nothing without a notice', () => {
+  const now = Date.UTC(2026, 0, 1, 12, 0, 0);
+  assert.equal(ui.noticeLine(null, now), '');
+  assert.equal(ui.noticeLine({text: ''}, now), '');
+  assert.equal(ui.noticeLine({text: 7}, now), '');
+  assert.equal(ui.noticeLine({text: 'Maintenance tonight', stops_at: 0}, now), 'Message from the server: Maintenance tonight');
+  const soon = ui.noticeLine({text: 'Server restarting in 5 minutes for an update', stops_at: now + 300000}, now);
+  assert.match(soon, /^Message from the server: Server restarting in 5 minutes for an update \(stopping about .+\)$/);
+  assert.equal(ui.noticeLine({text: 'Restarting', stops_at: now - 1}, now), 'Message from the server: Restarting (its stop time has passed)');
+});

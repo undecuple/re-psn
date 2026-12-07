@@ -402,6 +402,11 @@ h3{
   margin:1.5rem 0;
   background:var(--panel)
 }
+.server-notice{
+  border-left-color:var(--warn);
+  color:var(--strong);
+  overflow-wrap:anywhere
+}
 .callout strong{
   color:var(--strong)
 }

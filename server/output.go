@@ -79,6 +79,13 @@ func (c *client) outputClosed() bool {
 	return c.output.closed
 }
 
+// outputIdle reports whether every queued frame has been written, or the output is closed.
+func (c *client) outputIdle() bool {
+	c.output.mu.Lock()
+	defer c.output.mu.Unlock()
+	return c.output.closed || c.output.retained == 0
+}
+
 func (c *client) stopOutput() {
 	c.output.mu.Lock()
 	defer c.output.mu.Unlock()

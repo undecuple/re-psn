@@ -29,7 +29,8 @@ type Snapshot struct {
 	RTT             time.Duration // the HELLO round trip
 	Rooms           client.RoomList
 	Ranking         client.Ranking
-	RankErr         error // reading the board failed; the rooms are still good
+	RankErr         error          // reading the board failed; the rooms are still good
+	Notice          *client.Notice // the server's current notice, if it has one (a restart warning); nil for none
 }
 
 // Fetcher reads a Snapshot. NativeStatus uses configured HTTP or the game protocol; tests use a fake.
@@ -39,6 +40,9 @@ type Fetcher interface {
 
 // probeTitle is the communication ID used when no title is set: no real title has it, so it sees no game's rooms.
 const probeTitle = "RE-PSN-CHECK"
+
+// capsWait bounds the GET_CAPS a check sends to ask for notices, so a server that never answers it costs little.
+const capsWait = 500 * time.Millisecond
 
 // MaxRooms and MaxRows bound one refresh.
 const (
@@ -70,6 +74,18 @@ func (Protocol) Fetch(ctx context.Context, q Query) (Snapshot, error) {
 		return s, err
 	}
 	s.RTT = time.Since(start)
+	// Ask for notices, so a current one (such as a restart warning) is sent before the reply. An older server answers
+	// ERROR 1 or ignores the want field, and one that does not answer at all gets capsWait; either way the check goes on.
+	capsCtx, cancel := context.WithTimeout(ctx, capsWait)
+	_, err = c.Caps(capsCtx, client.WantNotice)
+	cancel()
+	if err == nil {
+		if n, ok := c.LastNotice(); ok {
+			s.Notice = &n
+		}
+	} else if ctx.Err() != nil {
+		return s, err
+	}
 	if q.Title == "" {
 		return s, nil
 	}
