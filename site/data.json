@@ -4,7 +4,7 @@
  "repository": "https://github.com/undecuple/re-psn",
  "go": "1.22",
  "status_counts": {
-  "available": 47,
+  "available": 48,
   "unverified": 3,
   "partial": 15,
   "in-progress": 0,
@@ -393,7 +393,7 @@
    "status": "available",
    "since": "0.2.0",
    "evidence": "server/relay.go, TestUDPRelay, TestStreamRelay, TestRoutePushOnJoin, lab/run.sh",
-   "note": "Upstream work. Uses the server's bandwidth; there is no per-player budget yet (net-guardrails).",
+   "note": "Upstream work. Uses the server's bandwidth, capped by -relay-rate and -relay-rate-total (net-relay-rate).",
    "status_label": "available",
    "status_class": "ok"
   },
@@ -417,7 +417,7 @@
    "status": "partial",
    "since": "0.4.0",
    "evidence": "server/udp_guard.go, server/udp.go, server/relay.go, TestUDPLimiter, TestUDPAdmissionRealPackets, TestUDPCountersStatsAuthenticationAndConcurrency, docs/udp-guardrails.md",
-   "note": "Initial packet limiter only: default 1000 packets/second with the same burst, configurable with -max-udp-rate and 0 for off; players behind one NAT share it. Per-player relay byte/datagram budgets, payload and TCP stream limits, failed-token blocking and UDP fuzz coverage remain planned. A larger token needs a protocol version bump.",
+   "note": "Initial packet limiter only: default 1000 packets/second with the same burst, configurable with -max-udp-rate and 0 for off; players behind one NAT share it. Relay byte caps are net-relay-rate. Payload limits, failed-token blocking and UDP fuzz coverage remain planned. A larger token needs a protocol version bump.",
    "status_label": "partial",
    "status_class": "warn"
   },
@@ -866,6 +866,18 @@
    "status_class": "ok"
   },
   {
+   "id": "net-relay-rate",
+   "area": "Network",
+   "feature": "Relay bandwidth caps",
+   "detail": "`-relay-rate` (`RE_PSN_RELAY_RATE`, default 1048576 bytes per second) caps each relay stream in each direction and each player's relayed datagrams; `-relay-rate-total` (`RE_PSN_RELAY_RATE_TOTAL`, 0 for no limit by default) caps the relay as a whole. Token buckets with a burst of one second's worth: a stream over a cap waits, a datagram over it is dropped. `/api/stats` reports both caps and the bytes they held back or dropped. Negative values stop the server at start.",
+   "status": "available",
+   "since": "main",
+   "evidence": "server/relay_rate.go, TestByteBucket, TestSpliceRelayRate, TestSpliceRelayRateTotalShared, TestUDPRelayRate, TestStatsRelayRate, TestRelayRateFlagsRefuseNegative",
+   "note": "A rate cap does not bound the monthly transfer total; watch relay_bytes.",
+   "status_label": "available",
+   "status_class": "ok"
+  },
+  {
    "id": "net-pass-relay",
    "area": "Network",
    "feature": "Sign-in passes for the relay",
@@ -1087,6 +1099,7 @@
    "status-server-state",
    "status-latency",
    "net-relay-force",
+   "net-relay-rate",
    "net-pass-relay",
    "net-pass-connect",
    "client-pass-auth",
@@ -1298,6 +1311,18 @@
    "variable": "RE_PSN_RELAY_IDLE",
    "default": "600",
    "description": "With -relay, close a relay stream after this many seconds with no bytes in either direction (0: never); not in v0.5.0"
+  },
+  {
+   "flag": "-relay-rate",
+   "variable": "RE_PSN_RELAY_RATE",
+   "default": "1048576",
+   "description": "With -relay, bytes per second each way through one relay stream, and through the relay from one player's datagrams; over it a stream is slowed and a datagram dropped (0: no limit); not in v0.12.0"
+  },
+  {
+   "flag": "-relay-rate-total",
+   "variable": "RE_PSN_RELAY_RATE_TOTAL",
+   "default": "0",
+   "description": "With -relay, bytes per second through the relay in total, streams and datagrams together (0: no limit); not in v0.12.0"
   },
   {
    "flag": "-relay-force",

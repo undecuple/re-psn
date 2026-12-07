@@ -577,7 +577,7 @@ turned off (`-no-peer-titles`, `-title-rules`), passes allow it (if required), t
 probed, and, unless `-udp-any-source`, the sender's source IPv4 address equals its TCP address. The forward is `PSNR 03
 from_user payload`, sent from the server's UDP port to the target's probe endpoint. An empty payload is forwarded as 9
 bytes. Drops are counted by reason: `malformed`, `relay_disabled`, `relay_no_pass`, `unauthorized`, `source_mismatch`,
-`write_error`, `rate_limit`, `source_capacity`, `discover_refused`.
+`relay_rate`, `write_error`, `rate_limit`, `source_capacity`, `discover_refused`.
 
 On IPv4 an UDP datagram holds at most 65507 bytes, so the largest payload a client can relay is 65490. A client SHOULD
 keep relayed datagrams well below the path's MTU.
@@ -780,8 +780,8 @@ The room code is 8 symbols of a 32-symbol alphabet and wrong guesses are limited
 DISCOVER answers only from private-range sources, only to a 64-byte request, and never with a larger reply, so it cannot
 be used to amplify traffic at a public address.
 
-Relayed datagrams and streams use the server's bandwidth; `-max-udp-rate`, `-relay-idle` and the stream write timeout
-bound it. The relay is off unless `-relay` is set.
+Relayed datagrams and streams use the server's bandwidth; `-relay-rate`, `-relay-rate-total`, `-max-udp-rate`,
+`-relay-idle` and the stream write timeout bound it. The relay is off unless `-relay` is set.
 
 ### 14.6 Peer keys
 

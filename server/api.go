@@ -76,11 +76,15 @@ type statsJSON struct {
 	Boards          []boardJSON  `json:"boards"`
 	UDPDrops        udpDropStats `json:"udp_drops"`
 	// The fields below are aggregate and carry no address or player. A client that does not know them ignores them.
-	Version     string       `json:"version"`
-	Relay       bool         `json:"relay"`
-	RelayBytes  uint64       `json:"relay_bytes"` // payload carried by the relay since start, not interface traffic
-	Limits      limitsJSON   `json:"limits"`
-	TCPRefusals refusalsJSON `json:"tcp_refusals"`
+	Version    string `json:"version"`
+	Relay      bool   `json:"relay"`
+	RelayBytes uint64 `json:"relay_bytes"` // payload carried by the relay since start, not interface traffic
+	// Relay payload a rate cap held back since start: stream bytes that waited before they were passed on (and were then
+	// carried, so they are in relay_bytes too), and datagram payload bytes that were dropped.
+	RelayThrottledBytes uint64       `json:"relay_throttled_bytes"`
+	RelayDroppedBytes   uint64       `json:"relay_dropped_bytes"`
+	Limits              limitsJSON   `json:"limits"`
+	TCPRefusals         refusalsJSON `json:"tcp_refusals"`
 
 	roomsFeed []byte // the /api/rooms body, encoded once per snapshot; built only with -public-rooms
 }
@@ -93,11 +97,19 @@ type limitsJSON struct {
 	MaxConnsPerAddr int `json:"max_conns_per_addr"`
 	MaxReqRate      int `json:"max_req_rate"`
 	MaxUDPRate      int `json:"max_udp_rate"`
+	RelayRate       int `json:"relay_rate"`       // bytes per second per relay stream direction and per player's relayed datagrams
+	RelayRateTotal  int `json:"relay_rate_total"` // bytes per second across all relay traffic
 
 	// With -title-rules: whether the file is loaded and the rules as written (peer, relay and the room limits apply; max_players is shown only).
 	TitleRulesState string          `json:"title_rules_state,omitempty"` // "loaded" or "reload_failed"
 	TitleRules      []titleRuleJSON `json:"title_rules,omitempty"`
 	TitleRulesShown []string        `json:"title_rules_shown_only,omitempty"` // fields read and shown but not applied: max_players
+}
+
+// limitsInForce is the limits part of /api/stats and the admin state, without the title rules. The caller holds s.mu.
+func (s *Server) limitsInForce() limitsJSON {
+	return limitsJSON{MaxRooms: s.maxRooms, MaxPlayerRooms: s.maxPlayerRooms, MaxConns: s.maxConns, MaxConnsPerAddr: s.maxPerAddr,
+		MaxReqRate: s.maxReqRate, MaxUDPRate: s.maxUDPRate, RelayRate: s.relayRate, RelayRateTotal: s.relayRateTotal}
 }
 
 // refusalsJSON counts TCP connections turned away since start.
@@ -208,9 +220,11 @@ func (s *Server) snapshot() statsJSON {
 		Version:     version,
 		Relay:       s.relay,
 		RelayBytes:  atomic.LoadUint64(&s.relayed),
-		Limits: limitsJSON{MaxRooms: s.maxRooms, MaxPlayerRooms: s.maxPlayerRooms, MaxConns: s.maxConns, MaxConnsPerAddr: s.maxPerAddr,
-			MaxReqRate: s.maxReqRate, MaxUDPRate: s.maxUDPRate},
+		Limits:      s.limitsInForce(),
 		TCPRefusals: refusalsJSON{Conns: atomic.LoadUint64(&s.refusedTotal), ConnsPerAddr: atomic.LoadUint64(&s.refusedConns), ReqRate: atomic.LoadUint64(&s.refusedReqRate)},
+
+		RelayThrottledBytes: atomic.LoadUint64(&s.relayThrottled),
+		RelayDroppedBytes:   atomic.LoadUint64(&s.relayDropped),
 	}
 	if ts := s.titleRules.Load(); ts != nil {
 		st.Limits.TitleRulesState = "loaded"

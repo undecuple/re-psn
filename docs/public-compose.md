@@ -50,7 +50,7 @@ Every setting has a short comment in the file. This is the reason for each.
 | `RE_PSN_HTTP` | `0.0.0.0:36101` inside the container | The status page lists every online ID. It must listen on all interfaces inside the container to be published, and the `ports` line puts it on the host's `127.0.0.1` only. |
 | `RE_PSN_HTTP_TOKEN` | from `re-psn.public.env` | It keeps other local users and other containers on the network out. The server has no `-http-token-file`, so the token is an environment variable, kept out of the compose file and out of git. |
 | `ports` | `36100` tcp and udp; `127.0.0.1:36101` | Nothing else is published: no admin API, no Medius port. |
-| `RE_PSN_RELAY` | `false` | No flag limits relay bandwidth, and a stream that keeps moving has no byte cap. Turn it on only when you can cap bandwidth outside the process. |
+| `RE_PSN_RELAY` | `false` | The relay uses your host's bandwidth. To turn it on, set `RE_PSN_RELAY_RATE_TOTAL` below your uplink or what your transfer allowance can carry, and keep `RE_PSN_RELAY_RATE` (1 MiB/s per stream direction and per player's datagrams by default); the commented lines in the file show both. |
 | `RE_PSN_DISCOVER` | `false` | LAN discovery has no use on the internet. |
 | `RE_PSN_MEDIUS` | `false` | No Medius protocol is implemented. |
 | `RE_PSN_MAX_CONNS` and the other limits | the defaults, written out | They control memory and work per source. They are not a flood defence ([udp-guardrails.md](udp-guardrails.md)). Written out so a change is visible in review. |
@@ -89,7 +89,7 @@ A pass proves an account signed in at your service. It does not authenticate the
 | TLS | The game port has no TLS and the server offers none. Tokens and names cross it in the clear. A TLS proxy would only front the status page, which stays on localhost. |
 | DDoS protection | The server limits connections, requests and UDP packets per source. That bounds memory and work, and does not protect a saturated link. That is your network's or provider's job. |
 | Moderation | Left off: the file sets no admin API. Kick and ban exist through the admin API with a write token and a ban file ([admin-api.md](admin-api.md#moderation-actions); first in v0.11.0). Without them you can restart the server, set limits or firewall an address. |
-| A relay bandwidth cap | No setting exists. Cap it at your provider or with traffic shaping, and watch `relay_bytes` in `/api/stats`, before you set `RE_PSN_RELAY`. |
+| A relay total cap | `RE_PSN_RELAY_RATE_TOTAL` is 0 (no limit) by default, because the right value depends on your host. Set it when you set `RE_PSN_RELAY`, and watch `relay_bytes` and `relay_throttled_bytes` in `/api/stats`. A rate cap does not bound the monthly total. |
 | A log file and volume | Logs go to stdout and the driver rotates them. A log file needs a volume and logrotate. Choose that only if a tool such as [fail2ban](fail2ban.md) must read a file. |
 | `-trusted-proxies`, PROXY protocol | Only with a proxy you run, and UDP is never proxied. See [public-server.md](public-server.md#network). |
 | `-udp-any-source` | It weakens the check against spoofed UDP probes. |

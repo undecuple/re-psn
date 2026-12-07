@@ -4159,8 +4159,9 @@ JSON (built at most once a second), and `/healthz` answers 200 `ok` or 503. Keys
 | `rooms[].verified` | members whose probe was accepted; lower than the member count means a probe never arrived or was refused |
 | `rooms[].rtt_ms[]` | `null` when a client never called `psnr_report_rtt(c, 1)` or the value is older than 3 minutes |
 | `verified_players` | the same count across the server |
-| `udp_drops` | counters: `rate_limit`, `source_capacity`, `malformed`, `unauthorized`, `source_mismatch`, `relay_disabled`, `write_error`, `discover_refused`, `relay_no_pass` |
+| `udp_drops` | counters: `rate_limit`, `source_capacity`, `malformed`, `unauthorized`, `source_mismatch`, `relay_disabled`, `write_error`, `discover_refused`, `relay_no_pass`, `relay_rate` |
 | `relay`, `relay_bytes` | whether a relay is on; relayed payload bytes (flat while you expect relay traffic means the data is direct or never wrapped) |
+| `relay_throttled_bytes`, `relay_dropped_bytes` | stream bytes a relay rate cap slowed, and datagram payload it dropped |
 | `tcp_refusals` | connection caps (`conns`, `conns_per_addr`, `req_rate`) |
 | `limits`, `version`, `uptime`, `clients`, `connections_total` | context |
 
@@ -4178,6 +4179,7 @@ curl -s http://127.0.0.1:$H/api/stats | grep -o '"udp_drops":{[^}]*}'
 | `malformed` | wrong magic, a short packet, an IPv6 source, a PUNCH sent to the server |
 | `relay_disabled` | a wrapped datagram sent to a server without `-relay`, or where either title opts out of the relay (`-no-peer-titles` or `-title-rules`) |
 | `relay_no_pass` | `-require-pass relay` and no relay-scope pass at one end |
+| `relay_rate` | the sender went over `-relay-rate`, or the relay over `-relay-rate-total`; send less, or ask the host to raise it |
 | `discover_refused` | a discovery request from a source the server will not answer |
 
 ### 16.6 A harness in Python

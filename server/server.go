@@ -62,6 +62,10 @@ type Server struct {
 	subConns           map[string]int             // connections per account, under mu
 	noPeer             map[string]bool            // -no-peer-titles: communication IDs of titles that use no peer traffic (title_peer.go)
 	relayIdle          time.Duration              // -relay-idle: close a relay stream with no bytes either way for this long (0: never)
+	relayRate          int                        // -relay-rate: bytes per second per stream direction, and per player's relayed datagrams (0: no limit; relay_rate.go)
+	relayRateTotal     int                        // -relay-rate-total: bytes per second across all relay traffic (0: no limit)
+	relayTotal         *byteBucket                // the -relay-rate-total bucket; nil for no limit
+	relayDatagramShare *byteBucket                // datagrams' share of -relay-rate-total, half of it; nil for no limit
 	lanPublic          [4]byte                    // -lan-public-addr: address announced for LAN members to viewers outside the LAN (zero: off)
 
 	titleRules atomic.Pointer[titleRulesState] // -title-rules: peer, relay and room limits applied, max_players only shown; nil without the flag (title_rules.go)
@@ -125,6 +129,9 @@ type Server struct {
 	nextStream uint32
 	relayed    uint64 // bytes carried by the relay (atomic)
 
+	relayThrottled uint64 // stream bytes held back by a relay rate cap before they were passed on (atomic)
+	relayDropped   uint64 // datagram payload bytes dropped by a relay rate cap (atomic)
+
 	refusedConns   uint64 // connections refused for too many from one address (atomic)
 	refusedTotal   uint64 // connections refused because -max-conns were open (atomic)
 	refusedReqRate uint64 // connections closed for sending requests too fast (atomic)
@@ -173,6 +180,8 @@ type client struct {
 	gateUntil  time.Time // close the connection at this time unless a refresh AUTH moved it; zero: never
 	rooms      map[uint64]*room
 	output     clientOutput
+
+	relayBucket *byteBucket // -relay-rate for the datagrams this player sends through the relay; made on first use, under s.mu
 }
 
 type push struct {
@@ -203,6 +212,7 @@ func NewServer(maxRooms int, verbose bool) *Server {
 		maxPlayerRooms: 8,
 		maxConns:       defaultMaxConns,
 		relayIdle:      defaultRelayIdle,
+		relayRate:      defaultRelayRate,
 		maxPerAddr:     32,
 		maxReqRate:     200,
 		maxUDPRate:     defaultUDPRate,

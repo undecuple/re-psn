@@ -50,7 +50,8 @@ See [docs/running.md](docs/running.md) for the flags.
   share the allowance; `-max-udp-rate 0` disables it. Aggregate drop counters add no source labels. This does not
   bound relay bytes or protect a saturated network link; see [UDP guardrails](docs/udp-guardrails.md). A relay
   stream (TCP) is closed after `-relay-idle` seconds (default 600) with no bytes either way, and a write that a peer does
-  not read is dropped after 30 seconds; a stream that keeps moving bytes has no byte cap.
+  not read is dropped after 30 seconds. Relay bytes are capped by `-relay-rate` (each stream direction and each player's
+  relayed datagrams, 1 MiB/s by default) and `-relay-rate-total` (the whole relay, off by default).
 - `-http-token` protects the status page, `/api/stats` and `/healthz`, and `/api/rooms` unless `-public-rooms` is on.
 - A UDP probe or relayed datagram must come from the player's TCP address, so a stolen token or a forged source can't
   point other players' traffic at a third party. It can't stop someone who sends from the player's own address, and it
