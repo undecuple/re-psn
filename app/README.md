@@ -20,6 +20,7 @@ host component. See the [client guide](../docs/client-ui.md) for normal operatio
 - [The terminal UI](#the-terminal-ui)
 - [Optional native HTTP status](#optional-native-http-status)
 - [Starting from the desktop](#starting-from-the-desktop)
+- [Add-server links](#add-server-links)
 - [The check command](#the-check-command)
 - [Saved servers file](#saved-servers-file)
 - [Games file](#games-file)
@@ -37,6 +38,7 @@ The app is its own Go 1.26 module, `github.com/undecuple/re-psn/app`. The game s
 | `internal/desktop/` | Browser dispatch through a private temporary HTML launch file; advanced Linux terminal launch |
 | `internal/host/` | Explicit lifecycle control of this app's own server child |
 | `internal/appinstance/` | Per-settings ownership and authenticated reopening of a running UI |
+| `internal/addlink/` | Checks `re-psn://add` links before they fill in the Add server form |
 | `internal/client/` | The game protocol client and real-server conformance tests |
 | `internal/config/` | Per-user INI settings that preserve unknown keys/comments |
 | `internal/tui/` | Bubble Tea terminal views and shared profile session |
@@ -194,6 +196,58 @@ re-psn-app ui --no-open --url-file /private/new-launch-link.txt
 
 The output file must be new and contains a short-lived private launch link. Protect it; ordinary diagnostics print
 only the token-free loopback base. [Client UI](../docs/client-ui.md) covers reopen, shutdown and troubleshooting.
+
+## Add-server links
+
+A website can offer a link that adds a server to your Saved servers:
+
+```text
+re-psn://add?server=play.example.org&port=36100&name=Friends
+```
+
+Clicking it starts the app, or the one already running, with the **Add server** form on Play filled in and focused. In a
+Host only workspace, or on first run before you choose a workspace, the app only says that Saved servers are on the Play
+page; choose Play or Both and open the link again. No server or setting is saved, and nothing is checked or joined,
+until you press **Add server**; **Cancel** clears the form. The same works from a
+terminal:
+
+```sh
+re-psn-app open-url 're-psn://add?server=play.example.org'
+re-psn-app 're-psn://add?server=play.example.org'     # the link as the only argument, as a desktop handler passes it
+```
+
+A link is untrusted text from any web page, so the app reads it strictly and refuses anything else. A refused link opens
+the app with a note that a link was refused; the note never shows the link's text, nothing is saved or contacted, and the
+reason is written to standard error for a terminal. These are the rules:
+
+- `add` is the only action. There is no link that connects, joins a room, checks a server or changes a setting.
+- `server` (required) is a host name of letters, digits, dots and hyphens (at most 253 characters, 63 per label) whose
+  last label starts with a letter, or an IPv4 or IPv6 address. No user name, path, port inside it, odd address forms such
+  as `127.1` or `0x7f000001`, labels in hex or octal form. Percent-encoding is decoded first and the decoded value must follow the same rules.
+- `port` (optional, default 36100) is a number from 1 to 65535. `name` (optional) is up to 64 printable characters; without
+  it the form uses the host. No other settings, repeated settings, fragments or paths are accepted, and the whole link is at
+  most 2048 bytes.
+
+When the app is already running, the link goes to it over the same authenticated reopen exchange as a second launch: the
+request proof covers the link, the running app checks it again, and only the page opened by that new one-use launch link
+gets it. It is never stored.
+
+**Registering the link handler.** `install.sh --app` writes `~/.local/share/applications/re-psn.desktop` with
+`MimeType=x-scheme-handler/re-psn;` and `Exec="…/re-psn-app" %u`
+([`share/applications/re-psn.desktop`](share/applications/re-psn.desktop) is the same entry for packagers). If a browser
+does not offer to open the link, make the app the handler once:
+
+```sh
+xdg-mime default re-psn.desktop x-scheme-handler/re-psn
+```
+
+`install.ps1 -App` registers `HKCU\Software\Classes\re-psn` for the current user: `URL Protocol`, and
+`shell\open\command` set to `"…\re-psn-app.exe" open-url "%1"`.
+
+**Turning links off.** On Linux, install with `--no-links` (the desktop entry then has no `MimeType` line and passes no link to the app), or delete
+`~/.local/share/applications/re-psn.desktop`, and remove any `x-scheme-handler/re-psn` line from
+`~/.config/mimeapps.list`. On Windows, install with `-NoLinks`, which removes the key, or run
+`Remove-Item -Recurse HKCU:\Software\Classes\re-psn`.
 
 ## The check command
 

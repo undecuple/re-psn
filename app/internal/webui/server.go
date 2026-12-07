@@ -24,6 +24,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/undecuple/re-psn/app/framework"
+	"github.com/undecuple/re-psn/app/internal/addlink"
 	"github.com/undecuple/re-psn/app/internal/appinstance"
 	"github.com/undecuple/re-psn/app/internal/client"
 	"github.com/undecuple/re-psn/app/internal/config"
@@ -138,6 +139,8 @@ type Server struct {
 	authority, token string
 	bootstrap        string
 	bootstrapExpires time.Time
+	bootstrapAdd     *addlink.Offer // an add-server link for the page that opens the current bootstrap; memory only
+	bootstrapRefused bool           // the page that opens the current bootstrap is told a re-psn:// link was refused
 	reopenKey        string
 	servers          *serverStore
 	games            *gameStore
@@ -184,6 +187,26 @@ func (s *Server) Locator() appinstance.Locator {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return appinstance.Locator{Origin: "http://" + s.authority, Key: s.reopenKey, Profile: s.opts.ProfileDir, Binary: s.opts.ServerBinary}
+}
+
+// OfferRefused tells the page that opens the current launch link that a re-psn:// link was refused. The page shows a
+// fixed note; the link itself is never passed on. Call it before Serve.
+func (s *Server) OfferRefused() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.bootstrapAdd, s.bootstrapRefused = nil, true
+}
+
+// OfferAdd attaches an add-server link to the current launch link: the page that opens it gets the Add server form
+// filled in. Nothing is saved or contacted. Call it before Serve.
+func (s *Server) OfferAdd(o addlink.Offer) error {
+	if err := addlink.Check(o); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.bootstrapAdd, s.bootstrapRefused = &o, false
+	return nil
 }
 func (s *Server) settings() Settings {
 	v := s.file.Settings
@@ -372,14 +395,31 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 			fail(w, 405, "Use the native reopen action")
 			return
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, 1024)
+		r.Body = http.MaxBytesReader(w, r.Body, 4096)
 		var q struct {
 			Challenge string `json:"challenge"`
 			Proof     string `json:"proof"`
+			Add       string `json:"add"`
 		}
-		if decode(r, &q) != nil || len(q.Challenge) != 64 || !appinstance.Equal(q.Proof, appinstance.Proof(s.reopenKey, "request", q.Challenge)) {
+		// The proof covers the add-server link too, so only a process that can read the private reopen key can pass one.
+		err := decode(r, &q)
+		signed := q.Challenge
+		if q.Add != "" {
+			signed += "\n" + q.Add
+		}
+		if err != nil || len(q.Challenge) != 64 || !appinstance.Equal(q.Proof, appinstance.Proof(s.reopenKey, "request", signed)) {
 			fail(w, 401, "Native reopen proof unavailable")
 			return
+		}
+		var offer *addlink.Offer
+		refused := q.Add == appinstance.RefusedLink
+		if q.Add != "" && !refused {
+			o, err := addlink.Parse(q.Add)
+			if err != nil || o.Link() != q.Add {
+				fail(w, 400, "The add-server link was refused")
+				return
+			}
+			offer = &o
 		}
 		var nonce [32]byte
 		if _, err := rand.Read(nonce[:]); err != nil {
@@ -389,6 +429,7 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		s.bootstrap = hex.EncodeToString(nonce[:])
 		s.bootstrapExpires = time.Now().Add(time.Minute)
+		s.bootstrapAdd, s.bootstrapRefused = offer, refused
 		link := "http://" + s.authority + "/#token=" + s.bootstrap
 		s.mu.Unlock()
 		writeJSON(w, map[string]string{"url": link, "proof": appinstance.Proof(s.reopenKey, "response", q.Challenge+"\n"+link)})
@@ -413,15 +454,24 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		}
 		s.mu.Lock()
 		valid = s.bootstrap != "" && time.Now().Before(s.bootstrapExpires) && subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+s.bootstrap)) == 1
+		offer, refused := s.bootstrapAdd, s.bootstrapRefused
 		if valid {
 			s.bootstrap = ""
+			s.bootstrapAdd, s.bootstrapRefused = nil, false
 		}
 		s.mu.Unlock()
 		if !valid {
 			fail(w, 401, "Launch link expired; use the existing app tab or restart the app")
 			return
 		}
-		writeJSON(w, map[string]string{"token": s.token})
+		// Only the page that opened this launch link sees the offer; it fills in the form and the person presses Add.
+		// A refused link is only a flag: the page shows a fixed note, never the link's text.
+		reply := struct {
+			Token       string         `json:"token"`
+			Add         *addlink.Offer `json:"add,omitempty"`
+			LinkRefused bool           `json:"link_refused,omitempty"`
+		}{s.token, offer, refused}
+		writeJSON(w, reply)
 		return
 	}
 	if subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+s.token)) != 1 {

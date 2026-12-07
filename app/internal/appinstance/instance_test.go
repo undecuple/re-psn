@@ -377,3 +377,55 @@ func TestInstanceProofDomainsAndAllowedLinks(t *testing.T) {
 		}
 	}
 }
+
+func TestInstanceReopenWithSignsTheAddLink(t *testing.T) {
+	owner, peer := instancePair(t)
+	key := strings.Repeat("d", 64)
+	const add = "re-psn://add?server=play.example.org&port=36100"
+	var seen []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var request struct {
+			Challenge string `json:"challenge"`
+			Proof     string `json:"proof"`
+			Add       string `json:"add"`
+		}
+		d := json.NewDecoder(io.LimitReader(r.Body, 4096))
+		d.DisallowUnknownFields()
+		if d.Decode(&request) != nil {
+			http.Error(w, "bad request", 400)
+			return
+		}
+		signed := request.Challenge
+		if request.Add != "" {
+			signed += "\n" + request.Add
+		}
+		if !Equal(request.Proof, fixtureMAC(key, "request", signed)) || Equal(request.Proof, fixtureMAC(key, "request", request.Challenge)) != (request.Add == "") {
+			t.Error("request proof does not cover the add link")
+			http.Error(w, "unauthorized", 401)
+			return
+		}
+		seen = append(seen, request.Add)
+		link := "http://" + r.Host + "/#token=" + strings.Repeat("e", 64)
+		_ = json.NewEncoder(w).Encode(map[string]string{"url": link, "proof": fixtureMAC(key, "response", request.Challenge+"\n"+link)})
+	}))
+	defer server.Close()
+	if err := owner.Publish(Locator{Origin: server.URL, Key: key, Profile: "p", Binary: "b"}); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if _, err := peer.ReopenWith(ctx, "p", "b", add); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := peer.Reopen(ctx, "p", "b"); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{"re-psn://add?server=a\nb", "re-psn://add?server=a\rb", "x\x00", strings.Repeat("a", MaxAddLink+1)} {
+		if _, err := peer.ReopenWith(ctx, "p", "b", bad); err == nil {
+			t.Fatalf("ReopenWith sent %q", bad)
+		}
+	}
+	if len(seen) != 2 || seen[0] != add || seen[1] != "" {
+		t.Fatalf("requests carried %q", seen)
+	}
+}

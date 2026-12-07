@@ -105,6 +105,7 @@ sh install.sh --version v0.4.0    # a pinned release (or RE_PSN_VERSION=v0.4.0)
 sh install.sh --dir ~/bin         # another folder (or RE_PSN_INSTALL_DIR)
 sh install.sh --appimage          # re-psn.AppImage instead of the binary (x86_64 only)
 sh install.sh --app               # the desktop app (re-psn-app) instead of the server; v0.7.0 or later
+sh install.sh --app --no-links    # the same, without opening re-psn:// links in the app
 sh install.sh --dry-run           # print the steps; download and write nothing
 ```
 
@@ -133,7 +134,9 @@ It installs the app *instead of* the server (run it twice for both), and cannot 
 `re-psn-window` (v0.8.0 and later do), it is installed beside the app and its host, and the three files are replaced, and restored if a
 replacement fails, together; an older release without it leaves an installed `re-psn-window` alone and the script says so. Start the app
 with `re-psn-app`: it opens in the window when `re-psn-window` is beside it (needs WebKitGTK 4.1 on Linux, see
-[client-ui.md](client-ui.md#the-native-window)), and in your browser otherwise (`re-psn-app --browser` forces a browser tab). If the release has no app archive the download fails and the script says so, and an archive without `re-psn-host` stops with "the app archive has no matching re-psn-host component"; nothing is installed. `--app` installs `re-psn-app` and `re-psn-host` (and `re-psn-window` when present) together.
+[client-ui.md](client-ui.md#the-native-window)), and in your browser otherwise (`re-psn-app --browser` forces a browser tab). If the release has no app archive the download fails and the script says so, and an archive without `re-psn-host` stops with "the app archive has no matching re-psn-host component"; nothing is installed. `--app` installs `re-psn-app` and `re-psn-host` (and `re-psn-window` when present) together. It also writes the desktop entry
+`~/.local/share/applications/re-psn.desktop`, which opens `re-psn://add` links in the app (they only fill in its Add server form);
+`--no-links` leaves that handler out. See [Add-server links](../app/README.md#add-server-links).
 
 ## Windows
 
@@ -142,6 +145,7 @@ powershell -ExecutionPolicy Bypass -File install.ps1               # the newest 
 powershell -ExecutionPolicy Bypass -File install.ps1 -Version v0.4.0
 powershell -ExecutionPolicy Bypass -File install.ps1 -AddToPath    # also add that folder to the user PATH
 powershell -ExecutionPolicy Bypass -File install.ps1 -App           # the desktop app (re-psn-app.exe) instead of the server
+powershell -ExecutionPolicy Bypass -File install.ps1 -App -NoLinks  # the same, without opening re-psn:// links in the app
 powershell -ExecutionPolicy Bypass -File install.ps1 -DryRun
 ```
 
@@ -156,13 +160,16 @@ and copies `LICENSE`, `NOTICE.md` and `README.md` to `%LOCALAPPDATA%\re-psn-app\
 needs v0.7.0 or later. If the zip also holds `re-psn-window.exe` (v0.8.0 and later do), it is installed beside the app and its host and
 the three files are replaced, and restored if a replacement fails, together; an older release without it leaves an installed one alone and the
 script says so. Run `re-psn-app.exe`: it opens in the window when `re-psn-window.exe` is beside it, and in your browser otherwise
-(`re-psn-app --browser` forces a browser tab). The app is not code-signed,
+(`re-psn-app --browser` forces a browser tab). `-App` also registers `re-psn://add` links for the current user under
+`HKCU\Software\Classes\re-psn`; `-NoLinks` removes that key instead. The app is not code-signed,
 so Windows SmartScreen may warn about a downloaded `.exe`; the script checks the zip against `SHA256SUMS` first.
 
 ## What the scripts never do
 
 - Use sudo or ask for administrator rights. The Linux script refuses to run as root unless `--allow-root` is given.
 - Edit a shell profile, or change PATH (on Windows, only the user PATH and only with `-AddToPath`).
+- Change system-wide file or link associations: the app's link handler is per user (with `--app`/`-App`, unless
+  `--no-links`/`-NoLinks`).
 - Install anything when the checksum does not match or `SHA256SUMS` has no line for the download.
 - Download from any address other than the ones above, or run anything they download.
 

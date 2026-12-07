@@ -1,8 +1,8 @@
 <#
 Tests for scripts/install.ps1, with no network and no change to the real PATH. It dot-sources install.ps1, which then
-only defines its functions, and replaces Test-Platform, Get-Https, Get-ReleaseList, Get-UserPath and Set-UserPath:
+only defines its functions, and replaces Test-Platform, Get-Https, Get-ReleaseList, Get-UserPath, Set-UserPath, Set-LinkHandler and Remove-LinkHandler:
 downloads come from a fake release in a temporary folder (any URL outside the release download path fails the test),
-and the user PATH is a variable. LOCALAPPDATA points into the temporary folder. Written for PowerShell 5.1 and 7 and run on 7 only, also
+the user PATH is a variable, and the re-psn:// link registration is a list of calls (the registry is never touched). LOCALAPPDATA points into the temporary folder. Written for PowerShell 5.1 and 7 and run on 7 only, also
 on Linux (the real platform check is then tested to refuse).
 
 usage: pwsh -NoProfile -File scripts/test-install.ps1
@@ -108,8 +108,11 @@ try {
         if (-not (Test-Path -LiteralPath $src)) { throw "404 $url" }
         Copy-Item -LiteralPath $src -Destination $out
     }
+    function Set-LinkHandler([string]$AppPath) { $script:links += "set $(Get-LinkCommand $AppPath)" }
+    function Remove-LinkHandler { $script:links += 'remove' }
     function Reset {
         $script:calls = @()
+        $script:links = @()
         $script:userPathValue = 'C:\Other'
         $local = Join-Path $T 'local'
         if (Test-Path -LiteralPath $local) { Remove-Item -LiteralPath $local -Recurse -Force }
@@ -127,6 +130,7 @@ try {
     Check 'only the list and release URLs fetched' (($script:calls -join ' ') -eq 'list https://github.com/undecuple/re-psn/releases/download/v0.4.0/SHA256SUMS https://github.com/undecuple/re-psn/releases/download/v0.4.0/re-psn-v0.4.0-windows-amd64.zip')
     Check 'examples copied' (Test-Path -LiteralPath (Join-Path $local 're-psn\v0.4.0\examples\re-psn.env.example'))
     Check 'no temporary file left' (@(Get-ChildItem -LiteralPath $bin -Force).Count -eq 1)
+    Check 'the server install leaves re-psn links alone' ($script:links.Count -eq 0)
     Check 'PATH not changed without -AddToPath' ($script:userPathValue -eq 'C:\Other')
     Check 'prints the PATH command' ((@($out) -join "`n") -like "*SetEnvironmentVariable('Path'*;$bin', 'User')*")
 
@@ -164,6 +168,17 @@ try {
     Check '-App: host component installed byte for byte' ((Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $bin 're-psn-host.exe')).Hash -eq (Get-FileHash -Algorithm SHA256 -LiteralPath $hostFixture).Hash)
     Check '-App: no temporary file left' (@(Get-ChildItem -LiteralPath $bin -Force).Count -eq 2)
     Check '-App: says how to start it, no server hints' ((@($out) -join "`n") -like '*Start the app:*' -and (@($out) -join "`n") -notlike '*status page*')
+    $appExe = Join-Path $bin 're-psn-app.exe'
+    Check '-App: registers re-psn links with the quoted app, open-url and the quoted link' (($script:links -join '|') -eq "set `"$appExe`" open-url `"%1`"")
+    Check '-App: says links only fill in the form' ((@($out) -join "`n") -like '*Registered re-psn://add links*Add server form*')
+    $script:links = @()
+    $out = Install-RePsn -Version 'v0.8.0' -Dir '' -AddToPath $false -DryRun $false -App $true -NoLinks $true
+    Check '-App -NoLinks: removes the registration instead' (($script:links -join '|') -eq 'remove')
+    Check '-NoLinks without -App refused' (Fails { Install-RePsn -Version 'v0.4.0' -Dir '' -AddToPath $false -DryRun $false -NoLinks $true } 'for -App only')
+    Check 'link command refuses a path with a quote' (Fails { Get-LinkCommand 'C:\a"b\re-psn-app.exe' } 'cannot be quoted')
+    Check 'link command refuses a path with a percent sign' (Fails { Get-LinkCommand 'C:\a%1b\re-psn-app.exe' } 'cannot be quoted')
+    Check 'a folder with a quote or percent sign gets no link handler, others do' ((-not (Test-LinkPath 'C:\a%1b\re-psn-app.exe')) -and (-not (Test-LinkPath 'C:\a"b\re-psn-app.exe')) -and (Test-LinkPath 'C:\Users\A B\re-psn-app.exe'))
+    Check 'link command form' ((Get-LinkCommand 'C:\Users\A B\re-psn-app.exe') -eq '"C:\Users\A B\re-psn-app.exe" open-url "%1"')
     $local = Reset
     Check '-App on a release without app archives refused' (Fails { Install-RePsn -Version 'v0.4.0' -Dir '' -AddToPath $false -DryRun $false -App $true } 'start after v0.4.0')
     Check '-App on an old release: nothing installed' (Empty $local)
@@ -172,6 +187,7 @@ try {
     Check '-App dry run: no download, nothing written' ($script:calls.Count -eq 0 -and (Empty $local))
     Check '-App dry run: app zip URL and path' ((@($out) -join "`n") -like '*re-psn-app-v0.8.0-windows-amd64.zip*re-psn-app.exe*')
     Check '-App dry run: host path and honest pair limit' ((@($out) -join "`n") -like '*re-psn-host.exe*not crash-atomic*')
+    Check '-App dry run: names the link registration and changes nothing' ((@($out) -join "`n") -like '*links:*re-psn*open-url*' -and $script:links.Count -eq 0)
 
     $local = Reset
     New-Item -ItemType Directory -Path $bin | Out-Null

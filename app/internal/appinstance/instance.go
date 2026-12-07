@@ -145,7 +145,25 @@ func ValidLink(link, origin string) bool {
 	token, e := hex.DecodeString(raw)
 	return strings.HasPrefix(u.Fragment, "token=") && e == nil && len(token) == 32 && len(raw) == 64
 }
+
+// MaxAddLink is the longest add-server link Reopen passes on.
+const MaxAddLink = 2048
+
+// RefusedLink, passed as the add-server link, asks the running app to tell the page that a re-psn:// link was refused.
+// It is not a link, so it can never be read as one; the link that was refused is not passed on.
+const RefusedLink = "refused"
+
 func (i *Instance) Reopen(ctx context.Context, profile, binary string) (string, error) {
+	return i.ReopenWith(ctx, profile, binary, "")
+}
+
+// ReopenWith asks the running app for a new one-use launch link, like Reopen. A non-empty add is an add-server link
+// (already checked by the caller) for the page that opens that launch link. The request proof covers it, so the running
+// app takes it only from a process that can read the private reopen key; the app checks the link again itself.
+func (i *Instance) ReopenWith(ctx context.Context, profile, binary, add string) (string, error) {
+	if len(add) > MaxAddLink || strings.ContainsAny(add, "\x00\n\r") {
+		return "", errors.New("invalid add-server link")
+	}
 	st, err := os.Lstat(i.path)
 	if err != nil || !st.Mode().IsRegular() || st.Size() > 16384 || !private(st) {
 		return "", errors.New("running app launch information unavailable; try again shortly")
@@ -168,7 +186,12 @@ func (i *Instance) Reopen(ctx context.Context, profile, binary string) (string, 
 		return "", err
 	}
 	challenge := hex.EncodeToString(nonce[:])
-	body, _ := json.Marshal(map[string]string{"challenge": challenge, "proof": Proof(loc.Key, "request", challenge)})
+	request := map[string]string{"challenge": challenge, "proof": Proof(loc.Key, "request", challenge)}
+	if add != "" {
+		request["add"] = add
+		request["proof"] = Proof(loc.Key, "request", challenge+"\n"+add)
+	}
+	body, _ := json.Marshal(request)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, loc.Origin+"/api/reopen", bytes.NewReader(body))
 	if err != nil {
 		return "", err

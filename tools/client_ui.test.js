@@ -1022,3 +1022,69 @@ test('the server notice banner shows the text and the stop time, and nothing wit
   assert.match(soon, /^Message from the server: Server restarting in 5 minutes for an update \(stopping about .+\)$/);
   assert.equal(ui.noticeLine({text: 'Restarting', stops_at: now - 1}, now), 'Message from the server: Restarting (its stop time has passed)');
 });
+
+test('the launch exchange hands a checked add-server offer to the page and nothing else', async () => {
+  const capture = {bootstrap: nonce, token: ''}, offers = [];
+  const add = {server: 'play.example.org:36100', name: 'Friends'};
+  assert.equal(await ui.openSession(capture, storage(), async () => json({token, add}), o => offers.push(o)), token);
+  assert.deepEqual(offers, [{server: 'play.example.org:36100', name: 'Friends'}]);
+  for (const bad of [{server: 'play.example.org', name: ''}, {server: 'play.example.org:0', name: ''}, {server: 'play.example.org:70000', name: ''}, {server: 'user@play.example.org:1', name: ''}, {server: 'play.example.org/x:1', name: ''}, {server: 'play.example.org:1', name: 'a‮b'}, {server: 'play.example.org:1', name: 'x'.repeat(65)}, {server: 'play.example.org:1'}, 'play.example.org:1', null]) {
+    assert.equal(await ui.openSession(capture, storage(), async () => json({token, add: bad}), o => offers.push(o)), token);
+  }
+  assert.equal(offers.length, 1, 'a malformed offer reached the page');
+  // A refused link reaches the page only as a flag, and wins over any offer in the same reply.
+  const notes = [];
+  assert.equal(await ui.openSession(capture, storage(), async () => json({token, link_refused: true, add}), o => notes.push(o)), token);
+  assert.deepEqual(notes, [{refused: true}]);
+  assert.match(ui.LINK_REFUSED, /refused.*Nothing was saved or contacted/);
+  assert.equal(await ui.openSession(capture, storage(), async () => json({token, add})), token, 'an offer without a handler is dropped');
+});
+test('addOfferFields uses the host as the name when the link has none', () => {
+  assert.deepEqual(ui.addOfferFields({server: 'play.example.org:36100', name: ''}), {server: 'play.example.org:36100', name: 'play.example.org'});
+  assert.deepEqual(ui.addOfferFields({server: '[2001:db8::1]:36100', name: ' '}), {server: '[2001:db8::1]:36100', name: '2001:db8::1'});
+  assert.deepEqual(ui.addOfferFields({server: '192.0.2.1:1', name: 'LAN'}), {server: '192.0.2.1:1', name: 'LAN'});
+  const astral = '\u{1F3AE}'.repeat(64); // 64 characters, 128 UTF-16 units: the app accepts it, so the page must too.
+  assert.deepEqual(ui.addOfferFields({server: '192.0.2.1:1', name: astral}), {server: '192.0.2.1:1', name: astral});
+  assert.equal(ui.addOfferFields({server: '192.0.2.1:1', name: astral + '\u{1F3AE}'}), null);
+  // The same characters the app refuses: zero-width, bidi, byte order mark, Arabic letter mark, tab, line break, other spaces.
+  for (const bad of ['a\u200bb', 'a\u202eb', 'a\ufeffb', 'a\u061cb', 'a\tb', 'a\nb', 'a\u00a0b', 'a\u3000b', 'a\u2028b']) assert.equal(ui.addOfferFields({server: '192.0.2.1:1', name: bad}), null, JSON.stringify(bad));
+  assert.deepEqual(ui.addOfferFields({server: '192.0.2.1:1', name: 'Café über ネット'}), {server: '192.0.2.1:1', name: 'Café über ネット'});
+  assert.match(ui.addOfferNote({server: 'play.example.org:36100'}), /Nothing was saved or contacted.*press Add server/);
+  assert.match(ui.addOfferElsewhere({server: 'play.example.org:36100'}), /Play page.*Nothing was saved or contacted/);
+});
+// applyAddOffer runs after app.js's browser-only early return, so the test cuts it out and runs it against a small fake DOM.
+function addOfferHarness(mode) {
+  const src = fs.readFileSync(path.join(__dirname, '../app/internal/webui/assets/app.js'), 'utf8');
+  const reset = src.match(/  function resetServerForm\(\) \{[\s\S]*?\n  \}\n/), apply = src.match(/  function applyAddOffer\(fields\) \{[\s\S]*?\n  \}\n/);
+  assert.ok(reset && apply, 'add-offer block not found');
+  const els = {}, calls = [];
+  const $ = id => els[id] || (els[id] = {id, value: 'typed', checked: true, hidden: true, textContent: '', focused: false, focus() {calls.push('focus:' + id);}, reset() {calls.push('reset:' + id); this.value = '';}});
+  const text = (id, value) => { $(id).textContent = value; }, show = (id, visible) => { $(id).hidden = !visible; };
+  const trap = new Proxy({}, {get: () => () => {calls.push('api'); throw new Error('request made');}});
+  const body = 'let editingServer = {server: "old:1"}, setupLeft = false;\n' + reset[0] + apply[0] + '\nreturn {applyAddOffer, setupLeft: () => setupLeft, editing: () => editingServer};';
+  const run = new Function('$', 'text', 'show', 'state', 'personal', 'addOfferNote', 'addOfferElsewhere', 'render', 'navigate', 'message', 'api', 'fetch', body)(
+    $, text, show, {settings: {mode}}, ui.personal, ui.addOfferNote, ui.addOfferElsewhere, () => calls.push('render'), (page, focus) => calls.push('navigate:' + page + ':' + focus), value => calls.push('message:' + value), trap, () => calls.push('fetch'));
+  return {els, calls, run, $};
+}
+test('an add-server link fills in the Add server form, focuses it, and saves or contacts nothing', () => {
+  const h = addOfferHarness('play');
+  h.run.applyAddOffer({server: 'play.example.org:36100', name: 'Friends'});
+  assert.equal(h.$('server-name').value, 'Friends'); assert.equal(h.$('server-address').value, 'play.example.org:36100');
+  assert.equal(h.$('server-status-url').value, ''); assert.equal(h.$('server-watch-rooms').checked, false);
+  assert.equal(h.$('server-save').textContent, 'Add server'); assert.equal(h.$('server-edit-cancel').hidden, false);
+  assert.equal(h.$('servers-link-note').hidden, false); assert.match(h.$('servers-link-note').textContent, /play\.example\.org:36100.*Nothing was saved/);
+  assert.equal(h.run.editing(), null, 'an edit in progress became the target of the link');
+  assert.equal(h.run.setupLeft(), true);
+  assert.deepEqual(h.calls, ['render', 'navigate:play:false', 'reset:servers-form', 'focus:server-name']);
+});
+test('an add-server link in a host-only workspace only says where Saved servers are', () => {
+  const h = addOfferHarness('host');
+  h.run.applyAddOffer({server: 'play.example.org:36100', name: 'Friends'});
+  assert.equal(h.calls.length, 1); assert.match(h.calls[0], /^message:.*Play page/);
+  assert.equal(h.$('server-address').value, 'typed');
+});
+test('the link note sits in the Saved servers form panel as a hidden status', () => {
+  const html = fs.readFileSync(path.join(__dirname, '../app/internal/webui/assets/index.html'), 'utf8');
+  assert.match(html, /<p class="callout" id="servers-link-note" role="status" aria-live="polite" hidden><\/p>/);
+  assert.ok(html.indexOf('id="servers-link-note"') < html.indexOf('id="servers-form"'));
+});

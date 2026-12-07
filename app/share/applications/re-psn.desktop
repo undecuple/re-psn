@@ -2,8 +2,9 @@
 Type=Application
 Name=re-psn
 Comment=Optional player extras and local hosting for re-psn
-Exec=re-psn-app
+Exec=re-psn-app %u
 Icon=re-psn
 Terminal=false
 Categories=Game;Network;
 StartupNotify=false
+MimeType=x-scheme-handler/re-psn;
