@@ -39,9 +39,11 @@ new clients and lets handlers finish cleanup within a one-second budget. The HTT
 budget and is closed if necessary. An unexpected serving error follows the same cleanup path and exits nonzero.
 
 Players see their connections close rather than waiting for the normal heartbeat timeout. Their game or client must
-reconnect and rebuild any rooms; this does not add automatic reconnection to a client. The server's rooms, names,
-relay streams and leaderboard scores are currently in memory, so all are lost on restart. Both `-db off` and
-`-db memory` have that limit; a persistent database backend has not been implemented.
+reconnect and rebuild any rooms; this does not add automatic reconnection to a client. The server's rooms, names and
+relay streams are in memory, so all are lost on restart. Leaderboard scores are lost too with `-db off` and `-db memory`
+(the default). With `-db file:PATH` they are kept: the server writes them at most every 30 seconds while they change and
+once more on a clean stop, and reads them back at start, so a planned restart loses none and a crash at most the last
+30 seconds ([The score file](running.md#the-score-file)).
 
 ```mermaid
 flowchart TD

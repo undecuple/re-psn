@@ -1,7 +1,7 @@
 // Package store keeps the server's leaderboards behind one interface, so the
-// backend can change without touching the protocol handlers. Only the memory
-// backend exists today; the -db setting that picks a backend is parsed by
-// Open.
+// backend can change without touching the protocol handlers. Two backends
+// exist: memory, and file, which is memory with the boards kept in a JSON
+// file between runs. The -db setting that picks a backend is parsed by Open.
 //
 // The rules every backend keeps (and storetest checks): one board per Key;
 // each player's best score stands; a board's order is fixed by the first Put
@@ -65,9 +65,11 @@ type Store interface {
 	// particular order.
 	Boards(ctx context.Context) ([]Board, error)
 
-	// Name is the backend's name, for the log ("memory").
+	// Name is the backend's name, for the log ("memory" or "file").
 	Name() string
 
+	// Close releases the store; the file backend writes its boards a last
+	// time. It is called once, on a clean stop.
 	Close() error
 }
 
@@ -77,14 +79,14 @@ var ErrFull = errors.New("score store is full: a title, board or player limit is
 
 // ErrUnknown is the error for a -db setting that names no backend. It holds
 // none of the setting's text.
-var ErrUnknown = errors.New("not a known storage setting (this version takes off or memory)")
+var ErrUnknown = errors.New("not a known storage setting (this version takes off, memory or file:PATH)")
 
 // NotBuiltError is the error for a -db setting that names a backend this
 // version does not have. Backend is the scheme only, never what follows it.
 type NotBuiltError struct{ Backend string }
 
 func (e *NotBuiltError) Error() string {
-	return "the " + e.Backend + " backend is not built yet; this version takes off or memory"
+	return "the " + e.Backend + " backend is not built yet; this version takes off, memory or file:PATH"
 }
 
 // planned are the schemes Open recognises but cannot open yet. Only the
@@ -97,13 +99,19 @@ var planned = []struct{ prefix, name string }{
 }
 
 // Open returns the backend a -db setting names: off (the default) and
-// memory both give the memory backend. The setting may be a connection
-// string with a password in it, so no error Open returns contains any of it.
+// memory both give the memory backend, and file:PATH the file backend on
+// that absolute path (OpenFile). The setting may be a connection string with
+// a password in it, so no error Open returns contains any of it; the file
+// backend's errors name its path, which is no secret.
 func Open(setting string) (Store, error) {
-	s := strings.ToLower(strings.TrimSpace(setting))
+	raw := strings.TrimSpace(setting)
+	s := strings.ToLower(raw)
 	switch s {
 	case "off", "memory":
 		return NewMemory(), nil
+	}
+	if strings.HasPrefix(s, "file:") {
+		return OpenFile(raw[len("file:"):])
 	}
 	for _, p := range planned {
 		if strings.HasPrefix(s, p.prefix) {
