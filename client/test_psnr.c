@@ -323,6 +323,103 @@ static void decoder_tests(void)
     assert(!psnr_room_list_parse(&m, &cur, NULL));
 }
 
+/* Compatibility keys (psnr_set_compat_key): a modded host's room is found and joined only by a player with the same key;
+ * a player without a key, or with another, does not see it and is refused with PSNR_E_INCOMPATIBLE. Another title, so
+ * these rooms never show in the main test's search. */
+static int compat_create(psnr_client* c, uint64_t* room)
+{
+    uint8_t body[16], *p = body;
+    psnr_msg m;
+    int ok;
+    *p++ = 4;
+    p = psnr_put32(p, 0);
+    p = psnr_put16(p, 0);
+    p = psnr_put16(p, 0);
+    p = psnr_put16(p, 0);
+    assert(psnr_call(c, PSNR_CREATE_ROOM, body, (uint32_t)(p - body), &m, 2000) == 1);
+    ok = m.type == PSNR_ROOM_JOINED;
+    if (ok) *room = psnr_get64(m.data);
+    psnr_msg_free(&m);
+    return ok;
+}
+
+/* SEARCH_ROOMS from c: the total, and the first room id in *first (0 if none). */
+static uint16_t compat_search(psnr_client* c, uint64_t* first)
+{
+    uint8_t body[4] = {0, 0, 0, 10};
+    psnr_msg m;
+    psnr_cursor cur;
+    psnr_room r;
+    uint16_t total;
+    assert(psnr_call(c, PSNR_SEARCH_ROOMS, body, 4, &m, 2000) == 1);
+    assert(psnr_room_list_parse(&m, &cur, &total));
+    *first = psnr_room_next(&cur, &r) ? r.room_id : 0;
+    psnr_msg_free(&m);
+    return total;
+}
+
+/* JOIN_ROOM from c: the reply type, and the ERROR code in *code. */
+static int compat_join(psnr_client* c, uint64_t room, uint32_t* code)
+{
+    uint8_t body[10];
+    psnr_msg m;
+    int type;
+    psnr_put16(psnr_put64(body, room), 0);
+    assert(psnr_call(c, PSNR_JOIN_ROOM, body, sizeof(body), &m, 2000) == 1);
+    type = m.type;
+    *code = type == PSNR_ERROR && m.len >= 4 ? psnr_get32(m.data) : 0;
+    psnr_msg_free(&m);
+    return type;
+}
+
+static void compat_key_tests(const char* host, uint16_t port)
+{
+    char long_key[PSNR_COMPAT_KEY_MAX + 2];
+    uint64_t room = 0, vanilla = 0, first;
+    uint32_t code;
+    psnr_msg cm;
+    psnr_caps cp;
+    psnr_client* host_c = psnr_connect(host, port, "NPWR00002_00", "kmodhost", 3670, NULL, NULL);
+    psnr_client* mod = psnr_connect(host, port, "NPWR00002_00", "kmodguest", 3671, NULL, NULL);
+    psnr_client* van = psnr_connect(host, port, "NPWR00002_00", "kvanilla", 3672, NULL, NULL);
+    assert(host_c && mod && van);
+
+    assert(psnr_call(host_c, PSNR_GET_CAPS, NULL, 0, &cm, 2000) == 1);
+    assert(psnr_caps_parse(&cm, &cp) && (cp.bits & PSNR_CAP_COMPAT_KEY));
+    psnr_msg_free(&cm);
+
+    /* refused before anything is sent */
+    memset(long_key, 'k', sizeof(long_key) - 1);
+    long_key[sizeof(long_key) - 1] = 0;
+    assert(psnr_set_compat_key(NULL, "k", 2000) == PSNR_AUTH_E_ARG);
+    assert(psnr_set_compat_key(host_c, NULL, 2000) == PSNR_AUTH_E_ARG);
+    assert(psnr_set_compat_key(host_c, "", 2000) == PSNR_AUTH_E_ARG);
+    assert(psnr_set_compat_key(host_c, "has space", 2000) == PSNR_AUTH_E_ARG);
+    assert(psnr_set_compat_key(host_c, "tab\t", 2000) == PSNR_AUTH_E_ARG);
+    assert(psnr_set_compat_key(host_c, "\xc3\xa9", 2000) == PSNR_AUTH_E_ARG);
+    assert(psnr_set_compat_key(host_c, long_key, 2000) == PSNR_AUTH_E_ARG);
+    assert(psnr_set_compat_key(host_c, "k", 0) == PSNR_AUTH_E_ARG);
+    long_key[PSNR_COMPAT_KEY_MAX] = 0;   /* exactly the longest */
+
+    assert(psnr_set_compat_key(host_c, long_key, 2000) == 0);
+    assert(psnr_set_compat_key(host_c, long_key, 2000) == 0);                  /* the same key again */
+    assert(psnr_set_compat_key(host_c, "other", 2000) == PSNR_E_BAD_REQUEST);  /* once per connection */
+    assert(psnr_set_compat_key(mod, long_key, 2000) == 0);
+
+    assert(compat_create(host_c, &room) && room != 0);
+    assert(compat_create(van, &vanilla) && vanilla != 0);
+    assert(compat_search(mod, &first) == 1 && first == room);
+    assert(compat_search(van, &first) == 1 && first == vanilla);
+    assert(compat_join(van, room, &code) == PSNR_ERROR && code == PSNR_E_INCOMPATIBLE);
+    assert(compat_join(mod, vanilla, &code) == PSNR_ERROR && code == PSNR_E_INCOMPATIBLE);
+    assert(compat_join(mod, room, &code) == PSNR_ROOM_JOINED);
+    assert(psnr_set_compat_key(van, "late", 2000) == PSNR_E_BAD_REQUEST);      /* already in a room */
+
+    psnr_close(van);
+    psnr_close(mod);
+    psnr_close(host_c);
+}
+
 /* Names longer than the wire fields are refused, not cut. This needs the live server: against a closed port
  * psnr_connect fails whatever the names are, so only a server that is there shows the check refusing. */
 static void name_limit_tests(const char* host, uint16_t port)
@@ -449,6 +546,7 @@ int main(int argc, char** argv)
     discover_tests();
     connect_timeout_test();
     policy_connect_tests(host, port);
+    compat_key_tests(host, port);
     psnr_client* a = psnr_connect(host, port, COMM, "alice", 3658, &ida, ip);
     psnr_client* b = psnr_connect_timeout(host, port, COMM, "bob", 3659, &idb, ip, 5000);
     assert(a && b && ida != idb);

@@ -112,7 +112,7 @@ func (s *Server) actionRequest(w http.ResponseWriter, r *http.Request) error {
 				if q.Title != "" && room.Title != q.Title {
 					continue
 				}
-				play.Rooms = append(play.Rooms, Room{strconv.FormatUint(room.ID, 10), room.Title, len(room.Members), room.Max, room.Members})
+				play.Rooms = append(play.Rooms, Room{strconv.FormatUint(room.ID, 10), room.Title, len(room.Members), room.Max, room.Members, tui.CompatShort(room.Compat)})
 				if len(play.Rooms) >= 200 {
 					break
 				}
@@ -129,7 +129,7 @@ func (s *Server) actionRequest(w http.ResponseWriter, r *http.Request) error {
 		} else {
 			play.StatusFallback = snapshot.HTTPUnavailable
 			for _, room := range snapshot.Rooms.Rooms {
-				play.Rooms = append(play.Rooms, Room{strconv.FormatUint(room.ID, 10), q.Title, int(room.Cur), int(room.Max), []string{room.Owner}})
+				play.Rooms = append(play.Rooms, Room{strconv.FormatUint(room.ID, 10), q.Title, int(room.Cur), int(room.Max), []string{room.Owner}, ""})
 			}
 			for _, row := range snapshot.Ranking.Rows {
 				play.Boards = append(play.Boards, Board{q.Board, q.Title, row.OnlineID, strconv.FormatInt(row.Score, 10), int(snapshot.Ranking.Total)})

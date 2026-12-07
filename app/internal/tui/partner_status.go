@@ -50,6 +50,8 @@ type PartnerRoom struct {
 	Current int      `json:"current"`
 	Members []string `json:"members"`
 	Age     string   `json:"age"`
+	// Compat is the room's compatibility key (the game's build and mods, opaque), at most 64 characters; empty for none.
+	Compat string `json:"compat_key,omitempty"`
 }
 
 // FetchPartnerRooms reads one public room feed without credentials.
@@ -190,6 +192,7 @@ func decodePartnerRooms(body []byte) (PartnerFeed, error) {
 			Max     int      `json:"max"`
 			Members []string `json:"members"`
 			Age     string   `json:"age"`
+			Compat  string   `json:"compat_key"`
 		}
 		if err := rooms.Decode(&row); err != nil || row.Max < 1 || row.Max > 255 {
 			return PartnerFeed{}, errPartnerStatus
@@ -203,6 +206,7 @@ func decodePartnerRooms(body []byte) (PartnerFeed, error) {
 		feed.Rooms = append(feed.Rooms, PartnerRoom{
 			ID: row.ID, Title: partnerText(row.Title, 64), Label: partnerText(row.Label, 64),
 			Max: row.Max, Current: current, Members: members, Age: partnerText(row.Age, 32),
+			Compat: partnerText(row.Compat, 64),
 		})
 	}
 	feed.More = rooms.More()

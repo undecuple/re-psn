@@ -29,6 +29,8 @@ type HTTPRoom struct {
 	Members []string `json:"members"`
 	Max     int      `json:"max"`
 	Age     string   `json:"age"`
+	// Compat is the room's compatibility key: the game's build and mods, opaque, empty for none (servers before 0.13 send none).
+	Compat string `json:"compat_key"`
 }
 type HTTPBoard struct {
 	Title   string `json:"title"`

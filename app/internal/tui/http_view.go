@@ -15,6 +15,16 @@ func httpText(s string) string {
 	return string(r)
 }
 
+// CompatShort is a room's compatibility key as the app shows it: control characters removed and cut to its first 8
+// characters. The key is opaque (often a hash of the game's build and mods), so 8 are enough to tell two apart.
+func CompatShort(key string) string {
+	r := []rune(clean(key))
+	if len(r) > 8 {
+		r = r[:8]
+	}
+	return string(r)
+}
+
 func (m Model) httpStats() *HTTPStats {
 	if m.snap == nil || m.fetchErr != nil || m.snapQuery.StatusURL != m.set.StatusURL {
 		return nil
@@ -23,7 +33,7 @@ func (m Model) httpStats() *HTTPStats {
 }
 
 func (m Model) httpRoomLines(h *HTTPStats) []string {
-	b := []string{m.st.strong.Render(fmt.Sprintf("%-10s %-14s %-8s %-10s %s", "ID", "Title", "Members", "Age", "Names"))}
+	b := []string{m.st.strong.Render(fmt.Sprintf("%-10s %-14s %-8s %-10s %-8s %s", "ID", "Title", "Members", "Age", "Build", "Names"))}
 	count, shown := 0, 0
 	for _, r := range h.Rooms {
 		if m.title != "" && r.Title != m.title {
@@ -34,7 +44,11 @@ func (m Model) httpRoomLines(h *HTTPStats) []string {
 			continue
 		}
 		shown++
-		b = append(b, m.st.text.Render(fmt.Sprintf("%-10d %-14s %-8s %-10s %s", r.ID, httpText(r.Title), fmt.Sprintf("%d/%d", len(r.Members), r.Max), httpText(r.Age), httpText(strings.Join(r.Members, ", ")))))
+		build := CompatShort(r.Compat)
+		if build == "" {
+			build = "-"
+		}
+		b = append(b, m.st.text.Render(fmt.Sprintf("%-10d %-14s %-8s %-10s %-8s %s", r.ID, httpText(r.Title), fmt.Sprintf("%d/%d", len(r.Members), r.Max), httpText(r.Age), build, httpText(strings.Join(r.Members, ", ")))))
 	}
 	if count == 0 {
 		b = append(b, m.st.text.Render("No public rooms match the title filter."))

@@ -61,6 +61,7 @@ type Room struct {
 	Current int      `json:"current"`
 	Max     int      `json:"max"`
 	Members []string `json:"members"`
+	Compat  string   `json:"compat_key,omitempty"` // the room's compatibility key (game build and mods), from a status page only
 }
 type Board struct {
 	ID      uint32 `json:"id"`

@@ -79,6 +79,7 @@ enum {
     PSNR_PEER_AUTH = 0x03,      /**< request: PEER_AUTH */
     PSNR_GET_CAPS = 0x04,       /**< request: GET_CAPS, answered by PSNR_CAPS (see psnr_caps_parse) */
     PSNR_AUTH = 0x05,           /**< request: AUTH, sends a sign-in pass (see psnr_auth) */
+    PSNR_SET_COMPAT_KEY = 0x06, /**< request: SET_COMPAT_KEY, the session's compatibility key (see psnr_set_compat_key) */
     PSNR_CREATE_ROOM = 0x10,    /**< request: CREATE_ROOM */
     PSNR_SEARCH_ROOMS = 0x11,   /**< request: SEARCH_ROOMS, answered by PSNR_ROOM_LIST */
     PSNR_JOIN_ROOM = 0x12,      /**< request: JOIN_ROOM, answered by PSNR_ROOM_JOINED */
@@ -136,7 +137,9 @@ enum {
     PSNR_E_NAME_TAKEN = 8,   /**< ERROR code 8: name taken */
     PSNR_E_NO_RELAY = 9,     /**< ERROR code 9: no relay */
     /** a sign-in pass is needed, or the one sent was refused (psnr_auth) */
-    PSNR_E_PASS = 10
+    PSNR_E_PASS = 10,
+    /** JOIN_ROOM or JOIN_BY_CODE: the room needs a different version or mods (see psnr_set_compat_key) */
+    PSNR_E_INCOMPATIBLE = 11
 };
 
 /**
@@ -852,7 +855,8 @@ enum {
     PSNR_CAP_PROBE = 1u << 4,      /**< the server answers a UDP PROBE from this player's P2P socket */
     PSNR_CAP_RELAY = 1u << 5,      /**< relay streams and datagrams for this player */
     PSNR_CAP_DISCOVER = 1u << 6,   /**< the server answers LAN discovery */
-    PSNR_CAP_PASS_RELAY = 1u << 7  /**< the relay needs a sign-in pass (-require-pass relay); a hint, see psnr_auth */
+    PSNR_CAP_PASS_RELAY = 1u << 7, /**< the relay needs a sign-in pass (-require-pass relay); a hint, see psnr_auth */
+    PSNR_CAP_COMPAT_KEY = 1u << 8  /**< SET_COMPAT_KEY: rooms match only players with the same key (see psnr_set_compat_key) */
 };
 
 /** @brief A CAPS reply, decoded by psnr_caps_parse. */
@@ -928,6 +932,38 @@ enum {
  * @note Keep your own copy of the pass out of logs.
  */
 int psnr_auth(psnr_client* c, const void* pass, size_t len, int timeout_ms);
+
+/**
+ * @def PSNR_COMPAT_KEY_MAX
+ * @brief The longest compatibility key, in bytes (64).
+ */
+#define PSNR_COMPAT_KEY_MAX 64
+
+/**
+ * @brief Sets this connection's compatibility key, so rooms match only players of the same build and mods.
+ *
+ * Sends SET_COMPAT_KEY and waits up to timeout_ms for the reply. Call it once per connection, after HELLO (and after
+ * psnr_auth under -require-pass connect), before the first CREATE_ROOM, SEARCH_ROOMS, JOIN_ROOM or JOIN_BY_CODE. From
+ * then on the rooms this player creates carry the key, SEARCH_ROOMS lists only rooms with the same key, and joining a
+ * room with another key (or with none) answers PSNR_ERROR with PSNR_E_INCOMPATIBLE: tell the player the room needs a
+ * different version or mods. A player that never sets a key sees and joins only rooms without one.
+ *
+ * key is a NUL-terminated string of 1 to PSNR_COMPAT_KEY_MAX bytes, each from 0x21 to 0x7E (printable ASCII, no
+ * space). Build it from the game's build id and its sorted mod ids, for example as a hex hash; never from file paths or
+ * anything about the player (docs/integrating.md). The server compares it as bytes and shows it on its status page.
+ *
+ * Check PSNR_CAP_COMPAT_KEY in GET_CAPS first. A server from before this request answers PSNR_E_BAD_REQUEST and does not
+ * filter rooms; so does this server for a different second key, or for a first key once the player is in a room.
+ * Sending the same key again is accepted and changes nothing.
+ *
+ * @param c          The connection, after HELLO.
+ * @param key        The key, a NUL-terminated string.
+ * @param timeout_ms How long to wait for the reply, in milliseconds; 0 or less is refused.
+ * @return 0 when the server accepted the key, a positive ERROR code from the server, or a negative PSNR_AUTH_E_*
+ *         value: PSNR_AUTH_E_ARG for a NULL c or key, a key that is empty, too long or has a byte outside 0x21 to 0x7E,
+ *         or a timeout_ms of 0 or less (nothing is sent), and otherwise as for psnr_auth.
+ */
+int psnr_set_compat_key(psnr_client* c, const char* key, int timeout_ms);
 
 /**
  * @brief Tells whether the server wants a pass to connect.

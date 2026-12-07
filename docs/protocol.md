@@ -100,6 +100,7 @@ The first column is the type byte. Replies are listed in [4.2](#42-replies).
 | 0x03 | PEER_AUTH | none | OK |
 | 0x04 | GET_CAPS | none | CAPS |
 | 0x05 | AUTH | `version u8` `pass blob` | OK |
+| 0x06 | SET_COMPAT_KEY | `key blob` | OK |
 | 0x10 | CREATE_ROOM | `max u8` `flags u32` `external blob` `internal blob` `member_data blob` | ROOM_JOINED |
 | 0x11 | SEARCH_ROOMS | `start u16` `max u16` | ROOM_LIST |
 | 0x12 | JOIN_ROOM | `room_id u64` `member_data blob` | ROOM_JOINED |
@@ -177,7 +178,7 @@ SHOULD treat any type from 0xA0 to 0xAF as a push with no `req`, and any other t
 
 | Range | Use |
 |---|---|
-| 0x01 to 0x05 | session requests |
+| 0x01 to 0x06 | session requests |
 | 0x10 to 0x19 | room requests |
 | 0x20 to 0x22 | score requests |
 | 0x30 to 0x31 | stream legs |
@@ -277,9 +278,10 @@ software version text (here `0.12.0`).
 | 5 | 0x20 | relay | `-relay`, the title is not in `-no-peer-titles`, its `-title-rules` entry sets neither `peer` nor `relay` false, and, under `-require-pass relay`, this player's pass has the `relay` scope and has not lapsed |
 | 6 | 0x40 | discover | `-discover` |
 | 7 | 0x80 | pass needed for relay | `-relay`, `-require-pass relay`, the title is not in `-no-peer-titles` and its `-title-rules` entry sets neither `peer` nor `relay` false |
+| 8 | 0x100 | compatibility keys | always (after 0.12.0): SET_COMPAT_KEY is understood and rooms are matched by key, see [7.5](#75-compatibility-keys) |
 
 Bit 7 needs `-relay` as well as `-require-pass relay`. Under connect mode, before AUTH, `bits` is 0x80 or 0 and the
-version blob is empty; the whole set is returned after AUTH.
+version blob is empty; the whole set is returned after AUTH. A server with no optional settings answers 0x11F.
 
 Only bit 5 says whether this player can use the relay now. A client MUST NOT treat any capability bit, or an ERROR 1 in
 answer to GET_CAPS, as proof of anything: both can be forged on a plain TCP connection.
@@ -343,14 +345,15 @@ The pass format and its checks are in [section 14.3](#143-the-sign-in-pass).
 **CREATE_ROOM.** `max` is 1 to 255; 0 is ERROR 1. `flags` is stored and shown to searchers. The creator is member 1 and
 the owner. A new room is public. ERROR 6 at the room limit or per-player room limit.
 
-**SEARCH_ROOMS.** `start` is a 0-based offset into the list of the caller's title's public rooms that are not full,
-oldest first. `max` is the most entries wanted; 0 returns none. `total` in the reply is the length of the whole list, not
+**SEARCH_ROOMS.** `start` is a 0-based offset into the list of the caller's title's public rooms that are not full and
+have the caller's compatibility key (none for a player that never sent one, see [7.5](#75-compatibility-keys)), oldest
+first. `max` is the most entries wanted; 0 returns none. `total` in the reply is the length of the whole list, not
 of the page. The reply stops adding entries when the next would take it past 65535 bytes, so `count` can be under `max`
 and under what remains; the caller continues at `start + count`. A first entry too big to fit on its own is sent with empty
 external data.
 
-**JOIN_ROOM.** ERROR 2 for an unknown room, another title's room, or an invite-only room the caller is not in. ERROR 3
-when members equal `max`. Joining a room the caller is already in returns ROOM_JOINED again with the old member data,
+**JOIN_ROOM.** ERROR 2 for an unknown room, another title's room, or an invite-only room the caller is not in. ERROR 11
+when the room's compatibility key is not the caller's ([7.5](#75-compatibility-keys)). ERROR 3 when members equal `max`. Joining a room the caller is already in returns ROOM_JOINED again with the old member data,
 and sends nothing new. ERROR 6 if the room has grown too large to describe.
 
 **LEAVE_ROOM**, **SET_ROOM_DATA**, **ROOM_MESSAGE**, **KICK_MEMBER**, **SET_ROOM_ACCESS**, **GET_ROOM_ACCESS.** A room
@@ -379,7 +382,8 @@ is none).
 and `I` and `L` as 1. Otherwise ERROR 1 (not counted as a miss when the body is too short to hold a code; counted when
 it holds 8 bytes with a bad symbol). An unknown code is ERROR 2 and counts as a miss: 5 misses on one connection or 20
 from one address (IPv6 counts as its /64) within 60 s close the connection. A code that names a room of the connection's
-title resets that connection's count, even if the join is then refused (room full, or the player's room limit). ERROR 3 for a full room.
+title resets that connection's count, even if the join is then refused (another compatibility key, room full, or the
+player's room limit). ERROR 11 when the room's compatibility key is not the caller's; ERROR 3 for a full room.
 
 ### 7.3 Order of messages around a join
 
@@ -399,6 +403,49 @@ For viewer V and member M, the `ip` and `p2p_port` in M's entry are chosen in th
 
 "On the same public address" is IPv4 equality of the TCP addresses; an IPv6 client is never on the same network as
 anyone. A usable `local_ip` is private, carrier-grade NAT, link-local, or equal to the probe's source address.
+
+### 7.5 Compatibility keys
+
+Players of one title can run different builds and mod sets, and a room that mixes them desyncs. A compatibility key lets
+a title keep them apart. The key is an opaque string the title computes, for example a hash of its build id and its
+sorted mod ids; [integrating.md](integrating.md#compatibility-keys) says how. The server compares keys as bytes and gives
+them no other meaning. A server that offers keys sets CAPS bit 8 (0x100).
+
+**SET_COMPAT_KEY (0x06).** After `req`: `key blob`. Reply OK (4 payload bytes). Rules:
+
+- `key` is 1 to 64 bytes, each from 0x21 to 0x7E (printable ASCII without the space). An empty, longer or other key, or
+  a body too short for the blob, is ERROR 1. Bytes after the blob are ignored, as for other requests.
+- The key is set once per connection and lasts until it closes. The same key again is OK and changes nothing. A different
+  key once one is set is ERROR 1, and so is a first key while the player is in any room. A client SHOULD send it right
+  after HELLO (after AUTH under connect mode), before its first room request.
+- Before HELLO it is ERROR 7; under connect mode before AUTH, ERROR 10, like any other request.
+
+A player that never sends SET_COMPAT_KEY has no key. Then:
+
+| Request | Effect of the key |
+|---|---|
+| CREATE_ROOM | the room takes the creator's key, or none; it never changes for the room's life |
+| SEARCH_ROOMS | lists only rooms whose key equals the caller's; a caller without a key sees only rooms without one. `total` counts only those rooms |
+| JOIN_ROOM, JOIN_BY_CODE | ERROR 11 when the room's key is not the caller's (one has a key and the other none, or both have different keys). Checked after the checks that find the room (ERROR 1 and 2, and for JOIN_BY_CODE the code), before room full (3), the player's room limit and the reply size (6). A member asking again (JOIN_ROOM on a room it is in) gets ROOM_JOINED as before |
+
+No reply or push changes: ROOM_LIST and ROOM_JOINED do not carry the key, because a client already knows its own and
+only ever sees rooms that match it. The status page, `/api/stats` and `/api/rooms` show each listed room's key as
+`compat_key` (see [api.md](api.md#public-rooms)); it is not secret, so a title MUST NOT put anything personal in it.
+
+**Compatibility.** A client that never sends a key is unchanged: it finds and joins the rooms of other players without a
+key as before, and rooms with a key are hidden from it. A server from before keys answers SET_COMPAT_KEY with
+ERROR 1 (an unknown type) and leaves CAPS bit 8 clear; it does not filter rooms. A client that needs the filter SHOULD
+check bit 8, and on ERROR 1 SHOULD NOT create or join public rooms as if keys applied (for example, tell the player the
+server is too old for modded play). A keyed client and an unkeyed one never share a room on a server that has keys.
+
+Example: `req` 7 and the key `b7-3f9a`, in hex:
+
+```text
+06 000d 00000007 0007 62372d33663961
+```
+
+The reply is `93 0004 00000007`. A JOIN_ROOM with `req` 8 into a room with another key is answered
+`8f 0008 00000008 0000000b`.
 
 ## 8. Scores
 
@@ -544,7 +591,7 @@ ERROR (0x8F): `req u32` `code u32`.
 
 | Code | Name | Used for |
 |---|---|---|
-| 1 | bad request | a malformed or short body; an unknown request type; a second HELLO; an empty `comm_id`; CREATE_ROOM `max` 0 or an over-limit blob; SET_ROOM_DATA `which` over 2, or `flags` not 4 bytes; SET_ROOM_ACCESS `mode` over 1; JOIN_BY_CODE with a code that is not 8 valid symbols; RECORD_SCORE comment over 64; GET_RANKING `start` 0 or `count` over 100; GET_RANKING_BY_ID `n` over 100 or with fewer names than `n`; AUTH on a server with no pass settings; a stream leg with a short frame |
+| 1 | bad request | a malformed or short body; an unknown request type; a second HELLO; an empty `comm_id`; a SET_COMPAT_KEY key that is empty, over 64 bytes or outside 0x21 to 0x7E, a second different key, or a first key while in a room; CREATE_ROOM `max` 0 or an over-limit blob; SET_ROOM_DATA `which` over 2, or `flags` not 4 bytes; SET_ROOM_ACCESS `mode` over 1; JOIN_BY_CODE with a code that is not 8 valid symbols; RECORD_SCORE comment over 64; GET_RANKING `start` 0 or `count` over 100; GET_RANKING_BY_ID `n` over 100 or with fewer names than `n`; AUTH on a server with no pass settings; a stream leg with a short frame |
 | 2 | not found | JOIN_ROOM for an unknown id, another title's room, or an invite-only room the caller is not in; JOIN_BY_CODE with an unknown code; KICK_MEMBER for a member that is not there or for oneself; any stream failure that is not 1, 9 or 10 |
 | 3 | room full | JOIN_ROOM or JOIN_BY_CODE when members equal `max` |
 | 4 | not owner | SET_ROOM_DATA, KICK_MEMBER, SET_ROOM_ACCESS by a member who is not the owner |
@@ -554,8 +601,9 @@ ERROR (0x8F): `req u32` `code u32`.
 | 8 | name taken | HELLO (or AUTH under connect mode) when another address holds the name, case-insensitively |
 | 9 | no relay | a stream leg on a server without `-relay`, or a STREAM_CONNECT for a title in `-no-peer-titles` (or with a `-title-rules` entry with `peer` or `relay` false) that passed every other check (see [10.2](#102-streams)) |
 | 10 | pass | AUTH refused (not guaranteed for the third refusal in a row, see [6.5](#65-auth-0x05)); a stream leg without the pass `-require-pass relay` needs; any request but HELLO, AUTH, HEARTBEAT, GET_CAPS before sign-in under connect mode |
+| 11 | incompatible | JOIN_ROOM or JOIN_BY_CODE into a room whose compatibility key is not the caller's ([7.5](#75-compatibility-keys)): the room needs a different version or mods |
 
-0 and 11 and above are unassigned. A client MUST treat an unknown code as a general failure. The C client also has
+0 and 12 and above are unassigned. A client MUST treat an unknown code as a general failure. The C client also has
 `PSNR_E_POLICY` (1000), which is local to the client and never on the wire.
 
 Several codes depend on the request, not only on the problem: an unknown room is 2 for JOIN_ROOM and 5 for every other
@@ -586,6 +634,7 @@ being exactly these.
 | Rows in GET_RANKING, names in GET_RANKING_BY_ID | 100 |
 | `comm_id`, `online_id` | 12, 16 |
 | AUTH pass | 1 to 2048 |
+| Compatibility key | 1 to 64 |
 | Frame before sign-in (connect mode) | 2055 |
 | UDP read buffer | 65536 |
 | Largest relayed payload, IPv4 | 65490 |
@@ -631,8 +680,8 @@ being exactly these.
    `psnr_ranking_parse` and `psnr_caps_parse`) return failure when bytes follow the last entry, so a server MUST NOT grow
    those replies without a capability bit a client has to ask for. This was read from `client/psnr.c`, not run
    (untested).
-6. **Flags and bits.** Ignore the ones you do not know. HELLO_ACK bits 4 to 7, ROUTE bits 1 to 7 and CAPS bits 8 and up
-   are reserved.
+6. **Flags and bits.** Ignore the ones you do not know. HELLO_ACK bits 4 to 7, ROUTE bits 1 to 7 and CAPS bits 9 and up
+   are reserved. CAPS bit 8 and SET_COMPAT_KEY came after 0.12.0, without a version change, as point 3 allows.
 7. **Names are title-scoped.** Two titles never see each other's rooms or boards.
 8. The release marks in api.md ("0.3 on", "after 0.4") name released versions of this server, not protocol numbers.
 
@@ -783,6 +832,7 @@ in-process server.
 | Go client: AUTH | `TestAuthConnectMode`, `TestAuthRefusals`, `TestAuthRelayOnlyMode`, `TestAuthOldServerAnswersBadRequest`, `TestAuthTokenOptional` |
 | HELLO and names | `TestSecondHelloRefused`, `TestSameAddr`, `TestSameNetworkNeedsIPv4`, `TestIPv6NameNotTakenFromAnotherAddress`, `TestEndpointIPv6PlayersNotSameLAN`, `TestRelayStreamIPv6Viewer` |
 | Capabilities | `TestCapsDefault`, `TestCapsRelayDiscoverAndNoPeer`, `TestCapsNeedsHello`, `TestCapsOnlyOnRequest` |
+| Rooms: compatibility keys | `TestCompatKeyCapBit`, `TestCompatKeySearchAndJoin`, `TestCompatKeyBeforeRoomFull`, `TestCompatKeyJoinByCode`, `TestCompatKeyBounds`, `TestCompatKeyOldClientUnchanged`, `TestCompatKeyStatus`; the C client's `psnr_set_compat_key` in `TestCClient` |
 | Heartbeat and reported round trip | `TestHeartbeatReportsRTT`, `TestReportedRTTGoesStale` |
 | Rooms: limits and sizes | `TestBlobLimit`, `TestPlayerRoomLimit`, `TestSetRoomDataReplyLimit`, `TestJoinReplyLimitJoinRoom`, `TestJoinReplyLimitByCode`, `TestJoinReplyLimitRejoin`, `TestJoinedSizeMatchesReply`, `TestSearchReplyFitsPacket`, `TestSearchFirstEntryTooBig` |
 | Rooms: kick, access and codes | `TestRoomKick`, `TestRoomKickDispatchOrder`, `TestInviteOnlyRoom`, `TestRoomAccessErrors`, `TestCodeGuessesCloseTheConnection`, `TestCodeLeavesWithTheRoom`, `TestCodeShape`, `TestCodeMissesCountByAddressAcrossConnections`, `TestAddressCodeMissesExpireWithTheWindow`, `TestAddressCodeMissesAreForgotten` |
