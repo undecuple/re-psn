@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+- Docs: the app screenshots and `docs/status.png` are retaken from the current interface, with a new one of Saved servers
+  (check history, ping, Edit, and a watched server's rooms). `tools/art/capture-app.sh` and `capture-status.sh` now take
+  Chromium, Node, Pillow and the fonts from one pinned nixpkgs revision and show fixed example times, ping and room ages,
+  so two runs give byte-identical images on one machine; the mermaid-cli/puppeteer path is gone.
 - Docs: the README, `docker/README.md`, the roadmap and the protocol page name 0.12.0 as the newest release and its image.
 
 ## [0.12.0] - 2026-12-03

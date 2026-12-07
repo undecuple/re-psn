@@ -33,7 +33,7 @@ check is still not a game session.
 
 ## Play and read-only snapshots
 
-![Play: a checked server with its public room and leaderboard snapshot](img/app-play.png)
+![Play: a checked game server at 127.0.0.1:36100 with its status URL, the address to copy into the game, and Find on your network below](img/app-play.png)
 
 Enter a game `HOST:PORT` and optionally the server's HTTP status URL. Choose **Save & check server** explicitly.
 Protocol filters let you select a title/leaderboard; an HTTP source supplies its public room and board summaries.
@@ -75,6 +75,8 @@ needs no extra step to open.
 ## Saved servers
 
 See [Servers you can try](servers.md) for addresses you can copy and add by hand.
+
+![Saved servers: two loopback test servers, each checked three times (ping 18 ms, Fast; Reachable 3 of last 3), with Edit on each row; above, the watched Bob test server shows its one room, 1 of 2 players](img/app-servers.png)
 
 Below the Play target, **Saved servers** is a list you keep yourself. Add a name, a game `HOST:PORT` and optionally a status
 URL; the list holds at most 64 entries. **Check** asks one server, **Check all** asks every entry (a few at a time, up to
@@ -175,7 +177,7 @@ If that file cannot be read, the panel says so and leaves the file as it is. Nam
 
 ## Own a local host
 
-![Host: the app's own server running on 127.0.0.1:37100, with its listen address and relay choice](img/app-host.png)
+![Host: the app's own server running on 127.0.0.1:37100, with its listen address, what to give friends and a warning that a loopback address lets only this computer in](img/app-host.png)
 
 Keep the app's matching `re-psn-host` component beside it (`re-psn-host.exe` on Windows). In Host, choose a literal
 IP and port, such as `127.0.0.1:36100`, optionally enable relay traffic and choose **Save & start host**. A LAN/public
