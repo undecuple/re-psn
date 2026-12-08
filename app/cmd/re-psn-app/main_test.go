@@ -77,3 +77,50 @@ func TestRunDesktopStartup(t *testing.T) {
 		run(args, io.Discard, io.Discard)
 	}
 }
+func TestOpenURLPassesOnlyACheckedAddLink(t *testing.T) {
+	restoreStartupHooks(t)
+	var got [][]string
+	startUI = func(args []string, _ io.Writer, _ io.Writer) int { got = append(got, args); return 0 }
+	want := []string{"--add-link", "re-psn://add?server=play.example.org&port=36100&name=Friends"}
+	for _, args := range [][]string{
+		{"open-url", "re-psn://add?server=Play.Example.org&name=Friends"},
+		{"re-psn://add?server=play.example.org&port=36100&name=Friends"},
+		{"RE-PSN://add?name=Friends&server=play.example.org."},
+	} {
+		got = nil
+		if code := run(args, io.Discard, io.Discard); code != 0 || len(got) != 1 || strings.Join(got[0], " ") != strings.Join(want, " ") {
+			t.Fatalf("run%q code%d startUI%q", args, code, got)
+		}
+	}
+	// Wrong use of the command line opens nothing.
+	for _, args := range [][]string{
+		{"open-url"},
+		{"open-url", "re-psn://add?server=play.example.org", "--browser"},
+		{"re-psn://add?server=play.example.org", "--browser"},
+	} {
+		got = nil
+		var errs bytes.Buffer
+		if code := run(args, io.Discard, &errs); code != 2 || got != nil || errs.Len() == 0 {
+			t.Fatalf("run%q code%d startUI%q stderr%q", args, code, got, errs.String())
+		}
+	}
+	// A refused link opens the app with only the refused note: the link's text is not passed on.
+	for _, args := range [][]string{
+		{"open-url", "https://play.example.org/"},
+		{"open-url", "re-psn://join?server=play.example.org"},
+		{"re-psn://connect?server=play.example.org"},
+		{"re-psn://add?server=play.example.org&port=0"},
+		{"re-psn://add?server=play.example.org/../x"},
+	} {
+		got = nil
+		var errs bytes.Buffer
+		if code := run(args, io.Discard, &errs); code != 2 || len(got) != 1 || strings.Join(got[0], " ") != "--link-refused" || errs.Len() == 0 {
+			t.Fatalf("run%q code%d startUI%q stderr%q", args, code, got, errs.String())
+		}
+	}
+	var errs bytes.Buffer
+	run([]string{"re-psn://settings?server=play.example.org"}, io.Discard, &errs)
+	if !strings.Contains(errs.String(), "ignored") || !strings.Contains(errs.String(), "only add") {
+		t.Fatalf("unknown action message %q", errs.String())
+	}
+}

@@ -1,7 +1,7 @@
 #!/bin/sh
 # Install the re-psn server (or, with --app, the desktop app) on Linux from a GitHub release of undecuple/re-psn, for the current user only.
 #
-# usage: sh install.sh [--version vX.Y.Z] [--dir DIR] [--appimage | --app] [--dry-run] [--allow-root] [--help]
+# usage: sh install.sh [--version vX.Y.Z] [--dir DIR] [--appimage | --app [--no-links]] [--dry-run] [--allow-root] [--help]
 #
 # What it does, in order:
 #   1. Checks the system: Linux on amd64 (x86_64) or arm64 (aarch64). macOS and other systems have no release
@@ -22,6 +22,9 @@
 #      --app: re-psn-app plus its matching re-psn-host; metadata into .../re-psn-app/vX.Y.Z/).
 #      App updates stage both executables and attempt rollback on a reported move failure. Stop the app/host first;
 #      two flat files are not a crash-atomic update. Archives without re-psn-host are refused.
+#      With --app it also writes the desktop entry ${XDG_DATA_HOME:-~/.local/share}/applications/re-psn.desktop: a menu
+#      item that also opens re-psn://add?server=... links in the app (MimeType=x-scheme-handler/re-psn, Exec passes %u).
+#      --no-links leaves the MimeType line out. A link only fills in the app's Add server form.
 #   6. Says what it did, how to start the server (or the app), and the line to add to your shell profile when DIR is not on
 #      PATH. It never edits a profile and never uses sudo.
 #
@@ -47,7 +50,9 @@ Installs the re-psn server for the current user from a GitHub release (Linux amd
                     pre-releases included
   --dir DIR         install into DIR (or set RE_PSN_INSTALL_DIR); default: ~/.local/bin
   --appimage        install re-psn.AppImage instead of the archive's binary (x86_64 only)
-  --app             install re-psn-app and its matching re-psn-host component; keeps standalone re-psn
+  --app             install re-psn-app and its matching re-psn-host component; keeps standalone re-psn.
+                    Also writes a desktop entry that opens re-psn://add links in the app
+  --no-links        with --app: the desktop entry does not open re-psn:// links
   --dry-run         print the steps and stop; download and write nothing
   --allow-root      run even as root (not recommended)
   -h, --help        show this help
@@ -60,6 +65,7 @@ version="${RE_PSN_VERSION:-}"
 dir="${RE_PSN_INSTALL_DIR:-}"
 appimage=0
 app=0
+links=1
 dry=0
 allow_root=0
 while [ "$#" -gt 0 ]; do
@@ -70,6 +76,7 @@ while [ "$#" -gt 0 ]; do
     --dir=*) dir="${1#--dir=}"; shift ;;
     --appimage) appimage=1; shift ;;
     --app) app=1; shift ;;
+    --no-links) links=0; shift ;;
     --dry-run) dry=1; shift ;;
     --allow-root) allow_root=1; shift ;;
     -h|--help) usage; exit 0 ;;
@@ -78,6 +85,7 @@ while [ "$#" -gt 0 ]; do
 done
 
 [ "$app" = 0 ] || [ "$appimage" = 0 ] || die "--app and --appimage cannot be combined."
+[ "$links" = 1 ] || [ "$app" = 1 ] || die "--no-links is for --app only."
 pkg=re-psn
 [ "$app" = 0 ] || pkg=re-psn-app
 
@@ -154,6 +162,10 @@ if [ "$dry" = 1 ]; then
     say "            $dir/re-psn-host (mode 0755, matching app component)"
     say "            $dir/re-psn-window (mode 0755, the window program, when the archive has it)"
     say "  update:   stop the app and its host first; staged pair replacement is not crash-atomic"
+  fi
+  if [ "$app" = 1 ] && [ -n "$data" ]; then
+    if [ "$links" = 1 ]; then say "  desktop:  $data/applications/re-psn.desktop (menu entry; opens re-psn://add links)"
+    else say "  desktop:  $data/applications/re-psn.desktop (menu entry only; --no-links)"; fi
   fi
   if [ "$appimage" = 0 ] && [ -n "$data" ]; then
     if [ "$app" = 1 ]; then say "  extras:   $data/$pkg/$v (LICENSE, NOTICE.md, README.md)"
@@ -342,6 +354,33 @@ if [ -n "$extras" ] && [ -n "$data" ]; then
   fi
 fi
 
+# The desktop entry for the app: a menu item and, unless --no-links, the handler for re-psn://add links. Exec quotes
+# the path; a path with a character that would need escaping inside those quotes gets no entry instead.
+desktop=''
+if [ "$app" = 1 ] && [ -n "$data" ]; then
+  apps="$data/applications"
+  if [ "$(printf '%s' "$dir" | tr -d '"`$\\%\n')" != "$dir" ]; then
+    say "No desktop entry written: $dir has a character a desktop entry cannot quote."
+  elif [ -L "$apps/re-psn.desktop" ] || { [ -e "$apps/re-psn.desktop" ] && [ ! -f "$apps/re-psn.desktop" ]; }; then
+    say "No desktop entry written: $apps/re-psn.desktop is not a regular file."
+  else
+    mkdir -p "$apps"
+    part="$apps/.re-psn.desktop.part.$$"
+    {
+      printf '[Desktop Entry]\nType=Application\nName=re-psn\nComment=Optional player extras and local hosting for re-psn\n'
+      # Without links the entry takes no %u, so a link handler default left from an earlier install opens only the app.
+      if [ "$links" = 0 ]; then printf 'Exec="%s/re-psn-app"\n' "$dir"; else printf 'Exec="%s/re-psn-app" %%u\n' "$dir"; fi
+      printf 'Icon=re-psn\nTerminal=false\nCategories=Game;Network;\nStartupNotify=false\n'
+      [ "$links" = 0 ] || printf 'MimeType=x-scheme-handler/re-psn;\n'
+    } > "$part"
+    mv -f "$part" "$apps/re-psn.desktop"
+    part=''
+    desktop="$apps/re-psn.desktop"
+    say "Wrote the desktop entry $desktop"
+    if command -v update-desktop-database >/dev/null 2>&1; then update-desktop-database "$apps" >/dev/null 2>&1 || true; fi
+  fi
+fi
+
 # 6. What next.
 say ""
 if [ "$on_path" = 1 ]; then
@@ -358,6 +397,12 @@ if [ "$app" = 1 ]; then
     say "The app opens its private local browser interface."
   fi
   say "Its matching host component is $dir/re-psn-host; standalone re-psn was not changed."
+  if [ -n "$desktop" ] && [ "$links" = 1 ]; then
+    say "Links:                  re-psn://add?server=HOST links fill in the app's Add server form; nothing is saved until you press Add server."
+    say "If a link does not open the app, run once: xdg-mime default re-psn.desktop x-scheme-handler/re-psn"
+  elif [ -n "$desktop" ]; then
+    say "Links:                  off (--no-links); the desktop entry is a menu item only and passes no link to the app."
+  fi
   [ -z "$shared" ] || say "Its README:              $shared/README.md"
   exit 0
 fi

@@ -18,6 +18,25 @@ If the entry has a status URL over HTTPS (plain HTTP works only for an address o
 lists the online IDs of players in public rooms. The box starts unchecked and the
 choice is yours.
 
+## A link that adds your server
+
+Operators can put a link on their website that opens the re-psn app with **Add server** filled in:
+
+```text
+re-psn://add?server=play.example.org&port=36100&name=Example%20server
+```
+
+| Setting | Meaning |
+|---|---|
+| `server` | Required. A host name (letters, digits, dots and hyphens, ending in a label that starts with a letter) or an IPv4 or IPv6 address, with no port in it. |
+| `port` | Optional, 1 to 65535. Leave it out for 36100. |
+| `name` | Optional, up to 64 printable characters, percent-encoded. Without it the app uses the host. |
+
+Use exactly these names, each once, and nothing else: the app refuses any link with another action, setting, path or
+fragment, and opens with a note that the link was refused. The link fills in the form only. The player still presses **Add server**, and can then check the server. A status
+URL is never taken from a link: players add one by hand if you give it to them. Players need the app installed with its link
+handler ([Add-server links](../app/README.md#add-server-links)); give the plain address too for everyone else.
+
 ## Add or update a listing
 
 Use one block per server with these fields.

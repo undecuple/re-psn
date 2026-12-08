@@ -35,7 +35,22 @@
     if (!/^[a-f0-9]{64}$/.test(saved || '')) throw new Error('This private app session is unavailable. Relaunch the app to open it.');
     return {bootstrap: '', token: saved};
   }
-  async function openSession(capture, storage, fetcher) {
+  // An add-server link (re-psn://add?server=...) reaches the page only through the launch exchange, already checked by the
+  // app. It is checked again here and only ever fills in the Add server form: the person still presses Add server. The
+  // name limit counts characters (code points), as the app does, not UTF-16 units.
+  function addOfferFields(add) {
+    if (!add || typeof add !== 'object' || typeof add.server !== 'string' || typeof add.name !== 'string') return null;
+    const match = /^([a-z0-9.-]{1,253}|\[[0-9a-f:.]{2,45}\]):([1-9][0-9]{0,4})$/.exec(add.server);
+    // The same characters the app refuses (Go's unicode.IsPrint): controls, format characters such as zero-width and
+    // bidi marks, and spaces other than the plain space.
+    if (!match || Number(match[2]) > 65535 || [...add.name].length > 64 || clean(add.name) !== add.name || /\p{C}|(?! )\p{Z}/u.test(add.name)) return null;
+    const host = match[1].replace(/^\[|\]$/g, '');
+    return {server: add.server, name: add.name.trim() || host.slice(0, 64)};
+  }
+  function addOfferNote(fields) { return 'A link filled in ' + fields.server + ' below. Nothing was saved or contacted. Check the address, then press Add server to save it, or Cancel.'; }
+  const LINK_REFUSED = 'A re-psn link was refused: it was not a valid re-psn://add link, so the app opened without it. Nothing was saved or contacted.';
+  function addOfferElsewhere(fields) { return 'A link asked to add ' + fields.server + ' to Saved servers, which are on the Play page. Choose the Play or Both workspace, then open the link again. Nothing was saved or contacted.'; }
+  async function openSession(capture, storage, fetcher, onAdd) {
     if (!capture.bootstrap) return capture.token;
     const controller = new AbortController(), deadline = setTimeout(() => controller.abort(), 10000);
     try {
@@ -45,6 +60,8 @@
       const result = JSON.parse(new TextDecoder('utf-8', {fatal: true}).decode(bytes));
       if (!result || !/^[a-f0-9]{64}$/.test(result.token || '')) throw new Error('Invalid private session response.');
       try { storageHandle(storage).setItem(SESSION_KEY, result.token); } catch {} // Current tab can work without storage.
+      const offer = result.link_refused === true ? {refused: true} : addOfferFields(result.add);
+      if (offer && onAdd) onAdd(offer);
       return result.token;
     } finally { clearTimeout(deadline); }
   }
@@ -288,7 +305,7 @@
   }
   // Home's Check never reads the Play page's unsaved boxes: with unsaved or invalid edits it sends the person to Play instead.
   const homeCheckGate = (dirty, valid) => dirty || !valid ? 'go-play' : 'check';
-  const exported = {homeCheckGate, noticeLine, filterRooms, buildWords, nowPlaying, nowPlayingWords, nowPlayingLine, copyAddressNote, copyAddressLabel, statusWord, hostWord, statusTone, pingWord, pingTone, gameLine, MAX_ARCHIVE, SESSION_KEY, personal, hosting, ageWords, historyLine, historySpark, historySparkLabel, historyAge, historyClearWords, setupSteps, roomsNote, failureHints, copyText, lanPortFrom, lanRows, lanNote, inviteKind, inviteLoopbackOnly, inviteWanted, statusUptime, statusSummary, statusRows, statusKey, readGuard, clean, fragmentToken, takeToken, openSession, catalogBody, base64, clientAddress, localBind, selectedRelay, responseBytes, makeAPI, serverFormBody, doctorWord, doctorSteps, doctorNote};
+  const exported = {homeCheckGate, noticeLine, filterRooms, buildWords, nowPlaying, nowPlayingWords, nowPlayingLine, copyAddressNote, copyAddressLabel, statusWord, hostWord, statusTone, pingWord, pingTone, gameLine, MAX_ARCHIVE, SESSION_KEY, personal, hosting, ageWords, historyLine, historySpark, historySparkLabel, historyAge, historyClearWords, setupSteps, roomsNote, failureHints, copyText, lanPortFrom, lanRows, lanNote, inviteKind, inviteLoopbackOnly, inviteWanted, statusUptime, statusSummary, statusRows, statusKey, readGuard, clean, fragmentToken, takeToken, openSession, catalogBody, base64, clientAddress, localBind, selectedRelay, responseBytes, makeAPI, serverFormBody, doctorWord, doctorSteps, doctorNote, addOfferFields, addOfferNote, addOfferElsewhere, LINK_REFUSED};
   if (typeof module !== 'undefined' && module.exports) module.exports = exported;
   if (typeof document === 'undefined') return;
 
@@ -705,6 +722,7 @@
   function resetServerForm() {
     editingServer = null;
     $('servers-form').reset();
+    show('servers-link-note', false);
     text('server-save', 'Add server');
     show('server-edit-cancel', false);
   }
@@ -716,6 +734,22 @@
     $('server-watch-rooms').checked = e.partner === true;
     text('server-save', 'Save changes');
     show('server-edit-cancel', true);
+    $('server-name').focus();
+  }
+  // Fills in the Add server form from a checked link offer and moves focus there. It saves and contacts nothing.
+  function applyAddOffer(fields) {
+    if (!state) return;
+    if (fields.refused) { message(LINK_REFUSED); return; }
+    if (!personal(state.settings.mode)) { message(addOfferElsewhere(fields)); return; }
+    setupLeft = true; render(state); navigate('play', false);
+    resetServerForm();
+    $('server-name').value = fields.name;
+    $('server-address').value = fields.server;
+    $('server-status-url').value = '';
+    $('server-watch-rooms').checked = false;
+    text('server-save', 'Add server');
+    show('server-edit-cancel', true);
+    text('servers-link-note', addOfferNote(fields)); show('servers-link-note', true);
     $('server-name').focus();
   }
   function serverStatus(c) { return node('span', statusWord(c.status), statusTone(c.status)); }
@@ -1057,7 +1091,8 @@
   $('shutdown').addEventListener('click', () => action(async () => { if (!await confirm('Stop the local app?', state.host.running ? 'This also stops the server owned by this app and revokes game reporting. Close this tab instead to leave them running.' : 'This revokes any local game grant. Ordinary game networking and separately hosted servers are unaffected.', 'Stop app')) return null; await api.post('/api/shutdown'); stopped = true; authenticated = false; try { sessionStorage.removeItem(SESSION_KEY); } catch {} message('The app has stopped. You can close this tab.'); text('bridge-state', 'App stopped'); return null; }));
   controls();
   (async () => {
-    try { const capture = takeToken(location, history, () => sessionStorage); const token = await openSession(capture, () => sessionStorage, fetch.bind(window)); api = makeAPI(token, fetch.bind(window)); authenticated = true; controls(); readState(true); }
+    let offer = null;
+    try { const capture = takeToken(location, history, () => sessionStorage); const token = await openSession(capture, () => sessionStorage, fetch.bind(window), fields => { offer = fields; }); api = makeAPI(token, fetch.bind(window)); authenticated = true; controls(); await readState(true); if (offer) applyAddOffer(offer); }
     catch (error) { fail(error); text('bridge-state', 'Private session unavailable'); controls(); }
   })();
   const poll = setInterval(() => { if (!document.hidden) readState(); }, 4000);

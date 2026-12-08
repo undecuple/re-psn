@@ -17,6 +17,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/term"
 
+	"github.com/undecuple/re-psn/app/internal/addlink"
 	"github.com/undecuple/re-psn/app/internal/client"
 	"github.com/undecuple/re-psn/app/internal/config"
 	"github.com/undecuple/re-psn/app/internal/desktop"
@@ -47,6 +48,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 || len(args) == 1 && args[0] == "--" {
 		return startUI(nil, stdout, stderr)
 	}
+	// A re-psn:// link as the only argument is what a desktop link handler passes (Exec=re-psn-app %u on Linux).
+	if len(args) == 1 && addlink.IsLink(args[0]) {
+		return openURL(args[0], stdout, stderr)
+	}
 	if len(args) == 1 && args[0] == "tui" {
 		if !isTerminal() {
 			if err := launchDesktop(); err != nil {
@@ -69,6 +74,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case "--no-tui", "-no-tui":
 		fmt.Fprintln(stderr, "re-psn-app: the terminal UI is off (--no-tui); use re-psn-app check HOST:PORT or re-psn-app version")
 		return 2
+	case "open-url":
+		if len(args) != 2 {
+			fmt.Fprintln(stderr, "re-psn-app open-url: want one re-psn://add link")
+			return 2
+		}
+		return openURL(args[1], stdout, stderr)
 	case "version":
 		fmt.Fprintln(stdout, "re-psn-app", version)
 		return 0
@@ -89,6 +100,9 @@ func usage(w io.Writer) {
   re-psn-app tui                             open the advanced terminal interface
   re-psn-app ui --no-open --url-file FILE     write a private one-use launch link
   re-psn-app host serve [--listen IP:PORT]     explicitly run the owned server component
+  re-psn-app open-url re-psn://add?server=HOST[&port=PORT][&name=LABEL]
+                                             open the app with the Add server form filled in; nothing is saved
+                                             or contacted until you press Add server (the link alone works too)
   re-psn-app --no-tui                        do not start it: print a note and exit 2
   re-psn-app check [-timeout 5s] HOST:PORT   connect, say HELLO and report what the server answers
   re-psn-app version                         print the version
@@ -99,6 +113,20 @@ func usage(w io.Writer) {
   re-psn-app account-relay serve --state DIR --allow PUBLIC_IDS --tls-cert FILE --tls-key FILE [--listen HOST:PORT]
   re-psn-app account-relay revoke --state DIR --id PUBLIC_ID  (stop the companion first)
 `)
+}
+
+// openURL checks a re-psn:// link and opens the app (or the one already running) with its Add server form filled in.
+// Only re-psn://add exists. Any other link is refused: the app opens with a fixed note saying a link was refused and
+// nothing was saved or contacted, because a desktop link handler has no terminal to show the reason in. The link's text
+// never reaches the page; the reason goes to standard error only.
+func openURL(link string, stdout, stderr io.Writer) int {
+	offer, err := addlink.Parse(link)
+	if err != nil {
+		fmt.Fprintln(stderr, "re-psn-app: this link was ignored:", err)
+		startUI([]string{"--link-refused"}, stdout, stderr)
+		return 2
+	}
+	return startUI([]string{"--add-link", offer.Link()}, stdout, stderr)
 }
 
 // runTUI loads the settings file (none yet means the first-run chooser) and runs the UI until it quits.

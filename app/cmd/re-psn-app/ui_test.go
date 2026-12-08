@@ -173,3 +173,21 @@ func TestFindWindowProgramRequiresARegularFileBesideTheProgram(t *testing.T) {
 		t.Fatal("found a window program in the test folder", p)
 	}
 }
+
+func TestUIRefusesAHostileAddLinkBeforeStarting(t *testing.T) {
+	root := t.TempDir()
+	cfg := filepath.Join(root, "private", "re-psn.ini")
+	link := filepath.Join(root, "link.txt")
+	for _, bad := range []string{"re-psn://join?server=play.example.org", "re-psn://add?server=play.example.org&port=70000", "https://play.example.org/"} {
+		var out, errs bytes.Buffer
+		if code := runUI([]string{"--config", cfg, "--no-open", "--url-file", link, "--add-link", bad}, &out, &errs); code != 2 || !strings.Contains(errs.String(), "ignored") {
+			t.Fatalf("add link %q code%d stderr%q", bad, code, errs.String())
+		}
+		if _, err := os.Stat(cfg); !os.IsNotExist(err) {
+			t.Fatal("a refused link created settings")
+		}
+		if _, err := os.Stat(link); !os.IsNotExist(err) {
+			t.Fatal("a refused link wrote a launch link")
+		}
+	}
+}

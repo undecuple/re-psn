@@ -25,6 +25,11 @@ All notable changes to this project are documented here. The format follows
   title ID when the Play page or a saved game gives one, else under the server's default rules (and says so), says what
   to try for each problem, says "could not tell" where the data is not enough, and gives a plain-text report to copy
   when asking for help.
+- App: `re-psn://add?server=HOST[&port=PORT][&name=LABEL]` links open the app with the Add server form filled in (in a Host
+  only workspace or before a workspace is chosen, a note says to choose Play or Both and open the link again); no server
+  or setting is saved and nothing is contacted until you press Add server. The installers register the link for the current user (`--no-links` or
+  `-NoLinks` to leave it out), and `re-psn-app open-url LINK` does the same from a terminal. A link the app refuses opens it with a note saying so, never
+  the link's text.
 
 ## [0.13.0] - 2026-12-08
 

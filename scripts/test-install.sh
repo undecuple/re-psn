@@ -245,6 +245,28 @@ https://github.com/undecuple/re-psn/releases/download/v0.8.0/re-psn-app-v0.8.0-l
 check "--app: says how to start it" has "Start the app:"
 check "--app: no server hints" test "$(grep -c 'status page' "$T/out")" = 0
 check "--app: temporary directory removed" empty "$T/tmp"
+desk="$T/home/.local/share/applications/re-psn.desktop"
+check "--app: desktop entry handles re-psn links" grep -qx 'MimeType=x-scheme-handler/re-psn;' "$desk"
+check "--app: desktop entry runs the installed app with the link" grep -qxF "Exec=\"$bin/re-psn-app\" %u" "$desk"
+check "--app: desktop entry only, no partial file" test "$(names "$T/home/.local/share/applications")" = "re-psn.desktop "
+check "--app: says how to make it the link handler" has "xdg-mime default re-psn.desktop x-scheme-handler/re-psn"
+run Linux x86_64 1000 --app --no-links --version v0.8.0
+check "--app --no-links: desktop entry without the link handler" \
+  test "$rc" = 0 -a -f "$desk" -a "$(grep -c MimeType "$desk")" = 0
+check "--app --no-links: says links are off" has "off (--no-links)"
+check "--app --no-links: the entry passes no link to the app" grep -qxF "Exec=\"$bin/re-psn-app\"" "$desk"
+run Linux x86_64 1000 --no-links
+check "--no-links without --app: refused before any download" test "$rc" = 1 -a ! -e "$F/calls"
+run Linux x86_64 1000 --app --version v0.8.0 --dir "$T/odd\$dir"
+check "--app into a folder a desktop entry cannot quote: installed, no entry" \
+  test "$rc" = 0 -a -x "$T/odd\$dir/re-psn-app" -a ! -e "$desk"
+check "--app into such a folder: says why" has "cannot quote"
+rm -rf "$T/odd\$dir"
+mkdir -p "$T/home/.local/share/applications"
+ln -s /dev/null "$desk"
+KEEP_HOME=1 run Linux x86_64 1000 --app --version v0.8.0
+check "--app with a linked desktop entry: left alone" test "$rc" = 0 -a -L "$desk"
+rm -f "$desk"
 run Linux aarch64 1000 --app --version v0.8.0
 check "--app on arm64: installs the arm64 app" test "$rc" = 0 -a "$("$bin/re-psn-app")" = "re-psn-app v0.8.0 arm64"
 run Linux x86_64 1000 --app --version v0.4.0
@@ -260,6 +282,7 @@ check "--app dry run: app asset URL" has "re-psn-app-v0.8.0-linux-amd64.tar.gz"
 check "--app dry run: install path" has "$bin/re-psn-app"
 check "--app dry run: host path and honest update qualification" has "$bin/re-psn-host"
 check "--app dry run: pair is not crash-atomic" has "not crash-atomic"
+check "--app dry run: names the desktop entry" has "applications/re-psn.desktop (menu entry; opens re-psn://add links)"
 
 # A release with the window program (v0.10.0): installed with the app and host, and rolled back with them.
 WINDOW=1

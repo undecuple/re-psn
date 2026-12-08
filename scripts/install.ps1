@@ -2,7 +2,7 @@
 Install the re-psn server (or, with -App, the desktop app) on Windows (amd64) from a GitHub release of undecuple/re-psn, for the current user only.
 Written for Windows PowerShell 5.1 and PowerShell 7; tested on PowerShell 7 only. No administrator rights needed.
 
-usage: powershell -ExecutionPolicy Bypass -File install.ps1 [-Version vX.Y.Z] [-Dir DIR] [-AddToPath] [-App] [-DryRun] [-Help]
+usage: powershell -ExecutionPolicy Bypass -File install.ps1 [-Version vX.Y.Z] [-Dir DIR] [-AddToPath] [-App [-NoLinks]] [-DryRun] [-Help]
 
 What it does, in order:
   1. Checks the system: Windows on amd64. There is no Windows ARM64 build; on Linux use install.sh, and macOS has
@@ -22,6 +22,8 @@ What it does, in order:
      plus matching re-psn-host.exe, and copies metadata to $env:LOCALAPPDATA\re-psn-app\vX.Y.Z\ instead.
      Stop the app/host before updating. Both files are staged with reported-error rollback, not crash-atomicity.
      Older app archives without the host member are refused. Standalone re-psn.exe is kept.
+     With -App it also registers re-psn://add links for the current user (HKCU\Software\Classes\re-psn, opened with
+     "re-psn-app.exe" open-url "%1"); a link only fills in the app's Add server form. -NoLinks removes that key instead.
   6. Says what it did and how to start the server. It changes PATH only with -AddToPath, and then only the
      user PATH; otherwise it prints the command that would add DIR.
 
@@ -36,6 +38,7 @@ param(
     [string]$Dir = '',
     [switch]$AddToPath,
     [switch]$App,
+    [switch]$NoLinks,
     [switch]$DryRun,
     [switch]$Help
 )
@@ -49,7 +52,7 @@ $Dl = "https://github.com/$Repo/releases/download"
 
 function Show-Usage {
     @'
-usage: install.ps1 [-Version vX.Y.Z] [-Dir DIR] [-AddToPath] [-App] [-DryRun] [-Help]
+usage: install.ps1 [-Version vX.Y.Z] [-Dir DIR] [-AddToPath] [-App [-NoLinks]] [-DryRun] [-Help]
 
 Installs the re-psn server for the current user from a GitHub release (Windows amd64).
 
@@ -57,7 +60,9 @@ Installs the re-psn server for the current user from a GitHub release (Windows a
                    pre-releases included
   -Dir DIR         install into DIR; default: $env:LOCALAPPDATA\re-psn\bin
   -AddToPath       add DIR to the user PATH (nothing else changes PATH)
-  -App             install re-psn-app.exe and matching re-psn-host.exe; keeps standalone re-psn.exe
+  -App             install re-psn-app.exe and matching re-psn-host.exe; keeps standalone re-psn.exe.
+                   Also lets re-psn://add links open the app (current user only)
+  -NoLinks         with -App: do not open re-psn:// links in the app, and remove an earlier registration
   -DryRun          print the steps and stop; download and write nothing
   -Help            show this help
 
@@ -203,8 +208,36 @@ function Install-AppPair([string]$AppSource, [string]$HostSource, [string]$Dir, 
     }
 }
 
-function Install-RePsn([string]$Version, [string]$Dir, [bool]$AddToPath, [bool]$DryRun, [bool]$App = $false) {
+# The registry key for re-psn:// links, per user. The tests replace Set-LinkHandler and Remove-LinkHandler.
+$LinkKey = 'HKCU:\Software\Classes\re-psn'
+
+# The command Windows runs for a link: the quoted app path, the open-url command and the quoted link. The app reads
+# exactly one link after open-url and refuses anything else. A path with a quote or a % (which Windows would expand
+# in the command) is refused.
+function Get-LinkCommand([string]$AppPath) {
+    if ($AppPath.Contains('"') -or $AppPath.Contains('%')) { throw "the app path cannot be quoted for a link handler: $AppPath" }
+    return '"' + $AppPath + '" open-url "%1"'
+}
+
+# Whether a link handler can be written for this path. Like the Linux installer, an install in such a folder goes ahead
+# without the handler and says why, instead of failing after the files are in place.
+function Test-LinkPath([string]$AppPath) { return -not ($AppPath.Contains('"') -or $AppPath.Contains('%')) }
+
+function Set-LinkHandler([string]$AppPath) {
+    $command = Get-LinkCommand $AppPath
+    New-Item -Path "$LinkKey\shell\open\command" -Force | Out-Null
+    Set-Item -LiteralPath $LinkKey -Value 'URL:re-psn link'
+    New-ItemProperty -LiteralPath $LinkKey -Name 'URL Protocol' -Value '' -PropertyType String -Force | Out-Null
+    Set-Item -LiteralPath "$LinkKey\shell\open\command" -Value $command
+}
+
+function Remove-LinkHandler {
+    if (Test-Path -LiteralPath $LinkKey) { Remove-Item -LiteralPath $LinkKey -Recurse -Force }
+}
+
+function Install-RePsn([string]$Version, [string]$Dir, [bool]$AddToPath, [bool]$DryRun, [bool]$App = $false, [bool]$NoLinks = $false) {
     Test-Platform
+    if ($NoLinks -and -not $App) { throw '-NoLinks is for -App only.' }
     $pkg = if ($App) { 're-psn-app' } else { 're-psn' }
     $tag = Get-Tag $Version
     if (-not $env:LOCALAPPDATA) { throw 'LOCALAPPDATA is not set.' }
@@ -228,6 +261,9 @@ function Install-RePsn([string]$Version, [string]$Dir, [bool]$AddToPath, [bool]$
             Write-Output "            $(Join-Path $Dir 're-psn-host.exe') (matching app component)"
             Write-Output "            $(Join-Path $Dir 're-psn-window.exe') (the window program, when the zip has it)"
             Write-Output '  update:   stop the app and host first; staged pair replacement is not crash-atomic'
+            if ($NoLinks) { Write-Output "  links:    $LinkKey would be removed (re-psn:// links do not open the app)" }
+            elseif (-not (Test-LinkPath (Join-Path $Dir 're-psn-app.exe'))) { Write-Output "  links:    none: $Dir has a "" or % that a link handler cannot quote" }
+            else { Write-Output "  links:    $LinkKey would open re-psn://add links with $(Get-LinkCommand (Join-Path $Dir 're-psn-app.exe'))" }
         }
         if ($App) { Write-Output "  extras:   $(Join-Path $base $v) (LICENSE, NOTICE.md, README.md)" }
         else { Write-Output "  examples: $(Join-Path $base "$v\examples")" }
@@ -298,6 +334,15 @@ function Install-RePsn([string]$Version, [string]$Dir, [bool]$AddToPath, [bool]$
                 }
             }
             Write-Output 'The files were staged and replaced together; this is not crash-atomic. No process was stopped or started.'
+            if ($NoLinks) {
+                Remove-LinkHandler
+                Write-Output "re-psn:// links do not open the app ($LinkKey removed if it was there)."
+            } elseif (-not (Test-LinkPath $target)) {
+                Write-Output "No link handler registered: $Dir has a "" or % that a link handler cannot quote. The app is installed; re-psn:// links do not open it."
+            } else {
+                Set-LinkHandler $target
+                Write-Output "Registered re-psn://add links for this user ($LinkKey); a link only fills in the Add server form."
+            }
         } else {
         $part = Join-Path $Dir ".$pkg.exe.part.$PID"
         Copy-Item -LiteralPath $src -Destination $part
@@ -367,7 +412,7 @@ if ($MyInvocation.InvocationName -eq '.') { return }
 
 if ($Help) { Show-Usage; exit 0 }
 try {
-    Install-RePsn -Version $Version -Dir $Dir -AddToPath $AddToPath.IsPresent -DryRun $DryRun.IsPresent -App $App.IsPresent
+    Install-RePsn -Version $Version -Dir $Dir -AddToPath $AddToPath.IsPresent -DryRun $DryRun.IsPresent -App $App.IsPresent -NoLinks $NoLinks.IsPresent
 } catch {
     [Console]::Error.WriteLine("re-psn install: $($_.Exception.Message)")
     exit 1

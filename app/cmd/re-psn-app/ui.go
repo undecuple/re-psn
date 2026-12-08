@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/undecuple/re-psn/app/internal/addlink"
 	"github.com/undecuple/re-psn/app/internal/appinstance"
 	"github.com/undecuple/re-psn/app/internal/config"
 	"github.com/undecuple/re-psn/app/internal/desktop"
@@ -46,8 +47,19 @@ func runUI(args []string, stdout, stderr io.Writer) int {
 	exitWithParent := fs.Bool("exit-with-parent", false, "stop cleanly when standard input closes; for a window shell that owns this process")
 	browser := fs.Bool("browser", false, "open a browser tab even when re-psn-window is installed beside this program")
 	urlFile := fs.String("url-file", "", "new private file for the one-use launch link")
-	if fs.Parse(args) != nil || fs.NArg() != 0 {
+	addLink := fs.String("add-link", "", "fill in the Add server form from a re-psn://add link; nothing is saved until you press Add server")
+	linkRefused := fs.Bool("link-refused", false, "open the app with a note that a re-psn:// link was refused")
+	if fs.Parse(args) != nil || fs.NArg() != 0 || *linkRefused && *addLink != "" {
 		return 2
+	}
+	var offer *addlink.Offer
+	if *addLink != "" {
+		o, err := addlink.Parse(*addLink)
+		if err != nil {
+			fmt.Fprintln(stderr, "re-psn-app: this link was ignored:", err)
+			return 2
+		}
+		offer = &o
 	}
 	if *noOpen && *urlFile == "" {
 		fmt.Fprintln(stderr, "re-psn-app: --no-open requires a private --url-file")
@@ -86,7 +98,18 @@ func runUI(args []string, stdout, stderr io.Writer) int {
 	if !owner {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
-		link, err := instance.Reopen(ctx, *profile, *binary)
+		add := ""
+		if offer != nil {
+			add = offer.Link()
+		} else if *linkRefused {
+			add = appinstance.RefusedLink
+		}
+		link, err := instance.ReopenWith(ctx, *profile, *binary, add)
+		if err != nil && add != "" {
+			// An older running app does not take links or the refused note: open it without one rather than nothing.
+			fmt.Fprintln(stderr, "re-psn-app: the running app did not take the link:", err)
+			link, err = instance.ReopenWith(ctx, *profile, *binary, "")
+		}
 		if err == nil && *urlFile != "" {
 			_, err = createPrivate(*urlFile, func(w io.Writer) error { _, e := io.WriteString(w, link+"\n"); return e })
 		}
@@ -106,6 +129,15 @@ func runUI(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	defer s.Close()
+	if *linkRefused {
+		s.OfferRefused()
+	}
+	if offer != nil {
+		if err := s.OfferAdd(*offer); err != nil {
+			fmt.Fprintln(stderr, "re-psn-app: this link was ignored:", err)
+			return 2
+		}
+	}
 	ln, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		fmt.Fprintln(stderr, "re-psn-app: private UI port unavailable")
