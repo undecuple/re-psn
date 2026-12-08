@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-08
+
+Summary: Hosts can warn players before a restart: the admin API sends a short notice, a clean stop sends "Server stopping", and only clients that ask receive notices, so older games are unaffected. The desktop app gets a connection doctor that checks a saved server step by step and gives a report to copy when asking for help, and opens re-psn://add and re-psn://join links from web pages: they fill in the Add server form or preselect a server, game and room, and no server or setting is saved and the link's server is not contacted until the player presses a button (the app does not start games). Room lists show a display tag after players who have not signed in and a mark after those who have, and the room and leaderboard views show names with PSN online ID characters only, so a name cannot fake the mark; other characters show as `?`.
+
 - Docs: the README, `docker/README.md`, the roadmap and the protocol page name 0.13.0 as the newest release and its image; the
   pages that said compatibility keys came "after 0.12.0" now say "from 0.13.0", and `docs/running.md` no longer claims the
   1 MiB/s relay default is far above what games need: no game has been measured against it.
@@ -25,7 +29,7 @@ All notable changes to this project are documented here. The format follows
   changes on every reconnect. The mark shows only that the player signed in with some account, not that the name is
   theirs. It ends 60 seconds after the pass expires (unless renewed) or when its signing key is removed from the key file;
   the player then shows its tag again, except under `-require-pass connect`, where the connection is closed instead.
-- Server and app: every view shows player names (room members and owners, leaderboard leaders) with only the characters
+- Server and app: the room and leaderboard views show player names (room members and owners, leaderboard leaders) with only the characters
   of a PSN online ID, ASCII letters, digits, `-` and `_`; every other character, and each invalid UTF-8 byte, shows as
   `?`. A name therefore cannot forge a mark, a tag, a separator or another member, or reorder its neighbours. The mark and
   tag are drawn as their own elements. A game whose players use accented or non-Latin letters shows `?` for them in these
@@ -42,7 +46,7 @@ All notable changes to this project are documented here. The format follows
   when asking for help.
 - App: `re-psn://add?server=HOST[&port=PORT][&name=LABEL]` links open the app with the Add server form filled in (in a Host
   only workspace or before a workspace is chosen, a note says to choose Play or Both and open the link again); no server
-  or setting is saved and nothing is contacted until you press Add server. The installers register the link for the current user (`--no-links` or
+  or setting is saved and nothing contacts the link's server until you press Add server. The installers register the link for the current user (`--no-links` or
   `-NoLinks` to leave it out), and `re-psn-app open-url LINK` does the same from a terminal. A link the app refuses opens it with a note saying so, never
   the link's text.
 - App: `re-psn://join?server=HOST[:PORT]&title=TITLEID&room=ROOMID` links open Play with that server and title ID
