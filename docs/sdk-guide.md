@@ -13,7 +13,7 @@ thread, and what to do when it fails.
 C compiler and make), and for the Python chapters Python 3. Every program in the guide talks to a server you start yourself on
 127.0.0.1.
 
-**Scope and status.** re-psn is unofficial fan work. There is no public instance and the server has no account of its own: you run your own
+**Scope and status.** re-psn is unofficial fan work. The server has no account of its own: you run your own
 server, and while you develop it listens on loopback. This guide teaches the SDK and the way it uses the wire. It does not
 claim that any particular game works, and it is not a substitute for the wire references, which are listed under "Where to go
 next".
@@ -65,7 +65,7 @@ list of pitfalls. Read Part I once, in order. Use Parts II and III as recipes: l
 **What this chapter is for.** Before you write a line of integration code you need a picture of what a re-psn server is,
 what it is not, and which bytes go where. Most integration bugs come from guessing wrong about one of these.
 
-re-psn is unofficial fan work. There is no public instance and the server has no account of its own: you run your own server, and while
+re-psn is unofficial fan work. The server has no account of its own: you run your own server, and while
 you develop it listens on loopback. Nothing in this guide is a Sony protocol, and the protocol is not related to any
 title's own online services.
 

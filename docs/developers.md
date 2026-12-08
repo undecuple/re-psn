@@ -116,5 +116,5 @@ these you did not run.
 - A new dependency in the server module, or one added in a change that does something else.
 - Renames of the names that stay (see [AGENTS.md](../AGENTS.md)): the Go module path, the `psnr_*` C functions and the UDP magic.
 - A wire-format change that breaks [protocol.md section 13](protocol.md#13-versioning-and-compatibility) instead of adding a capability bit or message type, or that leaves `protocol.md` and `api.md` out of date.
-- Anything that reaches a service you do not run yourself. There is no public instance and there are no accounts.
+- Anything that reaches a service you do not run yourself, including the project's own public server. There are no accounts.
 - Security problems as issues or pull requests: use [SECURITY.md](../SECURITY.md).

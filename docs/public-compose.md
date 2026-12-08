@@ -2,8 +2,8 @@
 
 [`docker/docker-compose.public.yml`](../docker/docker-compose.public.yml) runs your own re-psn server with the settings
 that [public-server.md](public-server.md) recommends, hardened as far as the image allows. Read that page and
-[SECURITY.md](../SECURITY.md) first. re-psn is unofficial fan work and is not affiliated with Sony. It has no public instance
-and no accounts: this file is for a host who chooses to expose their own server, and nothing here says one exists.
+[SECURITY.md](../SECURITY.md) first. re-psn is unofficial fan work and is not affiliated with Sony. It has no
+accounts: this file is for a host who chooses to expose their own server.
 
 ## Use it
 
