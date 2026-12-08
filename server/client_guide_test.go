@@ -174,8 +174,9 @@ func TestGuideExamplesMatchTheGuideAndBuild(t *testing.T) {
 	}
 
 	// The adapter: five adapters, each with its own worker thread (three connect), with every event delivered on the main thread.
+	// It gets what the desktop app's Play sets: a title ID, and a room that does not exist, which it must pass over quietly.
 	cmd = exec.Command(adapter)
-	cmd.Env = append(os.Environ(), "PSNR_SERVER=127.0.0.1:"+port)
+	cmd.Env = append(os.Environ(), "PSNR_SERVER=127.0.0.1:"+port, "PSNR_TITLE=NPWR00001_00", "PSNR_ROOM=4294967295")
 	done = make(chan struct{})
 	go func() { b, err = cmd.CombinedOutput(); close(done) }()
 	select {
@@ -188,7 +189,7 @@ func TestGuideExamplesMatchTheGuideAndBuild(t *testing.T) {
 	if err != nil {
 		t.Fatalf("adapter: %v\n%s", err, b)
 	}
-	for _, s := range []string{"connected", "created room", "joined as member 2", "message: hello", "score rank 1",
+	for _, s := range []string{"connected", "PSNR_ROOM 4294967295: game error 2, staying in the lobby", "created room", "joined as member 2", "message: hello", "score rank 1",
 		"missing room: game error 2", "disconnected (reason 1)", "connect failed as expected",
 		"queued call at shutdown: game error 12", "adapter ok"} {
 		if !strings.Contains(string(b), s) {

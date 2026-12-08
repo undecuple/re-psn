@@ -32,9 +32,11 @@ flowchart LR
   desktop[Optional desktop/status viewer] -.->|Observation| server
 ```
 
-The desktop app is not currently a game-control proxy or automatic launcher. Games connect to the server directly.
+The desktop app is not a game-control proxy: games connect to the server directly. Its Play can start a game the player
+saved with a program, passing `PSNR_SERVER`, `PSNR_TITLE` and `PSNR_ROOM` in the environment; a game reads them as
+[Started by the desktop app](sdk-guide.md#started-by-the-desktop-app) describes.
 The app's `re-psn.ini` is not loaded by the C client or by ps3recomp. LAN discovery exists (`psnr_discover`; the app's LAN search),
-but the app has no wide-area server discovery, no game-launch profiles and no provider verification, and the
+but the app has no wide-area server discovery and no provider verification, and the
 Anonymous/Verified/Both relay admission modes remain planned. Relay sign-in passes (`-require-pass relay`) are a separate,
 server-side feature.
 

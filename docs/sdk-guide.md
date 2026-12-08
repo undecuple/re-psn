@@ -480,6 +480,47 @@ leg (`host` is `NULL`; a refusal returns -1 and opens nothing). A `NULL` functio
 unlocked: set it before the first connect, from the thread that connects, and do not call back into the library from the
 callback. It does not cover `psnr_discover` or your own peer socket.
 
+### Started by the desktop app
+
+When a player presses Play, the desktop app starts the game's program with every `PSNR_*` variable removed from its
+environment and these three set (see [app/README.md](../app/README.md)):
+
+| Variable | When | Value |
+|---|---|---|
+| `PSNR_SERVER` | always | `host:port`: a host name (the app writes it in lower case) or a dotted IPv4 address, a port from 1 to 65535 |
+| `PSNR_TITLE` | when the game or the join link has a title ID | 4 capital letters, 5 digits, `_` and 2 digits, such as `NPWR00860_00` |
+| `PSNR_ROOM` | only for Play from a join link that names a room | a room number from 1 to 4294967295, decimal, no sign or leading zero |
+
+The client still reads no variable by itself. A game that wants them calls the helpers once, at startup:
+
+```c
+char host[PSNR_HOST_MAX + 1], title[PSNR_TITLE_ID_LEN + 1];
+uint16_t port;
+uint32_t room;
+int r = psnr_env_server(host, sizeof host, &port);   /* 1 set and valid, 0 unset or empty, -1 invalid */
+```
+
+`psnr_env_server`, `psnr_env_title` and `psnr_env_room` read `PSNR_SERVER`, `PSNR_TITLE` and `PSNR_ROOM`. Each returns 1
+when the variable is set and valid, 0 when it is unset or empty, and -1 when it is set but invalid, and writes its outputs
+only on 1. They accept the forms the app writes and refuse anything else instead of guessing: no spaces, signs or leading
+zeros, no trailing dots, and no IPv6 address, which the client cannot connect to. Players also type `PSNR_SERVER` by hand
+([Connecting players](connecting.md), the app's line to give the game), so two allowances go beyond what the app writes:
+a host name in any letter case, which `psnr_env_server` writes out in lower case (`Play.Example.ORG` gives
+`play.example.org`; a label such as `0X1F` that reads as a number is still refused), and no port, which gives
+`PSNR_DEFAULT_PORT` (36100). `psnr_server_parse`, `psnr_title_parse` and `psnr_room_parse` apply the same rules to a string you pass, for
+tests or another source of settings.
+
+What a game does with them:
+
+1. **Server.** On 1, connect to `host` and `port`. On 0, stay offline quietly: the game was not started by the app. On -1,
+   tell the player the server setting is wrong.
+2. **Title.** On 1, pass `title` as `comm_id`. Otherwise use the title's own communication ID.
+3. **Room.** After the connect and setup, on 1, join that room (`JOIN_ROOM`; the room field is 64 bits). If the join fails
+   with `ERROR 2` (the room has closed since the link was made) or the value is unset or invalid, stay in the lobby without
+   an error.
+
+`client/examples/guide/adapter.c` does all three; its guide test passes a room that does not exist.
+
 ### A session helper
 
 The complete file for this chapter is `lifecycle.c`. The fragments below are consecutive parts of it; the includes and
@@ -900,6 +941,8 @@ ConnectionError: connection lost: [Errno 32] Broken pipe
 | `psnr_connect_timeout(..., timeout_ms)` | client | `NULL`; `timeout_ms <= 0` is an immediate `NULL` | yes: DNS unbounded, rest bounded |
 | `psnr_connect_error()` | 0, an `ERROR` code, or `PSNR_E_POLICY` | none | no |
 | `psnr_set_connect_policy(fn, user)` | nothing | none | no |
+| `psnr_env_server(host, size, &port)`, `psnr_env_title(title)`, `psnr_env_room(&room)` | 1 set and valid, 0 unset or empty | -1 set but invalid | no |
+| `psnr_server_parse(s, host, size, &port)`, `psnr_title_parse(s, title)`, `psnr_room_parse(s, &room)` | the same, for a string | -1 | no |
 | `psnr_heartbeat(c)` | request id | 0 on a failed write | may wait up to 5 s on a stalled write |
 | `psnr_report_rtt(c, on)` | nothing | none | no |
 | `psnr_rtt_ms(c)` | ms, or -1 with no sample | none | no |
@@ -4024,6 +4067,7 @@ connection (the old client's next `psnr_poll` returns -1 with `PSNR_DEAD_PEER_CL
 | `client/test_call_deadline.c`, `TestCClientCallDeadline` | Linux only. Wraps `send`, `poll` and `clock_gettime` with a fake clock to check that `psnr_call`'s reply wait starts after the send |
 | `client/test_queue_bounds.c`, `TestCClientQueueBounds` | Linux only. A child process plays a server that floods pushes; checks that one `psnr_poll` reads at most about `PSNR_PUMP_MAX_BYTES` and that the queue limits end the connection with `PSNR_DEAD_QUEUE_FULL` while the queued messages stay readable. |
 | `client/test_relay_pair.c`, `TestCClientRelayPair` | POSIX only. Two native clients move 65553 bytes each way through the real relay |
+| `client/test_env.c`, `TestCClientEnv` | the `PSNR_SERVER`, `PSNR_TITLE` and `PSNR_ROOM` helpers: valid, edge, invalid, empty and unset values, and that nothing is written unless the value is valid. Needs no server |
 | `client/test_notice.c`, `TestCClientNotice` | NOTICE: the decoder, a notice that is current when the client asks, a client that did not ask, and a notice sent while connected |
 | `TestCClientReportsRTT` (`server/rtt_client_test.go`) | the round trip a client reports reaches the server |
 | `client/python/test_psnr_client.py` | the Python client, against `./server` or the binary named in `PSNR_SERVER`; skips if neither |
