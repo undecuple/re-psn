@@ -1224,5 +1224,5 @@ th{
 #game-args-box legend{padding:0 4px}
 #game-args .game-arg{width:auto;flex:1 1 12rem}
 
-/* The confirm dialog keeps line breaks, such as one program argument per line. */
-#confirm-description{white-space:pre-line;overflow-wrap:anywhere}
+/* The confirm dialog keeps line breaks and spaces as given, such as one program argument per line with its spaces. */
+#confirm-description{white-space:pre-wrap;overflow-wrap:anywhere}

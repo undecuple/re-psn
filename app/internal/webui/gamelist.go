@@ -150,16 +150,18 @@ type gameRef struct {
 }
 
 // gameForm is the Add game and Edit game form. It is decoded on its own rather than as a games.Entry, so a request can
-// never set a program confirmation. Replace names the game an edit replaces; empty adds a new one.
+// never set a program confirmation. It is the only request that sets a program, its arguments or AllowShared: links, join
+// panels and server imports have no field for them. Replace names the game an edit replaces; empty adds a new one.
 type gameForm struct {
-	Name       string   `json:"name"`
-	Server     string   `json:"server"`
-	StatusURL  string   `json:"status_url"`
-	PlayerName string   `json:"player_name"`
-	TitleID    string   `json:"title_id"`
-	Program    string   `json:"program"`
-	Args       []string `json:"args"`
-	Replace    string   `json:"replace"`
+	Name        string   `json:"name"`
+	Server      string   `json:"server"`
+	StatusURL   string   `json:"status_url"`
+	PlayerName  string   `json:"player_name"`
+	TitleID     string   `json:"title_id"`
+	Program     string   `json:"program"`
+	Args        []string `json:"args"`
+	AllowShared bool     `json:"allow_shared"`
+	Replace     string   `json:"replace"`
 }
 
 // checkProgram checks a program path on this computer before it is saved or started and resolves its links.
@@ -175,20 +177,22 @@ func (s *Server) gameAction(w http.ResponseWriter, r *http.Request) error {
 		if err := decode(r, &q); err != nil {
 			return err
 		}
-		e := games.Normalize(games.Entry{Name: q.Name, Server: q.Server, StatusURL: q.StatusURL, PlayerName: q.PlayerName, TitleID: q.TitleID, Program: q.Program, Args: q.Args})
+		e := games.Normalize(games.Entry{Name: q.Name, Server: q.Server, StatusURL: q.StatusURL, PlayerName: q.PlayerName, TitleID: q.TitleID, Program: q.Program, Args: q.Args, AllowShared: q.AllowShared})
 		if _, ok := s.servers.find(games.ServerKey(e)); !ok {
 			return errors.New("Choose one of your saved servers for this game")
 		}
 		if e.Program != "" {
 			// The path must name a program file on this computer now; it is checked again at every Play. Links in it are
 			// resolved, and the resolved path is what is saved, shown, checked, stamped and started.
-			real, _, err := checkProgram(e.Program)
+			real, _, err := checkProgram(e.Program, e.AllowShared)
 			if err != nil {
 				return errors.New(sentence(err.Error()))
 			}
 			e.Program = real
 		} else if len(e.Args) > 0 {
 			return errors.New("Arguments need a program; set the program or clear the arguments")
+		} else if e.AllowShared {
+			return errors.New("\"" + games.AllowSharedOption + "\" needs a program; set the program or turn the option off")
 		}
 		if q.Replace != "" {
 			return s.games.edit(func(l *games.List) error { return l.Replace(q.Replace, e) })
@@ -239,14 +243,16 @@ type playRequest struct {
 }
 
 // playConfirm asks the page to show the full program path and its arguments and ask once before Play starts them.
+// AllowShared is the saved game's option: the page then says that other users could change what the program runs.
 type playConfirm struct {
-	Confirm string   `json:"confirm"`
-	Program string   `json:"program"`
-	Args    []string `json:"args"` // shown one per line, as entered
+	Confirm     string   `json:"confirm"`
+	Program     string   `json:"program"`
+	Args        []string `json:"args"` // shown one per line, as entered
+	AllowShared bool     `json:"allow_shared"`
 }
 
 // errStale is Play refused because what the page showed is no longer what Play would start.
-var errStale = errors.New("What Play would start has changed since this page showed it; check the game, its program and arguments, the server and the title, then press Play again")
+var errStale = errors.New("What Play would start has changed since this page showed it; check the game, its program, its arguments, whether it allows a program others can change, the server and the title, then press Play again")
 
 // errLinkStale is Play from a join link's panel refused because the app has since opened a newer join link, or none.
 var errLinkStale = errors.New("This join link is no longer the newest one the app opened; open the newest join link and press Play in its panel")
@@ -306,7 +312,7 @@ func (s *Server) playGame(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return errors.New(sentence(err.Error()))
 	}
-	real, fi, err := checkProgram(g.Program)
+	real, fi, err := checkProgram(g.Program, g.AllowShared)
 	if err != nil {
 		return errors.New(sentence(err.Error()))
 	}
@@ -321,7 +327,7 @@ func (s *Server) playGame(w http.ResponseWriter, r *http.Request) error {
 	}
 	if !g.ConfirmedFor(stamp) {
 		if q.Confirm != stamp.Token() {
-			writeJSON(w, playConfirm{Confirm: stamp.Token(), Program: real, Args: append([]string{}, g.Args...)})
+			writeJSON(w, playConfirm{Confirm: stamp.Token(), Program: real, Args: append([]string{}, g.Args...), AllowShared: g.AllowShared})
 			return nil
 		}
 		err := s.games.edit(func(l *games.List) error {

@@ -10,7 +10,10 @@
   const personal = mode => mode === 'play' || mode === 'both';
   const hosting = mode => mode === 'host' || mode === 'both';
   function readGuard() { let generation = 0; return {capture: () => generation, invalidate: () => {generation++;}, current: value => value === generation}; }
-  const clean = value => String(value == null ? '' : value).replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, '').slice(0, 8192);
+  // Text from the app, shown as text: control and text-direction characters, line and paragraph separators and the
+  // invisible characters the app refuses in a program path or argument (U+00AD, U+034F, U+180E, U+200B-U+200D,
+  // U+2060-U+2064, U+FEFF and the variation selectors) are dropped, so nothing shown hides or reorders a character.
+  const clean = value => String(value == null ? '' : value).replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u034f\u180e\u200b-\u200d\u202a-\u202e\u2028\u2029\u2060-\u2064\u2066-\u2069\ufe00-\ufe0f\ufeff]|\udb40[\udd00-\uddef]/g, '').slice(0, 8192);
   function fragmentToken(hash) {
     const match = /^#token=([a-f0-9]{64})$/.exec(hash || '');
     if (!match) throw new Error('Open the private launch link from the running app.');
@@ -117,12 +120,23 @@
   // How long, in milliseconds, the join panel's Play still waits after a link was applied at joinAt (0 when it is ready).
   const JOIN_PLAY_DELAY = 1000;
   function joinPlayWait(joinAt, now) { const left = joinAt + JOIN_PLAY_DELAY - now; return left > 0 ? Math.min(left, JOIN_PLAY_DELAY) : 0; }
+  // The words of the Games panel option that lets a program others can change be started, and what it risks.
+  const ALLOW_SHARED_OPTION = 'Allow this program even though other users can change it or its folders';
+  const ALLOW_SHARED_WARNING = 'Other users of this computer may be able to change this program or a folder it is in, and so what it runs: this game allows that (' + ALLOW_SHARED_OPTION + ').';
+  const CONFIRM_TAIL = 'This confirms what you set in the Games panel; it is no protection against someone who holds this app\'s session token.';
   // The confirm dialog's text before Play first starts a program: the full path and each argument on its own line, as
-  // entered. It promises only what the app checks, and says what the confirmation is not.
-  function playConfirmText(name, program, args) {
+  // entered. When the game allows a program others can change, the warning comes before the arguments, and the dialog
+  // does not promise to notice a replaced file: another user could swap it between the check and the start. It promises
+  // only what the app checks, and says what the confirmation is not.
+  function playConfirmText(name, program, args, allowShared = false) {
     const list = Array.isArray(args) ? args.map(clean) : [];
+    if (allowShared) {
+      return 'Play starts ' + clean(program) + ' for ' + clean(name) + '.\n\n' + ALLOW_SHARED_WARNING + '\n\n' +
+        (list.length ? 'Its arguments, one per line, as entered:\n' + list.join('\n') : 'It has no arguments.') +
+        '\n\nThe app asks again if the program path, the arguments or that option change. It looks at the file again at every Play, but it cannot promise to notice a replaced file: another user could swap it just before it starts. ' + CONFIRM_TAIL;
+    }
     return 'Play starts ' + clean(program) + ' for ' + clean(name) + (list.length ? ' with these arguments, one per line, as entered:\n' + list.join('\n') : ' with no arguments.') +
-      '\n\nThe app asks again if the program path or the arguments change, or if the file at that path is replaced or written to. This confirms what you set in the Games panel; it is no protection against someone who holds this app\'s session token.';
+      '\n\nThe app asks again if the program path, the arguments or the option to allow a program others can change are changed, or if the file at that path is replaced or written to. ' + CONFIRM_TAIL;
   }
   // What Play starts, in full: the program path, its arguments, and the values it is given.
   function playStarts(game, values) {
@@ -137,8 +151,8 @@
     return {name: game.name, program: game.program, launch_key: game.launch_key || '', server: values.server, title: values.title || '', room: values.room || '', link: !!link, confirm};
   }
   // The body of Add game or Save changes. Arguments are kept exactly as typed, one per box; only empty boxes are left out.
-  function gameFormBody({name, server, statusURL, player, title, program, args}, replace) {
-    const body = {name: name.trim(), server, status_url: statusURL || '', player_name: player.trim(), title_id: title.trim(), program: program.trim(), args: (args || []).filter(a => a !== '')};
+  function gameFormBody({name, server, statusURL, player, title, program, args, allowShared}, replace) {
+    const body = {name: name.trim(), server, status_url: statusURL || '', player_name: player.trim(), title_id: title.trim(), program: program.trim(), args: (args || []).filter(a => a !== ''), allow_shared: allowShared === true};
     if (replace) body.replace = replace;
     return body;
   }
@@ -469,7 +483,7 @@
   }
   // Home's Check never reads the Play page's unsaved boxes: with unsaved or invalid edits it sends the person to Play instead.
   const homeCheckGate = (dirty, valid) => dirty || !valid ? 'go-play' : 'check';
-  const exported = {homeCheckGate, noticeLine, filterRooms, buildWords, displayName, memberLabels, nowPlaying, nowPlayingWords, nowPlayingLine, copyAddressNote, copyAddressLabel, statusWord, hostWord, statusTone, pingWord, pingTone, gameLine, MAX_ARCHIVE, SESSION_KEY, personal, hosting, ageWords, historyLine, historySpark, historySparkLabel, historyAge, historyClearWords, setupSteps, roomsNote, failureHints, copyText, lanPortFrom, lanRows, lanNote, inviteKind, inviteLoopbackOnly, inviteWanted, statusUptime, statusSummary, statusRows, statusKey, readGuard, clean, fragmentToken, takeToken, openSession, catalogBody, base64, clientAddress, localBind, selectedRelay, responseBytes, makeAPI, serverFormBody, doctorWord, doctorSteps, doctorNote, addOfferFields, addOfferNote, addOfferElsewhere, LINK_REFUSED, joinOfferFields, joinOfferNote, joinLaunchNote, joinOfferElsewhere, linkedRoomWords, linkedRoomPendingWords, linkedRoomState, doctorGate, COLOUR_SLOTS, COLOUR_DERIVED, validColour, contrast, colourSet, colourWarnings, mixColour, colourVars, exportColours, importColours, joinPlayGames, joinPlayProblem, joinPlayWait, playConfirmText, playStarts, playBody, playTitle, playRoom, gameFormBody};
+  const exported = {homeCheckGate, noticeLine, filterRooms, buildWords, displayName, memberLabels, nowPlaying, nowPlayingWords, nowPlayingLine, copyAddressNote, copyAddressLabel, statusWord, hostWord, statusTone, pingWord, pingTone, gameLine, MAX_ARCHIVE, SESSION_KEY, personal, hosting, ageWords, historyLine, historySpark, historySparkLabel, historyAge, historyClearWords, setupSteps, roomsNote, failureHints, copyText, lanPortFrom, lanRows, lanNote, inviteKind, inviteLoopbackOnly, inviteWanted, statusUptime, statusSummary, statusRows, statusKey, readGuard, clean, fragmentToken, takeToken, openSession, catalogBody, base64, clientAddress, localBind, selectedRelay, responseBytes, makeAPI, serverFormBody, doctorWord, doctorSteps, doctorNote, addOfferFields, addOfferNote, addOfferElsewhere, LINK_REFUSED, joinOfferFields, joinOfferNote, joinLaunchNote, joinOfferElsewhere, linkedRoomWords, linkedRoomPendingWords, linkedRoomState, doctorGate, COLOUR_SLOTS, COLOUR_DERIVED, validColour, contrast, colourSet, colourWarnings, mixColour, colourVars, exportColours, importColours, joinPlayGames, joinPlayProblem, joinPlayWait, playConfirmText, ALLOW_SHARED_OPTION, playStarts, playBody, playTitle, playRoom, gameFormBody};
   if (typeof module !== 'undefined' && module.exports) module.exports = exported;
   if (typeof document === 'undefined') return;
 
@@ -1134,7 +1148,7 @@
     editingGame = e.name;
     const entries = savedServers().entries || [], index = entries.findIndex(s => s.server === e.server && (s.status_url || '') === (e.status_url || ''));
     $('game-name').value = e.name; $('game-server').value = index >= 0 ? String(index) : ''; $('game-player').value = e.player_name || ''; $('game-title-id').value = e.title_id || '';
-    $('game-program').value = e.program || ''; setArgBoxes(Array.isArray(e.args) ? e.args : []);
+    $('game-program').value = e.program || ''; setArgBoxes(Array.isArray(e.args) ? e.args : []); $('game-allow-shared').checked = e.allow_shared === true;
     text('game-save', 'Save changes'); show('game-edit-cancel', true); $('game-name').focus();
     return null;
   }
@@ -1144,7 +1158,7 @@
     const body = playBody(e, values, link);
     let next = await api.post('/api/games/play', body);
     if (next && typeof next.confirm === 'string' && next.confirm) {
-      if (!await confirm('Start this program?', playConfirmText(e.name, next.program, next.args), 'Start it')) return null;
+      if (!await confirm('Start this program?', playConfirmText(e.name, next.program, next.args, next.allow_shared === true), 'Start it')) return null;
       next = await api.post('/api/games/play', {...body, confirm: next.confirm});
       if (next && next.confirm) throw new Error('The program file changed while you were asked. Press Play again.');
     }
@@ -1158,7 +1172,7 @@
     tableRows('games-body', list.entries, 4, 'No games yet. Add one above.', e => {
       const name = node('span', e.name), server = node('span', e.server_name || 'Server removed from your saved servers');
       if (e.title_id) name.append(node('br'), node('small', e.title_id, 'muted'));
-      if (e.program) name.append(node('br'), node('small', 'Starts ' + e.program, 'muted'));
+      if (e.program) name.append(node('br'), node('small', 'Starts ' + e.program + (e.allow_shared ? ' (other users may be able to change it)' : ''), 'muted'));
       if (e.server_name) { server.append(node('br'), node('span', e.server, 'muted')); }
       const buttons = node('span', undefined, 'actions');
       if (e.program) { const play = gameButton('Play', e, playGame); play.setAttribute('aria-label', 'Play ' + clean(e.name)); buttons.append(play); }
@@ -1458,7 +1472,7 @@
   submit('games-form', async () => {
     const entries = savedServers().entries || [], chosen = $('game-server').value, e = chosen === '' ? null : entries[Number(chosen)];
     if (!e) throw new Error('Choose one of your saved servers for this game.');
-    const body = gameFormBody({name: $('game-name').value, server: e.server, statusURL: e.status_url || '', player: $('game-player').value, title: $('game-title-id').value, program: $('game-program').value, args: argValues()}, editingGame);
+    const body = gameFormBody({name: $('game-name').value, server: e.server, statusURL: e.status_url || '', player: $('game-player').value, title: $('game-title-id').value, program: $('game-program').value, args: argValues(), allowShared: $('game-allow-shared').checked}, editingGame);
     const next = await api.post('/api/games/add', body);
     const saved = ((next && next.games && next.games.entries) || []).find(g => g.name === body.name);
     resetGameForm();

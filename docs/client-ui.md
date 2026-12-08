@@ -248,9 +248,21 @@ for each argument, passed exactly as typed. Only you set these, here; **Edit** o
 checks the path on this computer and saves it with any links resolved: it must exist and be a regular file; on Linux and
 macOS executable, not writable by group or others and owned by you or root, in folders up to `/` that belong to you or
 root and that no one else can write to (a folder with the sticky bit, such as `/tmp`, may be); on Windows an `.exe` (a
-`.bat` or `.cmd` file would run through a shell). A game with a program gets a **Play** button. The first Play after the
-program or its arguments are set or changed shows the full resolved path and each argument on its own line, and asks you
-to confirm; the answer is kept until the path or an argument changes, or the file there is replaced or written to (the
+`.bat` or `.cmd` file would run through a shell). A refusal names the file or folder. That folder rule refuses a game
+on a shared NTFS or exFAT drive mounted open to everyone on Linux (common for dual-boot Proton players), in a home folder
+writable by your group, or in macOS `/Applications` (which the admin group can change). For such a game, tick **Allow this
+program even though other users can change it or its folders**: it lifts only the owner and write checks on the program
+and its folders, for that game, and nothing else (the file must still be a regular executable at a full path). Windows has
+no such check, so there it lifts nothing, though it is still saved and turning it on or off asks again. The risk: anyone
+else on this computer who can write to that file or folder can replace what Play runs, and it then runs as you. Prefer
+fixing the mount (for NTFS or exFAT, `uid=<your uid>,gid=<your gid>,umask=022` in `/etc/fstab`) or the folder's
+permissions when you can. In the app only this form sets the option; no link, server or import can (a hand edit
+of `games.json` can, like any other field). While the program or a folder above it is still open to others, the option
+cannot be turned off: saving the game without it is refused, as adding it would be. A game with a program gets a **Play** button. The first Play after the
+program, its arguments or that option are set or changed shows the full resolved path and each argument on its own line, and asks you
+to confirm (with the option on, it also says other users of this computer may be able to change what the program runs,
+and it does not promise to notice a replaced file, since another user could swap it between the check and the start); the
+answer is kept until the path, an argument or the option changes, or the file there is replaced or written to (the
 app compares its size and modification time and, on Linux, its device, inode and change time, on Windows its volume
 serial number, file index and change time). Play starts the program directly, without a shell, with no input and its
 output discarded (on Linux with no open file of the app beyond descriptors 0 to 2, on Windows with only the standard

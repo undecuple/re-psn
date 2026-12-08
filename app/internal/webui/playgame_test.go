@@ -87,6 +87,7 @@ type playAnswer struct {
 	Confirm string   `json:"confirm"`
 	Program string   `json:"program"`
 	Args    []string `json:"args"`
+	Shared  bool     `json:"allow_shared"`
 	Games   *struct {
 		Entries []GameRow `json:"entries"`
 	} `json:"games"`
@@ -341,6 +342,8 @@ func TestLinksCannotSetAProgramOrStartAnything(t *testing.T) {
 		"re-psn://join?server=h.example:1&title=NPWR00860_00&room=1&env=PSNR_ROOM%3D1",
 		"re-psn://add?server=h.example&program=/bin/sh",
 		"re-psn://add?server=h.example&args=x",
+		"re-psn://join?server=h.example:1&title=NPWR00860_00&room=1&allow_shared=1",
+		"re-psn://add?server=h.example&allow_shared=true",
 	} {
 		_, joinErr := addlink.ParseJoin(raw)
 		_, addErr := addlink.Parse(raw)
@@ -360,7 +363,7 @@ func TestLinksCannotSetAProgramOrStartAnything(t *testing.T) {
 	f.server.bootstrap, f.server.bootstrapExpires = f.nonce, time.Now().Add(time.Minute)
 	f.server.mu.Unlock()
 	raw := callUI(t, f, f.nonce, "/api/open", struct{}{}, 200)
-	if strings.Contains(string(raw), "program") || strings.Contains(string(raw), "args") {
+	if strings.Contains(string(raw), "program") || strings.Contains(string(raw), "args") || strings.Contains(string(raw), "allow_shared") {
 		t.Fatalf("the launch exchange carries more than the link: %s", raw)
 	}
 	after, _ := os.ReadFile(games.PathFor(f.server.opts.ConfigPath))
@@ -480,4 +483,85 @@ func TestGameProgramMustNotBeWritableByOthers(t *testing.T) {
 		t.Fatal(err)
 	}
 	callUI(t, f, f.token, "/api/games/add", gameBody("H", prog, nil), 200) // a sticky folder, as /tmp
+}
+
+// The per-game option lets Play start a program in a folder others can change. A refusal without it names the folder and
+// the option; only the Games form sets it; the confirmation says it is on; and turning it on or off asks again.
+func TestGameProgramAllowShared(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix permissions")
+	}
+	f, rec := playFixture(t)
+	prog := makeProgram(t, "game")
+	dir := filepath.Dir(prog)
+	if err := os.Chmod(dir, 0o777); err != nil { // as a wide-open NTFS or exFAT mount
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(dir, 0o700) })
+	b := callUI(t, f, f.token, "/api/games/add", gameBody("G", prog, nil), 400)
+	if !strings.Contains(string(b), "folder "+dir) || !strings.Contains(string(b), games.AllowSharedOption) {
+		t.Fatalf("the refusal does not name the folder and the option: %s", b)
+	}
+	// The option needs a program.
+	none := gameBody("G", "", nil)
+	none["allow_shared"] = true
+	if b := callUI(t, f, f.token, "/api/games/add", none, 400); !strings.Contains(string(b), "needs a program") {
+		t.Fatalf("the option without a program: %s", b)
+	}
+	// With the option on, the program saves; the option does not excuse a file that cannot run.
+	plain := filepath.Join(dir, "plain")
+	os.WriteFile(plain, []byte("x"), 0o644)
+	bad := gameBody("P", plain, nil)
+	bad["allow_shared"] = true
+	if b := callUI(t, f, f.token, "/api/games/add", bad, 400); !strings.Contains(string(b), "chmod +x") {
+		t.Fatalf("the option excused a file without the executable bit: %s", b)
+	}
+	on := gameBody("G", prog, []string{"a b"})
+	on["allow_shared"] = true
+	callUI(t, f, f.token, "/api/games/add", on, 200)
+	if l := gameState(t, f); len(l.Entries) != 1 || !l.Entries[0].AllowShared {
+		t.Fatalf("saved %+v", l.Entries)
+	}
+	shown := rowPlay(t, f, "G", prog)
+	a := pressPlay(t, f, shown, 200)
+	if a.Confirm == "" || !a.Shared || rec.count() != 0 {
+		t.Fatalf("the confirmation does not say the option is on: %+v", a)
+	}
+	shown["confirm"] = a.Confirm
+	if pressPlay(t, f, shown, 200); rec.count() != 1 {
+		t.Fatal("a confirmed program with the option on did not start")
+	}
+	// Turning it off clears the confirmation, refuses the page that showed it on, and Play is refused again with the hint.
+	off := gameBody("G", prog, []string{"a b"})
+	off["replace"] = "G"
+	callUI(t, f, f.token, "/api/games/add", off, 400) // the folder is still open, so the strict check refuses the save
+	os.Chmod(dir, 0o700)
+	callUI(t, f, f.token, "/api/games/add", off, 200)
+	if l, _ := games.Load(games.PathFor(f.server.opts.ConfigPath)); l.Entries[0].AllowShared || l.Entries[0].Confirmed != nil {
+		t.Fatalf("turning the option off kept the confirmation: %+v", l.Entries[0])
+	}
+	shown["confirm"] = ""
+	if b := callUI(t, f, f.token, "/api/games/play", shown, 400); !strings.Contains(string(b), "changed since this page showed it") || !strings.Contains(string(b), "allows a program others can change") || rec.count() != 1 {
+		t.Fatalf("a page that showed the option on: %s", b)
+	}
+	strict := rowPlay(t, f, "G", prog)
+	if got := pressPlay(t, f, strict, 200); got.Confirm == "" || got.Shared || got.Confirm == a.Confirm {
+		t.Fatalf("turning the option off did not ask again: %+v", got)
+	}
+	// Turning it back on asks again too, even though the program and arguments are the same.
+	strict["confirm"] = pressPlay(t, f, strict, 200).Confirm
+	pressPlay(t, f, strict, 200)
+	on["replace"] = "G"
+	callUI(t, f, f.token, "/api/games/add", on, 200)
+	if l, _ := games.Load(games.PathFor(f.server.opts.ConfigPath)); !l.Entries[0].AllowShared || l.Entries[0].Confirmed != nil {
+		t.Fatalf("turning the option on kept the confirmation: %+v", l.Entries[0])
+	}
+	if got := pressPlay(t, f, rowPlay(t, f, "G", prog), 200); got.Confirm == "" || !got.Shared || rec.count() != 2 {
+		t.Fatalf("turning the option on did not ask again: %+v, %d starts", got, rec.count())
+	}
+	// A request can never carry a confirmation in alongside the option.
+	forged := gameBody("H", prog, nil)
+	forged["allow_shared"] = true
+	forged["program_confirmed"] = map[string]any{"path": prog}
+	callUI(t, f, f.token, "/api/games/add", forged, 400)
 }
