@@ -6,6 +6,15 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+- Docs: `docs/runtime-adapter.md`, "Write your own runtime adapter", walks a developer whose port does not use ps3recomp's NP
+  modules through an adapter around the C client: a worker thread that owns the connection, a request queue and a
+  completion queue drained on the game thread, the threading and blocking rules the client really has, connecting from
+  `PSNR_SERVER`, mapping a lobby API, the game's own error codes, peer transport, disconnects and shutdown. Its example,
+  `client/examples/guide/adapter.c`, is built and run against a loopback server by the guide examples test. The
+  integration page, the docs index and the README link it. The `psnr_connect_error` comment in `client/psnr.h` and
+  `docs/side-service.md` now say what the code does: a failed name lookup keeps an older code, a refused or silent TCP
+  connect leaves 0.
+
 - App: the notes shown for a re-psn:// link (add, join elsewhere, refused) and after Use in Find on my network said
   "Nothing was saved or contacted", but the app may still contact the player's own saved servers it watches. They now
   say "Nothing was saved, and the link's server was not contacted" (or that server, or no server named in a refused

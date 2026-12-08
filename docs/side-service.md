@@ -24,7 +24,7 @@ and a firewall rule that drops it does not affect rooms or leaderboards.
 `psnr_connect` returns `NULL` when the server cannot be reached or refuses the HELLO. It blocks while it resolves the name
 and connects, with no deadline for those steps, then waits 5 seconds for the reply. `psnr_connect_timeout` puts one time
 limit on the connect and the reply together (the name lookup is still not covered). Either way, call it from a worker thread.
-`psnr_connect_error()` holds the last HELLO refusal, for example that another player has the name; after a DNS or TCP failure it
+`psnr_connect_error()` holds the last HELLO refusal, for example that another player has the name; after a failed name lookup it
 can keep an earlier code, so do not read it as the cause of every `NULL`.
 
 Nothing else in the title depends on the result. Treat `NULL` as "no re-psn", keep the title's own route, and try again only
