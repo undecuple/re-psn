@@ -22,7 +22,7 @@ import (
 	"github.com/sp00nznet/psnr/server/store"
 )
 
-var version = "0.12.0"
+var version = "0.13.0"
 
 func main() {
 	var bad error

@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-08
+
+Summary: Games can now keep players of different builds or mods apart: a game sends a compatibility key, and rooms match only players with the same key (older clients keep working, in rooms without a key). Two new server settings: `-relay-rate` caps relay bandwidth per stream and per player (1 MiB/s by default, a generous bound chosen without measuring any game) and `-relay-rate-total` caps all relay traffic together (off by default), and `-db file:PATH` keeps the leaderboards in a file across restarts (the default stays in memory). Two things to know about the score file: it holds the online IDs players chose, their score comments and times, so keep it as private as your logs; and on Windows a save fails while another program, such as a backup tool or virus scanner, holds the file open, so the server may log repeated save warnings (each failed save keeps the old file and is retried 30 seconds later). There is a new guide for adding re-psn to a ps3recomp port, and the README links the project's public test server, re:psn official.
+
 - Server: rooms can match only players of the same build and mods. A game sends a compatibility key once per connection
   with the new SET_COMPAT_KEY request (0x06, 1 to 64 printable bytes; GET_CAPS bit 8 says the server has it). Its rooms
   carry the key, SEARCH_ROOMS lists only rooms with the same key, and JOIN_ROOM or JOIN_BY_CODE into a room with another
