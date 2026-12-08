@@ -1422,7 +1422,7 @@ the one you meant. See [protocol.md 14.7](protocol.md#147-what-is-not-protected)
 |---|---|---|
 | `psnr_call(c, PSNR_GET_CAPS, NULL, 0, &m, ms)` | request; reply type `PSNR_CAPS`, or `PSNR_ERROR` | yes |
 | `psnr_caps_parse(&m, &caps)` | returns 1, or 0 when short, over-long, or `m->type` is not `PSNR_CAPS`; fills `bits`, `version` and `version_len` (pointing into `m`) | no |
-| `PSNR_CAP_*` | the bits above; `PSNR_CAP_NOTICE` (bit 9, after 0.13.0) says the server sends notices | |
+| `PSNR_CAP_*` | the bits above; `PSNR_CAP_NOTICE` (bit 9, from 0.14.0) says the server sends notices | |
 | `PSNR_WANT_NOTICE` | the GET_CAPS `want` bit that asks for NOTICE pushes: send a 4-byte body made with `psnr_put32` | |
 | `psnr_notice_parse(&m, &n)` | decodes a `PSNR_NOTICE` push: `seconds` until the server expects to stop (0: none) and `text`/`text_len` (1 to `PSNR_NOTICE_MAX` bytes of UTF-8, pointing into `m`); 0 when malformed. Show the text as text only ([protocol.md 6.6](protocol.md#66-notice-0xa9)) | no |
 | `psnr_relay_available(c)` | HELLO_ACK bit 0, a per-title flag | no |

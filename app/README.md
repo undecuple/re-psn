@@ -208,8 +208,8 @@ re-psn://add?server=play.example.org&port=36100&name=Friends
 
 Clicking it starts the app, or the one already running, with the **Add server** form on Play filled in and focused. In a
 Host only workspace, or on first run before you choose a workspace, the app only says that Saved servers are on the Play
-page; choose Play or Both and open the link again. No server or setting is saved, and nothing is checked or joined,
-until you press **Add server**; **Cancel** clears the form. The same works from a
+page; choose Play or Both and open the link again. No server or setting is saved, and nothing contacts the link's
+server, until you press **Add server**; **Cancel** clears the form. The same works from a
 terminal:
 
 ```sh
@@ -218,7 +218,7 @@ re-psn-app 're-psn://add?server=play.example.org'     # the link as the only arg
 ```
 
 A link is untrusted text from any web page, so the app reads it strictly and refuses anything else. A refused link opens
-the app with a note that a link was refused; the note never shows the link's text, nothing is saved or contacted, and the
+the app with a note that a link was refused; the note never shows the link's text, nothing is saved, nothing contacts the link's server, and the
 reason is written to standard error for a terminal. These are the rules:
 
 - `add` and `join` ([Join links](#join-links)) are the only actions. There is no link that connects, checks a server,
