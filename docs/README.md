@@ -31,6 +31,7 @@ no account of its own. Players and operators choose which servers to use; the pr
 - [Developer guide](developers.md): set up a checkout, add a feature, regenerate files and send a pull request.
 - [Requesting a title](title-requests.md): what compatibility means here and what to send to ask for a game to be checked.
 - [Integrating re-psn into a recompiled game](integrating.md): choose an integration path for your port.
+- [Write your own runtime adapter](runtime-adapter.md): for a port without ps3recomp's NP modules: the worker thread, queues, connecting, mapping, errors, peer transport and shutdown, with a tested example.
 - [Client quick start](sdk.md): build the C client with make or CMake, or use the single-file Python client.
 - [SDK guide (C client)](sdk-guide.md): a detailed, code-first guide to the C client, the Python client and the local trophy SDK: connection, rooms, pushes, scores, NAT traversal, the relay, testing and a checklist.
 - [Protocol guide](api.md): how game clients talk to the server over TCP, message by message, with advice.

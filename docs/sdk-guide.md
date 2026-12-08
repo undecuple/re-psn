@@ -254,7 +254,8 @@ development shell has no CMake); route 1 and the `make` route were.
 The program below does what every integration does first, in the order it does it: connect (with a time limit), read what
 the server says about itself, send one request, and close. It is the smallest useful program, and it is a real file that
 compiles under strict `-std=c11 -pedantic` against `psnr.h`. Every whole program in this guide is also a file in
-`client/examples/guide/` (`first.c`, `psnr_util.h`, `lobby.c`, `join_async.c`, `follow.c`, `scores.c`, `unit_test.c`), and `TestGuideExamplesMatchTheGuideAndBuild` keeps each file equal to the text here and builds them.
+`client/examples/guide/` (`first.c`, `psnr_util.h`, `lobby.c`, `join_async.c`, `follow.c`, `scores.c`, `unit_test.c`), and `TestGuideExamplesMatchTheGuideAndBuild` keeps each file equal to the text here and builds them. The same folder holds
+`adapter.c`, the example of [Write your own runtime adapter](runtime-adapter.md), which that test builds and runs too.
 
 ```c
 /* first.c - connect, ask what the server offers, list rooms, close.

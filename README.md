@@ -303,7 +303,8 @@ source use and platform qualifications.
 
 For a ps3recomp port, start with [Add re-psn to a ps3recomp port](docs/recomp-quickstart.md): launcher settings, the
 title's ID, two local instances, what the bridge maps and its limits. For other runtimes, see
-[Integrating re-psn into a recompiled game](docs/integrating.md): direct C/C++ integration, callback ownership, peer/relay transport and failure handling. The [minimal C example](client/examples/minimal.c)
+[Integrating re-psn into a recompiled game](docs/integrating.md): direct C/C++ integration, callback ownership, peer/relay transport and failure handling. To write the adapter yourself, follow
+[Write your own runtime adapter](docs/runtime-adapter.md). The [minimal C example](client/examples/minimal.c)
 is compiled and exercised against a loopback server by the required native-client check. For app-managed local trophies,
 use the separate [local trophy SDK](docs/app-framework.md#recomp-developer-contract). The [SDK guide (C client)](docs/sdk-guide.md)
 covers the client calls in depth. Source-level runtime findings
@@ -582,6 +583,7 @@ rooms and scores may be reset. Any other server is run by its own host.
 | [docs/app-framework.md](docs/app-framework.md) | Local C/C++ trophy SDK, portable profile recovery and authenticated friend companion |
 | [docs/recomp-quickstart.md](docs/recomp-quickstart.md) | Adding re-psn to a ps3recomp port: launcher settings, title ID, local run, bridge limits |
 | [docs/integrating.md](docs/integrating.md) | Developer integration paths, a tested C example, callback ownership, peer transport and acceptance checks |
+| [docs/runtime-adapter.md](docs/runtime-adapter.md) | Writing your own runtime adapter for a port without ps3recomp's NP modules, with a tested threaded example |
 | [docs/architecture.md](docs/architecture.md) | The parts, the threadless client, why game traffic is peer to peer, the relay |
 | [docs/api.md](docs/api.md) | The protocol: framing, session, rooms, leaderboards, UDP, relay, HTTP |
 | [docs/running.md](docs/running.md) | Flags, variables, UDP source check, reverse proxy, logging, ports, firewall, storage |

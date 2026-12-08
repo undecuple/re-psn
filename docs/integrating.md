@@ -10,7 +10,7 @@ the game's peer traffic, synchronization or proprietary backend works.
 | Your project | Start here |
 |---|---|
 | A ps3recomp port using its NP modules | [Add re-psn to a ps3recomp port](recomp-quickstart.md): keep its existing `np_psnr` bridge and client copy, start it with the right settings and test that path. Do not link a second client copy. |
-| Another recomp runtime or a custom online adapter | Vendor the C client, map your runtime's asynchronous operations and implement peer transport around it. |
+| Another recomp runtime, a hand decompilation or PC port, or a custom HLE layer | Vendor the C client and follow [Write your own runtime adapter](runtime-adapter.md): a worker thread that owns the client, queues to and from the game thread, error mapping, peer transport and shutdown, with a tested example. |
 | A title that has its own game server | Use re-psn as a side service for rooms and leaderboards only: [Running re-psn beside a title's own server](side-service.md). |
 | A tool inspecting a running server | Use the optional [HTTP status API](api.md#http); it is separate from the game protocol. |
 | A recomp reporting local trophies to the desktop app | Use the separate [desktop framework and trophy SDK](app-framework.md); the adapter still owns its game/HLE semantics. |
@@ -88,6 +88,9 @@ running two instances, what the bridge maps and its known limits are on one page
 [Add re-psn to a ps3recomp port](recomp-quickstart.md).
 
 ## Direct C/C++ integration
+
+This section is the reference for vendoring and using the C client directly. For a step-by-step walkthrough of an adapter
+built around it, with a compiled and tested example, see [Write your own runtime adapter](runtime-adapter.md).
 
 Vendor [psnr.c](../client/psnr.c) and [psnr.h](../client/psnr.h) from the **same reviewed commit**, preserving the
 [licence](../LICENSE) and [credits](../NOTICE.md). Compile the `.c` file as C and include the header from C++ through

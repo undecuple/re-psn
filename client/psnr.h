@@ -510,8 +510,10 @@ int psnr_discover(uint16_t port, int timeout_ms, psnr_found* out, int max);
 
 /**
  * @brief Last HELLO refusal diagnostic, process-global (PSNR_E_NAME_TAKEN: another
- * player has that name). An earlier DNS/TCP failure may retain a prior code;
- * do not treat it as the definitive cause of every NULL connect result.
+ * player has that name). A connect resets it only after the name lookup succeeds, so a
+ * failed lookup, or a name or ID refused before connecting, leaves a prior code; a refused
+ * or silent TCP connect leaves 0. Do not treat it as the definitive cause of every NULL
+ * connect result.
  *
  * @return 0 if none; else the ERROR code the server sent, or PSNR_E_POLICY.
  */
