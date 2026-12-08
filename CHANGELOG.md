@@ -6,6 +6,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+- Docs: the README says re-psn is not RePSN (repsn.org), a separate project with a similar name, its own accounts,
+  emulator build and servers, so that people looking for one do not ask the other for help.
+
 - Docs: the README's Project Facts label is drawn like the website's panels: a header bar with the version, monospace text,
   green section marks and dashed rules. Lines now fill the label's width (every font in its monospace list fits the same
   wrap), and a warning's bold label keeps the space after it (it showed as "Do not use:as a public service" in some

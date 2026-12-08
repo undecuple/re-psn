@@ -16,6 +16,10 @@
 > **Bring your own game.** This repository has no game code, assets, keys, firmware or BIOS, and you need none from it. Play
 > only games you own. re-psn is not affiliated with or endorsed by Sony Interactive Entertainment.
 
+> [!NOTE]
+> **re-psn is not RePSN.** RePSN (repsn.org) is a separate project with its own accounts, emulator build and servers.
+> re-psn is not part of it or affiliated with it, and does not use its servers. For help with RePSN, ask that project.
+
 <p align="center"><sub>The strip in the banner shows each part's status word from the <a href="docs/features.md">features list</a>: available means merged, with a test or a recorded run. No shipped game is claimed to work. Sign-in passes have no login service yet, so nothing can mint a pass outside tests.</sub></p>
 
 <p align="center">
