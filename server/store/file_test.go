@@ -181,7 +181,11 @@ func TestFileAtomicSave(t *testing.T) {
 		t.Fatalf("after the retry the file has %d entries, want 2", total)
 	}
 
-	// A reader never sees a part of a file while saves run.
+	// A reader never sees a part of a file while saves run. Windows refuses a rename over a file that is open for
+	// reading, so there a save during a read fails (and is retried on the next tick, as above): this part is Unix only.
+	if runtime.GOOS == "windows" {
+		return
+	}
 	var wg sync.WaitGroup
 	stop := make(chan struct{})
 	wg.Add(1)
@@ -194,9 +198,6 @@ func TestFileAtomicSave(t *testing.T) {
 			default:
 			}
 			b, err := os.ReadFile(p)
-			if err != nil && runtime.GOOS == "windows" {
-				continue // a rename can briefly deny access there
-			}
 			var doc fileDoc
 			if err != nil || json.Unmarshal(b, &doc) != nil {
 				t.Errorf("read a broken file (%d bytes): %v", len(b), err)
