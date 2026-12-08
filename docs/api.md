@@ -626,9 +626,10 @@ after the usual token check.
 
 The JSON object contains exactly `version` (server version string), `clients` (the same connected-client count as
 `/api/stats`) and `rooms` (an array). Each room contains exactly `id`, `title` (communication ID), `label`, `max`
-(capacity), `members` (online IDs), `age` (a duration string) and `compat_key` (the room's
-[compatibility key](#compatibility-keys), `""` for none; from 0.13.0, so a reader treats a missing field as none). Rooms in
-`/api/stats` have `compat_key` too. Room and member order and field values come from the
+(capacity), `members` (online IDs), `tags` and `signed_in` (parallel to `members`; see [Display tags](#display-tags)), `age`
+(a duration string) and `compat_key` (the room's [compatibility key](#compatibility-keys), `""` for none; from 0.13.0, so a
+reader treats a missing field as none). Rooms in `/api/stats` have `compat_key`, `tags` and `signed_in` too. Room and
+member order and field values come from the
 same one-second snapshot as `/api/stats`. Invite-only rooms are excluded.
 
 `GET` returns `Content-Type: application/json` and `Cache-Control: public, max-age=1`, or `Cache-Control: no-store` when
@@ -662,6 +663,48 @@ probe came from the same address as the TCP connection. It shows that the player
 now: a title is advised to send probes about every 15 seconds, but the server does not require it, so there is no time window. A player that
 never probes, or probes with a wrong token, is not counted. The status page shows "(N verified)" after a room's member count when
 N is above zero.
+
+### Display tags
+
+After 0.13.0, each room in `/api/stats` and `/api/rooms` has two arrays parallel to `members`. Tags are for room members
+only: leaderboards show names without them. `tags` holds a display tag for each member who has not signed in: 4 lowercase
+hex characters the server draws from a cryptographic random source when the connection becomes a player. `signed_in` is
+`true` for a member who holds an accepted [sign-in pass](#sign-in-passes) that still counts, and that member's tag is `""`.
+A pass stops counting 60 seconds (the allowed clock skew) after its expiry, unless the game sent a new one, or as soon as a
+reload takes its signing key out of the key file. Without `-require-pass connect` the player stays connected and shows its
+tag again. Under `-require-pass connect` the server closes the connection at that point instead, so the member leaves the
+room rather than turning back into a tag; a revoked account is disconnected in either mode. The mark says only that the
+player signed in with some account: a pass is not tied to the name, so anyone with a pass can appear as `Ratchet ✓` while
+Ratchet is offline. A member who has not signed in has a tag, except in the rare case that the random source failed, when
+the tag is `""` and `signed_in` is `false`. The status page shows `Ratchet ·a3f9` for a tag and `Ratchet ✓` for a signed-in
+player; the app shows the same.
+
+A tag is for display only. It lives with the connection, so a reconnect gets a new one; it is never derived from the
+player's address, never written to the log and never sent to a game, so the name every game sees is unchanged and the
+protocol has no new field. It is not an identity: 16 bits repeat, and anyone can reconnect for another tag. What it shows is
+whether the player behind a name is on the same connection as before, and that a player without a mark has not signed in.
+
+**How names are shown.** The server checks no character set in a name (up to 16 bytes), so a name could carry its own
+`✓`, `·` or comma, a character that looks like one, or a bidi or zero-width character that reorders or hides the names next
+to it. The status page and the app therefore show every player name (room members, room owners and leaderboard leaders)
+with only the characters of a PSN online ID: ASCII letters, digits, `-` and `_`. Every other character, and each byte that
+is not valid UTF-8, shows as `?`; nothing is removed or cut. So `Ratchet ✓, x` shows as `Ratchet????x ·a3f9`, never as a
+signed-in Ratchet and a second player, and no right-to-left or invisible character reaches the page. The mark and the tag
+are drawn as elements of their own, after the name. A game whose players use other characters, such as accented or
+non-Latin letters, shows `?` for those characters in these views. The rule does not make look-alike names distinct: ASCII
+letters such as `I` and `l`, or `O` and `0`, still look alike, so a reader that must be sure of a mark or a tag reads
+`signed_in` and `tags`. The JSON keeps every name as the player sent it, except that each byte that is not valid UTF-8
+becomes U+FFFD, since JSON text must be UTF-8. The game protocol is unchanged, and the server accepts the same names as
+before.
+
+Within one server a name is already held by one player at a time (the HELLO name check, ERROR 8), so two members of a room
+never share the same name, compared byte for byte without case. Names that only look alike, such as `Rat_l` and `Rat_I`,
+or two names whose different non-ASCII characters both show as `?`, are different names: two signed-in players can look the
+same, and only a tag tells players apart who have not signed in. Tags appear only where names already do: the status page and `/api/stats` (guarded by `-http-token` when it is set) and
+`/api/rooms` with `-public-rooms`. Besides the tag, those callers now also see whether each player signed in, and when the
+mark turns back into a tag outside connect mode, which is about 60 seconds after the player's pass ran out (to about a
+second, by polling) unless their game renewed it. A server before this change sends neither array; a reader treats them as
+missing.
 
 ### Known games
 

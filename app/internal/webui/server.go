@@ -63,6 +63,10 @@ type Room struct {
 	Max     int      `json:"max"`
 	Members []string `json:"members"`
 	Compat  string   `json:"compat_key,omitempty"` // the room's compatibility key (game build and mods), from a status page only
+	// Tags and SignedIn are parallel to Members, from a status page only: the server's display tag (4 lowercase hex
+	// characters, otherwise "") and whether it says the player signed in. app.js shows them after each name.
+	Tags     []string `json:"tags,omitempty"`
+	SignedIn []bool   `json:"signed_in,omitempty"`
 }
 type Board struct {
 	ID      uint32 `json:"id"`

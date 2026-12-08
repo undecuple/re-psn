@@ -44,4 +44,5 @@ var page = template.Must(template.New("status").Funcs(template.FuncMap{
 	"style":   func() template.CSS { return template.CSS(statusCSS) },
 	"script":  func() template.JS { return template.JS(statusJS) },
 	"version": func() string { return version },
+	"name":    displayName,
 }).Parse(statusHTML))

@@ -64,6 +64,7 @@ Merged into main. Releases v0.2.0 to v0.13.0 are tagged. Some lines name the rel
 - [status-verified] Each public room reports how many members have a verified UDP probe, shown as `(N verified)`; this counts accepted probes, not who the players are. In v0.5.0.
 - [status-server-state] `/api/stats` reports the version, relay state, relay payload carried, limits in force and refused TCP connections, as aggregate counts with no address or player. In v0.5.0.
 - [status-latency] The server shows each member's own reported round trip, sent in HEARTBEAT once a title opts in; it is reported by the player, not verified, and for display only. In v0.5.0.
+- [status-tags] The status page, `/api/stats`, `/api/rooms` and the app show a short random display tag after each room member who has not signed in and a mark for a signed-in member, with names shown so they cannot forge either; display only, never logged or sent to games. On main only.
 - [admin-api] Partial: an experimental opt-in read-only admin listener with one route, `GET /admin/v1/state`, for a read token, first in v0.6.0. v0.11.0 adds optional kicks and expiring address and sign-in bans behind a separate write token and ban file (`-admin-write-token-file`, `-admin-ban-file`); there is still no limit change and no app view.
 
 [Reverse proxy](docs/features.md#reverse-proxy), [deployment](docs/features.md#deployment) and [settings](docs/features.md#settings)

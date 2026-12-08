@@ -4,7 +4,7 @@
  "repository": "https://github.com/undecuple/re-psn",
  "go": "1.22",
  "status_counts": {
-  "available": 49,
+  "available": 50,
   "unverified": 3,
   "partial": 15,
   "in-progress": 0,
@@ -866,6 +866,18 @@
    "status_class": "ok"
   },
   {
+   "id": "status-tags",
+   "area": "Status page",
+   "feature": "Display tags",
+   "detail": "The status page, `/api/stats` and `/api/rooms` show a 4-character random tag after the name of each room member who has not signed in (`Ratchet ·a3f9`) and a mark for one with an accepted sign-in pass (`Ratchet ✓`), as `tags` and `signed_in` beside `members`; leaderboards show names only. The app's Play table, watched servers and terminal status view show them the same way. Every view shows player names with only ASCII letters, digits, - and _ (other characters as ?), so a name cannot forge a mark, a tag or another member. The protocol is unchanged.",
+   "status": "available",
+   "since": "main",
+   "evidence": "server/tags.go, server/testdata/hostile_names.json, TestDisplayTagFormat, TestDisplayTagComesFromRandomSourceNotAddress, TestDisplayTagSignedInPlayerHasMarkNotTag, TestDisplayTagNeverOnWireOrInLog, TestStatusPageShowsTagsAndMarks, TestDisplayNameRule, TestStatusPageNamesCannotForgeMarks, TestStatusPageLeaderNamesUseTheRule, TestTerminalOwnerAndLeaderNamesUseTheRule, TestHTTPStatusShowsDisplayTags, TestPartnerFeedShowsDisplayTags, tools/status.test.js, tools/client_ui.test.js",
+   "note": "Display only and not an identity: the tag is drawn from crypto/rand per connection, never from the address, never logged and never sent to games. It shows only where names already show.",
+   "status_label": "available",
+   "status_class": "ok"
+  },
+  {
    "id": "net-relay-force",
    "area": "Network",
    "feature": "Force the relay (testing)",
@@ -1111,6 +1123,7 @@
    "status-verified",
    "status-server-state",
    "status-latency",
+   "status-tags",
    "net-relay-force",
    "net-relay-rate",
    "net-pass-relay",

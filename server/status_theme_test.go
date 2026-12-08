@@ -38,7 +38,9 @@ func TestStatusTerminalPage(t *testing.T) {
 	if !strings.Contains(html, `<noscript><meta id="fallback-refresh" http-equiv="refresh" content="5"></noscript>`) || strings.Count(html, "http-equiv=\"refresh\"") != 1 {
 		t.Error("the page refresh fallback must be the only refresh tag and sit inside <noscript>")
 	}
-	for _, want := range []string{"re:psn", "lang=\"en\"", "fallback-refresh", "Rooms", "Leaderboards", "&lt;script&gt;bad&lt;/script&gt;", "&lt;img src=x&gt;", "&lt;svg&gt;", "&lt;script&gt;leader&lt;/script&gt;"} {
+	for _, want := range []string{"re:psn", "lang=\"en\"", "fallback-refresh", "Rooms", "Leaderboards", "&lt;script&gt;bad&lt;/script&gt;", "&lt;svg&gt;",
+		// player names show by the display rule (tags.go), so their markup is never there to escape
+		">?img?src?x?<", "?script?leader??script?"} {
 		if !strings.Contains(html, want) {
 			t.Errorf("missing %q", want)
 		}

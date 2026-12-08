@@ -64,7 +64,7 @@
       <div class="table-scroll" role="region" aria-label="Rooms table" tabindex="0">
         <table><caption class="sr-only">Public rooms and their members</caption>
           <thead><tr><th scope="col">ID</th><th scope="col">Title</th><th scope="col">Members (latency as reported by the player)</th><th scope="col">Age</th></tr></thead>
-          <tbody id="rooms-body">{{range .Rooms}}{{$room := .}}<tr><td class="number">{{.ID}}</td><td class="identifier">{{if .Label}}{{.Label}}{{else}}{{.Title}}{{end}}{{with .CompatShort}} · build {{.}}{{end}}</td><td>{{len .Members}}/{{.Max}}{{if .Verified}} ({{.Verified}} verified){{end}} <span class="muted">{{range $i, $m := .Members}}{{$m}}{{$room.MemberRTT $i}} {{end}}</span></td><td>{{.Age}}</td></tr>{{else}}<tr><td colspan="4" class="empty">No public rooms. A room appears here when a player hosts one.</td></tr>{{end}}</tbody>
+          <tbody id="rooms-body">{{range .Rooms}}{{$room := .}}<tr><td class="number">{{.ID}}</td><td class="identifier">{{if .Label}}{{.Label}}{{else}}{{.Title}}{{end}}{{with .CompatShort}} · build {{.}}{{end}}</td><td>{{len .Members}}/{{.Max}}{{if .Verified}} ({{.Verified}} verified){{end}} <span class="muted">{{range $i, $m := .Members}}{{if $i}}, {{end}}<span class="member">{{name $m}}{{if $room.Signed $i}} <span class="mark">✓</span>{{else}}{{with $room.Tag $i}} <span class="tag">·{{.}}</span>{{end}}{{end}}{{$room.MemberRTT $i}}</span>{{end}}</span></td><td>{{.Age}}</td></tr>{{else}}<tr><td colspan="4" class="empty">No public rooms. A room appears here when a player hosts one.</td></tr>{{end}}</tbody>
         </table>
       </div>
     </section>
@@ -73,7 +73,7 @@
       <div class="table-scroll" role="region" aria-label="Leaderboards table" tabindex="0">
         <table><caption class="sr-only">Leaderboards and leading scores</caption>
           <thead><tr><th scope="col">Title</th><th scope="col">Board</th><th scope="col">Entries</th><th scope="col">Leader</th></tr></thead>
-          <tbody id="boards-body">{{range .Boards}}<tr><td class="identifier">{{if .Label}}{{.Label}}{{else}}{{.Title}}{{end}}</td><td class="number">{{.Board}}</td><td>{{.Entries}}</td><td>{{if .Entries}}{{.Leader}} <span class="score">({{.Best}})</span>{{else}}No scores yet{{end}}</td></tr>{{else}}<tr><td colspan="4" class="empty">No leaderboards. Scores appear after a player submits one.</td></tr>{{end}}</tbody>
+          <tbody id="boards-body">{{range .Boards}}<tr><td class="identifier">{{if .Label}}{{.Label}}{{else}}{{.Title}}{{end}}</td><td class="number">{{.Board}}</td><td>{{.Entries}}</td><td>{{if .Entries}}{{name .Leader}} <span class="score">({{.Best}})</span>{{else}}No scores yet{{end}}</td></tr>{{else}}<tr><td colspan="4" class="empty">No leaderboards. Scores appear after a player submits one.</td></tr>{{end}}</tbody>
         </table>
       </div>
     </section>
@@ -108,7 +108,7 @@
       <dt>Room</dt><dd>A group a player creates for a game so others can join it. Only public rooms are listed.</dd>
       <dt>ID</dt><dd>The number the server gave the room.</dd>
       <dt>Title</dt><dd>The game the room is for. It shows the game's name when the server knows it, and its title ID otherwise.</dd>
-      <dt>Members</dt><dd>The players in the room, out of its maximum. "(1 verified)" counts members whose network test the server has accepted. A number in ms is the delay the player reported for themselves; the server did not measure it.</dd>
+      <dt>Members</dt><dd>The players in the room, out of its maximum. "(1 verified)" counts members whose network test the server has accepted. A number in ms is the delay the player reported for themselves; the server did not measure it. "·a3f9" after a name is a display tag: four random characters the server gives a player who has not signed in. It is new on every connection, so it shows when a name comes back on a new connection. It is not an account, anyone can get another by reconnecting, and games never see it. "✓" after a name means the player signed in with a pass; the pass is not tied to the name, so it does not prove who the player is. Names are shown with only the characters of a PSN online ID (ASCII letters, digits, - and _); any other character shows as "?", so a name cannot contain a mark, a tag, a comma or an invisible or reordering character. A game whose players use other characters, such as accented or non-Latin letters, shows "?" for them here. Letters that look alike in ASCII, such as I and l or O and 0, still look alike. The data keeps the name as the player sent it. Leaderboards show names without tags.</dd>
       <dt>Age</dt><dd>How long ago the room was created.</dd>
       <dt>Leaderboard</dt><dd>Scores players have recorded for a game. Board is the leaderboard's number within the game, Entries is how many scores it holds, and Leader is the player with the best score, shown with that score.</dd>
       <dt>Relay</dt><dd>An optional mode where the server passes game traffic between players who cannot reach each other directly. Relay payload is the amount it has carried since the server started, not the network traffic of the machine. The two cap rows count stream bytes the relay rate caps slowed and datagram bytes they dropped.</dd>

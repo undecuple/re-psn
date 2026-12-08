@@ -49,7 +49,11 @@ type PartnerRoom struct {
 	Max     int      `json:"max"`
 	Current int      `json:"current"`
 	Members []string `json:"members"`
-	Age     string   `json:"age"`
+	// Tags and SignedIn are parallel to Members: the server's display tag (4 lowercase hex characters, otherwise "") and
+	// whether it says the player signed in. Empty from a server before display tags.
+	Tags     []string `json:"tags,omitempty"`
+	SignedIn []bool   `json:"signed_in,omitempty"`
+	Age      string   `json:"age"`
 	// Compat is the room's compatibility key (the game's build and mods, opaque), at most 64 characters; empty for none.
 	Compat string `json:"compat_key,omitempty"`
 }
@@ -186,13 +190,15 @@ func decodePartnerRooms(body []byte) (PartnerFeed, error) {
 	// only for the rooms that can be kept.
 	for len(feed.Rooms) < maxPartnerRooms && rooms.More() {
 		var row struct {
-			ID      uint64   `json:"id"`
-			Title   string   `json:"title"`
-			Label   string   `json:"label"`
-			Max     int      `json:"max"`
-			Members []string `json:"members"`
-			Age     string   `json:"age"`
-			Compat  string   `json:"compat_key"`
+			ID       uint64   `json:"id"`
+			Title    string   `json:"title"`
+			Label    string   `json:"label"`
+			Max      int      `json:"max"`
+			Members  []string `json:"members"`
+			Tags     []string `json:"tags"`
+			SignedIn []bool   `json:"signed_in"`
+			Age      string   `json:"age"`
+			Compat   string   `json:"compat_key"`
 		}
 		if err := rooms.Decode(&row); err != nil || row.Max < 1 || row.Max > 255 {
 			return PartnerFeed{}, errPartnerStatus
@@ -200,17 +206,42 @@ func decodePartnerRooms(body []byte) (PartnerFeed, error) {
 		// Count before capping the names kept for display.
 		current := min(len(row.Members), row.Max)
 		members := make([]string, min(current, maxPartnerMembers))
+		var tags []string
+		var signed []bool
+		if len(row.Tags) > 0 || len(row.SignedIn) > 0 {
+			tags, signed = make([]string, len(members)), make([]bool, len(members))
+		}
 		for i := range members {
-			members[i] = partnerText(row.Members[i], 64)
+			members[i] = partnerName(row.Members[i])
+			if tags != nil {
+				if i < len(row.Tags) {
+					tags[i] = DisplayTag(row.Tags[i])
+				}
+				signed[i] = i < len(row.SignedIn) && row.SignedIn[i]
+			}
 		}
 		feed.Rooms = append(feed.Rooms, PartnerRoom{
 			ID: row.ID, Title: partnerText(row.Title, 64), Label: partnerText(row.Label, 64),
-			Max: row.Max, Current: current, Members: members, Age: partnerText(row.Age, 32),
+			Max: row.Max, Current: current, Members: members, Tags: tags, SignedIn: signed, Age: partnerText(row.Age, 32),
 			Compat: partnerText(row.Compat, 64),
 		})
 	}
 	feed.More = rooms.More()
 	return feed, nil
+}
+
+// partnerName keeps a member's name as the server sent it, cut to 64 bytes at a character boundary (a server's names are at
+// most 16 bytes). Nothing is deleted: app.js shows it by the display rule (DisplayName), where every character outside the
+// PSN online ID set shows as "?", so a hidden or reordering character is seen, not dropped.
+func partnerName(s string) string {
+	if len(s) <= 64 {
+		return s
+	}
+	r := []rune(s)
+	for len(string(r)) > 64 {
+		r = r[:len(r)-1]
+	}
+	return string(r)
 }
 
 func partnerText(s string, limit int) string {

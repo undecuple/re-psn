@@ -190,7 +190,7 @@ func TestPublicRoomsFields(t *testing.T) {
 	}
 	for i, r := range publicRooms {
 		want := make(map[string]json.RawMessage)
-		for _, key := range []string{"id", "title", "label", "max", "members", "age", "compat_key"} {
+		for _, key := range []string{"id", "title", "label", "max", "members", "tags", "signed_in", "age", "compat_key"} {
 			want[key] = statsRooms[i][key]
 		}
 		if !reflect.DeepEqual(r, want) {

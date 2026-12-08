@@ -1,6 +1,6 @@
 const {test} = require('node:test');
 const assert = require('node:assert/strict');
-const {contrast, colourError, settings, parseStats} = require('../server/status.js');
+const {contrast, colourError, settings, parseStats, displayName, memberParts, leaderText} = require('../server/status.js');
 const colours = {page:'#000000', surface:'#111111', text:'#ffffff', muted:'#dddddd', accent:'#eeeeee', good:'#eeeeee', warn:'#eeeeee', bad:'#eeeeee'};
 test('status polling preserves signed scores and unsigned identifiers beyond the safe integer range', () => {
   for (const number of ['9007199254740993', '9223372036854775807', '-9223372036854775808', '18446744073709551615']) {
@@ -30,4 +30,27 @@ test('stored settings are bounded and unrelated fields never propagate', () => {
   assert.equal(value.size, '18');
   assert.equal(value.density, 'compact');
   assert.deepEqual(value.colours, {light:colours});
+});
+// The shared hostile names (server/testdata/hostile_names.json), decoded as JSON delivers them: each invalid UTF-8 byte becomes
+// U+FFFD, which the rule shows as one '?', as the byte itself would be.
+const nameAttacks = JSON.parse(require('node:fs').readFileSync(require('node:path').join(__dirname, '../server/testdata/hostile_names.json'), 'utf8'))
+  .names.map(n => [new TextDecoder().decode(Buffer.from(n.name_hex, 'hex')), n.shown]);
+test('members show a display tag or the signed-in mark as separate parts, and nothing from a server before tags', () => {
+  const room = {members: ['Ratchet', 'Clank', 'Qwark', 'Nefarious'], tags: ['a3f9', 'ffff', 'A3F9', '<b>'], signed_in: [false, true, false, false], rtt_ms: [23]};
+  assert.deepEqual(memberParts(room), [
+    {name: 'Ratchet', mark: '', tag: 'a3f9', rtt: ' (23 ms)'}, {name: 'Clank', mark: '✓', tag: '', rtt: ''},
+    {name: 'Qwark', mark: '', tag: '', rtt: ''}, {name: 'Nefarious', mark: '', tag: '', rtt: ''}]);
+  assert.deepEqual(memberParts({members: ['Old']}), [{name: 'Old', mark: '', tag: '', rtt: ''}]);
+  assert.deepEqual(memberParts({}), []);
+});
+test('the status page shows every hostile name by the allow list, so none forges a mark, a tag or a neighbour', () => {
+  for (const [name, shown] of nameAttacks) assert.equal(displayName(name), shown, name);
+  const room = {members: nameAttacks.map(([name]) => name), tags: nameAttacks.map((_, i) => (0xa000 + i).toString(16)), signed_in: nameAttacks.map(() => false)};
+  const parts = memberParts(room);
+  assert.deepEqual(parts.map(p => p.name), nameAttacks.map(([, shown]) => shown));
+  assert.ok(parts.every(p => /^[A-Za-z0-9_?-]*$/.test(p.name) && p.mark === ''));
+});
+test('leaderboard leaders are shown by the same rule', () => {
+  for (const [name, shown] of nameAttacks) assert.equal(leaderText({entries: 1, leader: name, best: 7}), shown + ' (7)', name);
+  assert.equal(leaderText({entries: 0, leader: 'x'}), 'No scores yet');
 });

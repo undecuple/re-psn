@@ -342,7 +342,7 @@ func (m Model) connectionLines() []string {
 	return []string{
 		m.st.good.Render("Reachable") + m.st.text.Render(fmt.Sprintf(" at last check: %s; HELLO answered in %s. The game connects independently.", server, ms(m.snap.RTT))),
 		m.st.text.Render(fmt.Sprintf("Relay %s, invite-only rooms %s. The server sees this machine as %s.", onOff(a.Relay()), onOff(a.RoomCodes()), a.PublicIP)),
-		m.st.muted.Render("Checked at " + m.fetchedAt.Format("15:04:05") + " as " + clean(m.snap.Name) + "."),
+		m.st.muted.Render("Checked at " + m.fetchedAt.Format("15:04:05") + " as " + DisplayName(m.snap.Name) + "."),
 	}
 }
 
@@ -419,7 +419,7 @@ func (m Model) roomLines() []string {
 	}
 	b := []string{m.st.strong.Render(fmt.Sprintf("%-10s %-16s %-8s %-10s %s", "ID", "Owner", "Members", "Flags", "Age"))}
 	for _, r := range l.Rooms {
-		b = append(b, m.st.text.Render(fmt.Sprintf("%-10d %-16s %-8s 0x%08X %s", r.ID, clean(r.Owner), fmt.Sprintf("%d/%d", r.Cur, r.Max), r.Flags, "n/a")))
+		b = append(b, m.st.text.Render(fmt.Sprintf("%-10d %-16s %-8s 0x%08X %s", r.ID, DisplayName(r.Owner), fmt.Sprintf("%d/%d", r.Cur, r.Max), r.Flags, "n/a")))
 	}
 	return append(b, "",
 		m.st.muted.Render(fmt.Sprintf("%d of %d open rooms. Full and invite-only rooms are not listed; Age (n/a) is %s.", len(l.Rooms), l.Total, notOverProtocol)))
@@ -446,7 +446,7 @@ func (m Model) boardLines() []string {
 	}
 	b := []string{m.st.strong.Render(fmt.Sprintf("%-6s %-16s %14s  %s", "Rank", "Player", "Score", "Recorded"))}
 	for _, r := range k.Rows {
-		b = append(b, m.st.text.Render(fmt.Sprintf("%-6d %-16s %14d  %s", r.Rank, clean(r.OnlineID), r.Score, recorded(r))))
+		b = append(b, m.st.text.Render(fmt.Sprintf("%-6d %-16s %14d  %s", r.Rank, DisplayName(r.OnlineID), r.Score, recorded(r))))
 	}
 	return append(b, "", m.st.muted.Render(fmt.Sprintf("Top %d of %d players on board %s.", len(k.Rows), k.Total, m.board)), note)
 }

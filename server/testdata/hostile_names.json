@@ -1,0 +1,95 @@
+{
+ "about": "Hostile player names and how every view shows them: only ASCII letters, digits, - and _ are kept, and every other character, and each byte that is not valid UTF-8, shows as one ?. name_hex is the name's bytes. Used by server/tags_test.go, app/internal/tui, tools/status.test.js and tools/client_ui.test.js.",
+ "names": [
+  {
+   "case": "mark and comma",
+   "name_hex": "5261746368657420e29c932c2078",
+   "shown": "Ratchet????x"
+  },
+  {
+   "case": "mark between words",
+   "name_hex": "626f6220e29c9320616c",
+   "shown": "bob???al"
+  },
+  {
+   "case": "middle dot",
+   "name_hex": "61c2b762",
+   "shown": "a?b"
+  },
+  {
+   "case": "right-to-left override",
+   "name_hex": "78e280ae6576696c",
+   "shown": "x?evil"
+  },
+  {
+   "case": "zero-width space",
+   "name_hex": "7a65726fe2808b7769647468",
+   "shown": "zero?width"
+  },
+  {
+   "case": "bidi isolates",
+   "name_hex": "69736fe281a66c617465e281a9",
+   "shown": "iso?late?"
+  },
+  {
+   "case": "line separator",
+   "name_hex": "6c696e65e280a874776f",
+   "shown": "line?two"
+  },
+  {
+   "case": "mark and dot lookalikes",
+   "name_hex": "e29c94e29891e29c85e280a2e28899e28b85e383bbefbda5",
+   "shown": "????????"
+  },
+  {
+   "case": "tab and NUL",
+   "name_hex": "746162096e756c00",
+   "shown": "tab?nul?"
+  },
+  {
+   "case": "spaces and brackets",
+   "name_hex": "5261746368657420283233206d7329",
+   "shown": "Ratchet??23?ms?"
+  },
+  {
+   "case": "low-9 quotation mark, a comma lookalike",
+   "name_hex": "61e2809a62",
+   "shown": "a?b"
+  },
+  {
+   "case": "Greek ano teleia, a dot lookalike",
+   "name_hex": "61ce8762",
+   "shown": "a?b"
+  },
+  {
+   "case": "square root, a tick lookalike",
+   "name_hex": "61e2889a62",
+   "shown": "a?b"
+  },
+  {
+   "case": "light check mark",
+   "name_hex": "61f09f97b862",
+   "shown": "a?b"
+  },
+  {
+   "case": "right-to-left letters and a mark",
+   "name_hex": "d7a9d79cd795d79d20e29c93",
+   "shown": "??????"
+  },
+  {
+   "case": "invalid UTF-8 bytes",
+   "name_hex": "6162fffe6364",
+   "shown": "ab??cd"
+  },
+  {
+   "case": "16 accented letters",
+   "name_hex": "c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9c3a9",
+   "shown": "????????????????"
+  },
+  {
+   "case": "a plain PSN online ID",
+   "name_hex": "5261745f636865742d3939",
+   "shown": "Rat_chet-99"
+  }
+ ]
+}

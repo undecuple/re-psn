@@ -27,6 +27,10 @@ type roomJSON struct {
 	Members []string `json:"members"`
 	// RTT is parallel to Members: the round trip in milliseconds the player reported, or null (none, unknown or stale).
 	RTT []*int `json:"rtt_ms"`
+	// Tags and SignedIn are parallel to Members: the display tag of a player who has not signed in, and whether the player
+	// has signed in with a pass (tag ""). Display only: games never see them (tags.go).
+	Tags     []string `json:"tags"`
+	SignedIn []bool   `json:"signed_in"`
 	// Verified counts members whose UDP probe the server has accepted on this connection (see docs/api.md).
 	Verified int    `json:"verified"`
 	Max      uint8  `json:"max"`
@@ -39,13 +43,15 @@ type roomJSON struct {
 func (r roomJSON) CompatShort() string { return compatShort(r.Compat) }
 
 type publicRoomJSON struct {
-	ID      uint64   `json:"id"`
-	Title   string   `json:"title"`
-	Label   string   `json:"label"`
-	Max     uint8    `json:"max"`
-	Members []string `json:"members"`
-	Age     string   `json:"age"`
-	Compat  string   `json:"compat_key"`
+	ID       uint64   `json:"id"`
+	Title    string   `json:"title"`
+	Label    string   `json:"label"`
+	Max      uint8    `json:"max"`
+	Members  []string `json:"members"`
+	Tags     []string `json:"tags"`
+	SignedIn []bool   `json:"signed_in"`
+	Age      string   `json:"age"`
+	Compat   string   `json:"compat_key"`
 }
 
 type publicRoomsJSON struct {
@@ -197,7 +203,8 @@ func (s *Server) statusSnapshot() statsJSON {
 		feed := publicRoomsJSON{Version: st.Version, Clients: st.Clients, Rooms: make([]publicRoomJSON, len(st.Rooms))}
 		for i, r := range st.Rooms {
 			feed.Rooms[i] = publicRoomJSON{
-				ID: r.ID, Title: r.Title, Label: r.Label, Max: r.Max, Members: r.Members, Age: r.Age, Compat: r.Compat,
+				ID: r.ID, Title: r.Title, Label: r.Label, Max: r.Max, Members: r.Members, Tags: r.Tags, SignedIn: r.SignedIn,
+				Age: r.Age, Compat: r.Compat,
 			}
 		}
 		b, _ := json.Marshal(feed) // strings, numbers and slices only: it cannot fail
@@ -239,6 +246,7 @@ func (s *Server) snapshot() statsJSON {
 			st.VerifiedPlayers++
 		}
 	}
+	now := time.Now()
 	for _, r := range s.rooms {
 		if r.code != "" { // invite-only rooms are counted, not listed
 			st.Unlisted++
@@ -250,6 +258,8 @@ func (s *Server) snapshot() statsJSON {
 		for _, m := range r.members {
 			rj.Members = append(rj.Members, m.c.onlineID)
 			rj.RTT = append(rj.RTT, reportedRTT(m.c))
+			tag, signed := memberTag(m.c, now)
+			rj.Tags, rj.SignedIn = append(rj.Tags, tag), append(rj.SignedIn, signed)
 			if m.c.udpPort != 0 {
 				rj.Verified++
 			}
@@ -279,6 +289,15 @@ func reportedRTT(c *client) *int {
 func (r roomJSON) MemberRTT(i int) string {
 	if i < len(r.RTT) && r.RTT[i] != nil {
 		return fmt.Sprintf(" (%d ms)", *r.RTT[i])
+	}
+	return ""
+}
+
+// Signed reports whether the i-th member signed in, and Tag is its display tag (tags.go), for the status page template.
+func (r roomJSON) Signed(i int) bool { return i < len(r.SignedIn) && r.SignedIn[i] }
+func (r roomJSON) Tag(i int) string {
+	if i < len(r.Tags) && !r.Signed(i) {
+		return r.Tags[i]
 	}
 	return ""
 }
