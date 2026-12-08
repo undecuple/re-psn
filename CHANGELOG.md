@@ -12,6 +12,14 @@ All notable changes to this project are documented here. The format follows
   link), as do the `open-url` and `--join-link` help, the install script's Links line, `app/README.md` and
   `docs/client-ui.md`. A test checks that no link note says nothing was contacted.
 
+- Docs: the roadmap and features list are brought up to 0.14.0. The connection doctor makes `net-checks` partial (it
+  cannot show the NAT type, whether another player can be reached, or loss). SQLite is no longer planned as the way to
+  keep leaderboards across restarts, which the score file already does since 0.13.0, but for data such as player
+  records once accounts exist. `docs/running.md` has backup and restore steps for the score file (copy it at any time,
+  as each save replaces it whole; stop the server before putting a copy back), so `store-backup` is partial. Rows first
+  released in 0.13.0 and 0.14.0 name that release instead of main, the admin API row lists notices, and the remaining
+  UDP guardrails and per-game launch line say what already exists.
+
 - Docs: the README says re-psn is not RePSN (repsn.org), a separate project with a similar name, its own accounts,
   emulator build and servers, so that people looking for one do not ask the other for help.
 

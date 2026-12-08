@@ -51,9 +51,11 @@ Merged into main. Releases v0.2.0 to v0.14.0 are tagged. Some lines name the rel
 - [rooms-compat] Compatibility keys: rooms match only players of the same build and mods, first in v0.13.0.
 
 [Leaderboards](docs/features.md#leaderboards) and [players](docs/features.md#players)
-- [scores-boards] Leaderboards with a best score per player, kept in memory.
+- [scores-boards] Leaderboards with a best score per player, kept in memory, or in a file with [store-file].
 - [store-interface] A storage layer with an in-memory backend and a `-db` setting, changing nothing by default.
 - [store-file] Leaderboards kept in a file across restarts with `-db file:PATH`, off by default, first in v0.13.0.
+- [store-backup] Partial: backup and restore steps for the score file in docs/running.md, on main only; there are no
+  other databases to back up yet.
 - [players-names] One player per name on a server; a second player cannot take a name in use.
 
 [Limits](docs/features.md#limits), [logging](docs/features.md#logging) and the [status page](docs/features.md#status-page)
@@ -65,11 +67,11 @@ Merged into main. Releases v0.2.0 to v0.14.0 are tagged. Some lines name the rel
 - [status-server-state] `/api/stats` reports the version, relay state, relay payload carried, limits in force and refused TCP connections, as aggregate counts with no address or player. In v0.5.0.
 - [status-latency] The server shows each member's own reported round trip, sent in HEARTBEAT once a title opts in; it is reported by the player, not verified, and for display only. In v0.5.0.
 - [status-tags] The status page, `/api/stats`, `/api/rooms` and the app show a short random display tag after each room member who has not signed in and a mark for a signed-in member, with names shown so they cannot forge either; display only, never logged or sent to games; first in v0.14.0.
-- [admin-api] Partial: an experimental opt-in read-only admin listener with one route, `GET /admin/v1/state`, for a read token, first in v0.6.0. v0.11.0 adds optional kicks and expiring address and sign-in bans behind a separate write token and ban file (`-admin-write-token-file`, `-admin-ban-file`); there is still no limit change and no app view.
+- [admin-api] Partial: an experimental opt-in read-only admin listener with one route, `GET /admin/v1/state`, for a read token, first in v0.6.0. v0.11.0 adds optional kicks and expiring address and sign-in bans behind a separate write token and ban file (`-admin-write-token-file`, `-admin-ban-file`), and v0.14.0 a short notice to players, such as a restart warning; there is still no limit change and no app view.
 
 [Reverse proxy](docs/features.md#reverse-proxy), [deployment](docs/features.md#deployment) and [settings](docs/features.md#settings)
 - [proxy-support] PROXY protocol v1 and v2 and trusted proxies, so the real client address counts.
-- [ha-restart] A data-free health endpoint and bounded shutdown of client/relay sockets, with restart documentation; in v0.4.0. Rooms and scores remain in memory.
+- [ha-restart] A data-free health endpoint and bounded shutdown of client/relay sockets, with restart documentation; in v0.4.0. Rooms remain in memory and are lost on restart; scores too unless `-db file:PATH` is set.
 - [deploy-examples] A settings file, a systemd unit and a Traefik example, shipped in the release archives.
 - [deploy-nginx-haproxy] nginx and HAProxy examples, not yet run against the server.
 - [deploy-caddy] A stock Caddy 2 status-page example, in v0.4.0, not run or validated with Caddy; game TCP and UDP stay direct.
@@ -96,6 +98,9 @@ Merged into main. Releases v0.2.0 to v0.14.0 are tagged. Some lines name the rel
 - [app-client] Partial: a Go client package for the TCP protocol, used by the desktop app and `re-psn-app check`; room data and messages, kicks, invite-only rooms, relay streams and UDP are not in it yet. In v0.3.0.
 - [app-lan-discover] Find on LAN in the desktop app lists servers started with `-discover` and fills the server field with the chosen address; typing host:port still works. In v0.5.0.
 - [app-server-view] With a status URL set, the desktop app's Status screen has a read-only Server tab showing version, uptime, relay, limits, refusals and relay payload; fields an older server omits are shown as not reported. In v0.5.0.
+- [net-checks] Partial: the desktop app's connection doctor checks the saved server step by step (name, TCP game port
+  and HELLO, UDP probe, the address the server sees, whether the router kept the UDP port, the relay flag) with advice
+  and a report to copy, first in v0.14.0. It cannot show the NAT type, peer reachability or loss.
 
 [Testing and CI](docs/features.md#testing-and-ci), [release](docs/features.md#release) and [documentation](docs/features.md#documentation)
 - [test-fuzz] Fuzz tests for the frame parser, the request handlers and the PROXY header.
@@ -160,12 +165,14 @@ Nothing is in progress right now; no feature is tagged in-progress.
 In about this order.
 
 ### Storage, off unless a host turns it on
-- [store-sqlite] SQLite storage, so leaderboards survive a restart.
-- [store-backup] Backup and restore steps for each database.
+- [store-sqlite] SQLite storage for data that one JSON file does not suit, such as player records once accounts exist.
+  Leaderboards already survive a restart with the score file (`-db file:PATH`, v0.13.0).
+- Backup and restore steps for each database that comes after the score file (store-backup).
 
 ### Running a server
 - [ha-failover] Docs and examples for a standby server that takes over the address.
-- Finish relay budgets and remaining UDP guardrails; see [Network](docs/features.md#network).
+- The remaining UDP guardrails (payload limits, failed-token blocking, UDP fuzz coverage); relay rate caps are in
+  since v0.13.0. See [Network](docs/features.md#network).
 - [ci-more] More CI checks, such as the C client outside Linux.
 
 ### Medius profiles
@@ -174,14 +181,16 @@ In about this order.
 - [medius-data] A profile-specific data path, only after its requirements and authorization are evidenced.
 
 ### Apps
-- Per-game launch profiles and native platform/runtime qualification beyond synthetic Linux/Wine checks.
+- Per-game launch profiles beyond the Games list, which remembers a server and online ID per game and shows the line
+  to give the game but starts nothing, and native platform/runtime qualification beyond synthetic Linux/Wine checks.
 - [app-themes] Colour presets in the apps, each shipped only once its licence is credited.
 - [app-colours] Custom colours with a contrast warning.
 
 ### Players and rooms
 - [rooms-private] Room passwords, private slots and join by room ID.
 - Game-facing friend integration, live presence, invitations and join-a-friend beyond the current opt-in consent lists.
-- [net-checks] A connection check that says where a connection fails.
+- The rest of the connection check (net-checks): NAT type, whether another player can be reached, loss and whether each
+  peer is up.
 
 ## Later
 
