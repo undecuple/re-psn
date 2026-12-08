@@ -13,6 +13,7 @@ All notable changes to this project are documented here. The format follows
   Chromium, Node, Pillow and the fonts from one pinned nixpkgs revision and show fixed example times, ping and room ages,
   so two runs give byte-identical images on one machine; the mermaid-cli/puppeteer path is gone.
 - Docs: the README, `docker/README.md`, the roadmap and the protocol page name 0.12.0 as the newest release and its image.
+- Docs: new [Add re-psn to a ps3recomp port](docs/recomp-quickstart.md) page (launcher settings, the title's ID, a local two-instance run, what ps3recomp's bridge maps and its limits); the integration guide points to it, and the guides now agree on the communication ID and name rules, the log level default, the wire-format rule (no protocol version number) and LAN discovery status. The SDK guide is renamed SDK guide (C client).
 
 ## [0.12.0] - 2026-12-03
 

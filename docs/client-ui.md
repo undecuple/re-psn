@@ -157,7 +157,7 @@ read, the panel says so and leaves the file as it is. Names are shown as plain t
 Below the saved servers, **Games** remembers which saved server each of your games uses and, if you want, the online ID to
 play under there. **Add game** takes a name you choose (1 to 64 characters), one of your saved servers, and an optional online ID
 (3 to 16 letters, digits, `-` or `_`). **Optional title communication ID** (up to 12 letters, digits, `-` or `_`, such as
-`NPWR00860_00`, stored in upper case) lets Play match this game to watched rooms. While any game has one, `games.json` is version 2, which needs
+`NPWR00001_00`, stored in upper case) lets Play match this game to watched rooms. While any game has one, `games.json` is version 2, which needs
 this app version or newer: older builds refuse the whole list and report it as unreadable. Remove the title IDs before going
 back to an older build; with none the app writes version 1 again.
 The list holds at most 64 games and no two share a name. **Use** copies the game's saved

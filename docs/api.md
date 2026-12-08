@@ -97,9 +97,12 @@ Go client (`app/internal/client`) does the same: it times each call, and `Conn.R
 last eight; the default is off.
 
 **HELLO fields:**
-- `comm_id` is the title's NP communication ID (`NPWR00860_00`). It scopes
-  rooms and leaderboards: two titles never see each other's.
-- `online_id` is the player's name. One player per name on a server,
+- `comm_id` is the title's NP communication ID (`NPWR00001_00`), 1 to 12
+  bytes. It scopes rooms and leaderboards: two titles never see each other's.
+  The server checks only that it is not empty.
+- `online_id` is the player's name, up to 16 bytes; the server checks no
+  character set. For a name a player chooses, use 3 to 16 of `A-Za-z0-9_-`,
+  starting with a letter. One player per name on a server,
   compared case-insensitively: a HELLO with a name another connection holds
   gets ERROR 8. From the same IP address it is taken to be the same player
   reconnecting (a title that crashed and restarted), so the server closes the

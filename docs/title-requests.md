@@ -13,7 +13,7 @@ maintainers do with the request. re-psn is unofficial fan work and is not affili
 
 ## What compatibility means here
 
-The server does not know games. A title is a string: its NP communication ID (such as `NPWR00153_00`), which the client
+The server does not know games. A title is a string: its NP communication ID (such as `NPWR00001_00`), which the client
 sends in HELLO. The ID scopes rooms and leaderboards, so two titles never see each other's ([protocol](api.md)). Any
 client that sends an ID and speaks the protocol gets rooms and scores. No row is needed for that.
 
@@ -28,7 +28,8 @@ Two files make a title special:
 
 What a title needs to work with re-psn:
 
-1. A communication ID of 1 to 12 printable ASCII bytes.
+1. A communication ID of 1 to 12 bytes; the server checks nothing else. Use printable ASCII: an ID listed in
+   `-no-peer-titles` or `-title-rules` must be, and a row in `titles.tsv` takes only the `NPWR` form below.
 2. A client on the game side: the [C client](../client/psnr.h), or an adapter in the game's runtime that maps its online
    calls to the protocol ([integrating.md](integrating.md)).
 3. The features it uses: rooms, room data and messages, leaderboards. Peer traffic only if the game sends packets
@@ -51,11 +52,11 @@ peer traffic or sync works.
 Open a [title request](https://github.com/undecuple/re-psn/issues/new?template=title_request.yml). Give:
 
 - **Title name and region.** Serials are fine if you read them from your own disc's files.
-- **NP communication ID.** The name of the title's trophy data directory, on a copy you own. It looks like `NPWR00153_00`; it is not the serial. Say where you read it.
+- **NP communication ID.** The name of the title's trophy data directory, on a copy you own. It looks like `NPWR00001_00`; it is not the serial. Say where you read it.
 - **Features it uses:** rooms, room data, leaderboards.
 - **Peer traffic or not.** Packets sent directly between players. If you do not know, say so.
 - **The client side.** Which integration the game has: the C client, a runtime adapter, or none yet.
-- **A test log** (optional; needed for anything above "not tested") with user names, addresses and paths removed. Server lines from `-v` and the client output.
+- **A test log** (optional; needed for anything above "not tested") with user names, addresses and paths removed. Server lines from `-v` (the same as `-log-level debug`, which adds room events) and the client output.
 - **What you ran,** and what you did not run, with the commit or release you used. If you ran nothing, write "nothing run".
 
 ## What the maintainers do
@@ -81,7 +82,7 @@ Whatever the result, the reply states the test level. The form's level choice is
 | Tested with a real client | The title itself, with a client integration, ran against a server and its actions were seen working, with the log. Say which features and which network cases. |
 
 To loopback-test a title's ID on your own machine: follow the build steps in [integrating.md](integrating.md#first-test-the-server-and-c-client-without-a-game) but
-change the `RE-PSN-DEMO` constant in `client/examples/minimal.c` to the ID, rebuild, and run the server with `-v` so its log
-shows the ID. Do not commit that edit; send the log lines.
+change the `RE-PSN-DEMO` constant in `client/examples/minimal.c` to the ID, rebuild, and run the server with `-v` (the same as
+`-log-level debug`) so its log shows the ID and room events. Do not commit that edit; send the log lines.
 
 The [features list](features.md) uses the same honesty: it says what was run and what was not.

@@ -1,4 +1,4 @@
-# re-psn developer guide
+# SDK guide (C client)
 
 A developer-first guide to the re-psn client SDK: the C client (`client/psnr.h`, `client/psnr.c`), the local trophy SDK
 (`client/psnr_app.h`, `client/psnr_app.c`), the single-file Python client (`client/python/psnr_client.py`), and how they
@@ -71,7 +71,7 @@ title's own online services.
 
 ### The model in one paragraph
 
-A player's game opens **one TCP connection** to the server. Over it the game sends requests (create a room, search rooms,
+A player's game opens **one TCP connection** to the server for its title. Over it the game sends requests (create a room, search rooms,
 record a score) and the server sends back replies and, unprompted, pushes (a member joined, a room message arrived). The
 server keeps the **rooms** and the **leaderboards** and hands out the network addresses of the other players in a room.
 The game's actual traffic (the match itself) goes **directly from player to player** over the title's own sockets. The
@@ -103,14 +103,18 @@ The wire is documented in [api.md](api.md#framing) (explained) and [protocol.md]
 
 ### The three names that matter
 
-**Title (communication ID).** `comm_id` is the title's NP communication ID, for example `NPWR00860_00`. A disc or product
+**Title (communication ID).** `comm_id` is the title's NP communication ID, for example `NPWR00001_00`. A disc or product
 code is not a substitute. It is at most 12 bytes. It scopes everything: two titles never see each other's rooms or
 leaderboards, and the relay permission is per title. The server requires it to be non-empty (otherwise `ERROR 1`) and checks
-no character set. The examples in this guide use the made-up title `RE-PSN-DEMO`, which is scoped separately from any real
+no character set; only the IDs an operator lists in `-no-peer-titles` or `-title-rules` must be 1 to 12 printable ASCII
+bytes. The title is fixed per connection, by HELLO. The library itself allows several `psnr_client` connections in one
+process, each with its own title; ps3recomp's bridge keeps one connection per process, made with the ID of the first NP
+context that starts ([ps3recomp quickstart](recomp-quickstart.md#title-identity)). The examples in this guide use the made-up title `RE-PSN-DEMO`, which is scoped separately from any real
 title.
 
 **Online ID.** `online_id` is the player's name, at most 16 bytes. The server accepts an empty one and the C client lets it
-through. The name is a claim, not an identity: see "What is trusted" below. Score boards key on the exact `online_id`
+through. For a name a player chooses, use 3 to 16 of `A-Z`, `a-z`, `0-9`, `_` and `-`, starting with a letter: that passes
+the desktop app's check and ps3recomp's. The name is a claim, not an identity: see "What is trusted" below. Score boards key on the exact `online_id`
 string, with no case folding, but the server's one-player-per-name check on connect is case-insensitive (chapter
 3).
 
@@ -640,8 +644,8 @@ its source address. The Python snippet below does exactly that.
 The server does not check the character set of names. Send printable ASCII. The C decoders replace any byte outside
 `0x20` to `0x7E` with `?` when they copy a name into a struct, while the Python client decodes UTF-8, so a name with high bytes
 reads differently in the two. Names in decoded structs are `char[PSNR_ONLINE_ID_MAX + 1]` and always NUL-terminated; raw
-name fields on the wire are not necessarily terminated. (If you want a rule for a player-facing name, the desktop app uses:
-3 to 16 letters, digits, `-` and `_`. That is the app's rule, not the server's.)
+name fields on the wire are not necessarily terminated. (For a player-facing name, use 3 to 16 letters, digits, `_` or `-`,
+starting with a letter, as in chapter 1. That is a recommendation, not the server's rule.)
 
 ### Why `psnr_connect_error()` is only a hint
 
@@ -2617,7 +2621,7 @@ starting point. The table matches [integrating.md](integrating.md#mapping-the-np
 
 | NP call family | psnr call | What to know |
 |---|---|---|
-| Matching2 context start; Score title-context creation | `psnr_connect` or `psnr_connect_timeout` (HELLO, HELLO_ACK) | `comm_id` is the title's NP communication ID (12 bytes, for example `NPWR00860_00`); a name already held by another address is ERROR 8 (`psnr_connect_error()` returns 8) |
+| Matching2 context start; Score title-context creation | `psnr_connect` or `psnr_connect_timeout` (HELLO, HELLO_ACK) | `comm_id` is the title's NP communication ID (12 bytes, for example `NPWR00001_00`); a name already held by another address is ERROR 8 (`psnr_connect_error()` returns 8) |
 | Matching2 create room | `PSNR_CREATE_ROOM` -> ROOM_JOINED | creator is the owner; blobs of at most 4096 bytes; `max` 1-255 |
 | Matching2 search room | `PSNR_SEARCH_ROOMS` -> ROOM_LIST | open rooms only (not full, not invite-only), oldest first, no filter; you filter on external data and flags yourself |
 | Matching2 join room | `PSNR_JOIN_ROOM` -> ROOM_JOINED | an invite-only room cannot be joined by id (ERROR 2) |
@@ -3993,7 +3997,8 @@ kill $SERVER
 - `-db memory` keeps scores in memory, so a run leaves nothing behind.
 - `-relay` turns the relay on. `-relay-force` makes ROUTE bit 0 set and makes streams use the relay from one machine. It is
   for testing, warns at start, and does **not** force datagrams.
-- `-log-level debug` (or `-v`) adds room, relay and P2P-socket events; the default level shows warnings.
+- `-log-level debug` (or `-v`) adds room, relay and P2P-socket events; the default level, `info`, shows start-up,
+  connections (`hello`, `disconnected`) and warnings.
 - `-http` serves the status page, `/api/stats` and `/healthz`, read-only.
 - Use `-name` and `-discover` only for discovery tests (section 13).
 - The default game port is 36100 for TCP and UDP, and the C library expects the UDP server at the TCP address and port.

@@ -83,7 +83,7 @@ Merged into main. Releases v0.2.0 to v0.12.0 are tagged. Some lines name the rel
 - [net-no-peer-titles] `-no-peer-titles` lists titles that use no peer traffic: their players get no UDP probe reply or relay but still use rooms and scores. In v0.6.0.
 - [net-caps] `GET_CAPS` after HELLO returns a bit set of what the server offers that player, plus the server version; the C client can parse it. In v0.6.0.
 - [net-peer-keys] Partial: opt-in `PEER_AUTH` gives each pair of members who asked a random key in a `PEER_KEY` push; no client uses the keys yet and they travel over plain TCP, so they give no confidentiality. In v0.5.0.
-- [net-lan-discover] `-discover`, off by default, answers a LAN discovery request on the game UDP port from private, link-local and loopback senders; server side only. In v0.5.0.
+- [net-lan-discover] `-discover`, off by default, answers a LAN discovery request on the game UDP port from private, link-local and loopback senders; the server side (the C client and the app ask, below). In v0.5.0.
 - [net-lan-public-addr] `-lan-public-addr IP`, off by default, gives players on public addresses the host's address and P2P port for a player who connected from a private address. In v0.5.0.
 - [client-lan-discover] `psnr_discover` in the C client broadcasts one UDP request and returns the LAN servers that answer; it finds only servers started with `-discover`. In v0.5.0.
 - [client-connect-policy] `psnr_set_connect_policy` in the C client registers one callback asked before each TCP connection the client opens, including relay legs; a refusal skips that address. In v0.6.0.
@@ -104,7 +104,7 @@ Merged into main. Releases v0.2.0 to v0.12.0 are tagged. Some lines name the rel
 - [docs-features] This features list, generated from one data file and checked in CI.
 - [docs-diagrams] Architecture and NAT lab diagrams in Mermaid.
 - [docs-markdown] Every doc in Markdown with one layout, and diagrams for deploy and Docker.
-- [docs-integration] A recomp developer guide covering ps3recomp and direct C integration, a required-tested minimal example, ownership/lifecycle and peer-transport checks; in v0.4.0.
+- [docs-integration] A recomp integration guide covering ps3recomp and direct C integration, a required-tested minimal example, ownership/lifecycle and peer-transport checks; in v0.4.0.
 - [repo-check] An offline CI guard for tracked root/top-level layout, local Markdown links/anchors and static workflow/Dependabot input paths; available in v0.4.0.
 - [docs-connecting] A page on the ways players connect, with Tailscale and ZeroTier links; neither overlay has been run.
 - [docs-readme] A rewritten README with an example from real runs, the features, the settings and credit to upstream.
