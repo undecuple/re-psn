@@ -93,6 +93,11 @@ type statsJSON struct {
 	TCPRefusals         refusalsJSON `json:"tcp_refusals"`
 
 	roomsFeed []byte // the /api/rooms body, encoded once per snapshot; built only with -public-rooms
+
+	// For /metrics only (metrics.go), not in the JSON: aggregates read under the same lock as the fields above.
+	started      time.Time
+	openConns    int // open TCP connections, players and relay legs
+	relayStreams int // relay streams from their offer to the end of their splice
 }
 
 // limitsJSON is what is in force; zero means no limit.
@@ -232,6 +237,10 @@ func (s *Server) snapshot() statsJSON {
 
 		RelayThrottledBytes: atomic.LoadUint64(&s.relayThrottled),
 		RelayDroppedBytes:   atomic.LoadUint64(&s.relayDropped),
+
+		started:      s.started,
+		openConns:    s.openConns,
+		relayStreams: len(s.live),
 	}
 	if ts := s.titleRules.Load(); ts != nil {
 		st.Limits.TitleRulesState = "loaded"
@@ -398,6 +407,9 @@ func (s *Server) HTTP() http.Handler {
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(s.statsView())
 	})
+	if s.metrics {
+		mux.HandleFunc("/metrics", s.serveMetrics)
+	}
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Content-Security-Policy", statusPolicy)

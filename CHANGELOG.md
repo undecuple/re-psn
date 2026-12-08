@@ -15,6 +15,14 @@ All notable changes to this project are documented here. The format follows
   `docs/side-service.md` now say what the code does: a failed name lookup keeps an older code, a refused or silent TCP
   connect leaves 0.
 
+- Server: `-metrics` (`RE_PSN_METRICS`, off by default, needs `-http`) serves `/metrics` in the Prometheus text format on the
+  status listener, behind `-http-token` exactly like `/api/stats`. It has gauges for open connections, players, verified
+  players, rooms (public and invite-only), relay streams and whether the relay is on, and counters for accepted connections,
+  TCP refusals by connection limit (refusals of connections not signed in are not counted), UDP drops by reason (these
+  include refused LAN DISCOVER requests and failed replies), and relay bytes carried, held back and dropped. Values are read
+  into the same snapshot as `/api/stats`; open connections and relay streams are the two that `/api/stats` does not report. The only labels are `visibility` and `reason`, from fixed lists: no online ID, address, room, title or token
+  appears in it. It is written with the standard library; the server still has no dependency. See docs/api.md#metrics.
+
 - App: the notes shown for a re-psn:// link (add, join elsewhere, refused) and after Use in Find on my network said
   "Nothing was saved or contacted", but the app may still contact the player's own saved servers it watches. They now
   say "Nothing was saved, and the link's server was not contacted" (or that server, or no server named in a refused

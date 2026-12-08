@@ -43,7 +43,7 @@ func main() {
 	addr := flag.String("addr", envStr("addr", ":36100"), "TCP and UDP address for game clients")
 	tcpAddr := flag.String("tcp-addr", envStr("tcp-addr", ""), "TCP address for game clients (default: -addr)")
 	udpAddr := flag.String("udp-addr", envStr("udp-addr", ""), "UDP address for game clients (default: -addr)")
-	httpAddr := flag.String("http", envStr("http", ""), "HTTP status page, /api/stats, /api/rooms (with -public-rooms) and /healthz, off unless set (for example 127.0.0.1:36101)")
+	httpAddr := flag.String("http", envStr("http", ""), "HTTP status page, /api/stats, /api/rooms (with -public-rooms), /metrics (with -metrics) and /healthz, off unless set (for example 127.0.0.1:36101)")
 	adminAddr := flag.String("admin", envStr("admin", ""), "EXPERIMENTAL admin API on this address, off unless set; needs -admin-read-token-file, and an address that is not loopback also needs -admin-tls-cert and -admin-tls-key (see docs/admin-api.md)")
 	adminRead := flag.String("admin-read-token-file", envStr("admin-read-token-file", ""), "file holding the admin read token (at least 32 characters, mode 0600); read again on SIGHUP")
 	adminWrite := flag.String("admin-write-token-file", envStr("admin-write-token-file", ""), "separate token file for admin actions (at least 32 characters, mode 0600); needs -admin-ban-file; read again on SIGHUP")
@@ -52,6 +52,7 @@ func main() {
 	adminKey := flag.String("admin-tls-key", envStr("admin-tls-key", ""), "private key file for the admin listener")
 	httpToken := flag.String("http-token", "", "require this token (Authorization: Bearer, or ?token=) on the status page; set it when -http is not on localhost")
 	publicRooms := toggle("public-rooms", false, "serve public rooms and their member online IDs without a token at /api/rooms (needs -http)")
+	metrics := toggle("metrics", false, "serve /metrics in the Prometheus text format on the -http listener, behind -http-token like /api/stats; aggregate counts only, no names, addresses, rooms or tokens (needs -http)")
 	maxRooms := num("max-rooms", 1000, "room limit across all titles")
 	playerRooms := num("max-player-rooms", 8, "rooms one player may be in at once (0 for no limit)")
 	relayIdle := num("relay-idle", int(defaultRelayIdle/time.Second), "close a relay stream after this many seconds with no bytes in either direction (0 for never; needs -relay)")
@@ -138,6 +139,9 @@ func main() {
 
 	if *publicRooms && *httpAddr == "" {
 		fatal(errors.New("-public-rooms needs -http"))
+	}
+	if *metrics && *httpAddr == "" {
+		fatal(errors.New("-metrics needs -http"))
 	}
 	scores, err := openStore(dbSet, dbFileSet)
 	if err != nil {
@@ -311,8 +315,9 @@ func main() {
 	if *httpAddr != "" {
 		s.httpToken = statusToken
 		s.publicRooms = *publicRooms
+		s.metrics = *metrics
 		s.statsCache = &snapshotCache{ttl: statusSnapshotTTL}
-		logger.Info("status page", "addr", *httpAddr, "token", statusToken != "", "public_rooms", *publicRooms)
+		logger.Info("status page", "addr", *httpAddr, "token", statusToken != "", "public_rooms", *publicRooms, "metrics", *metrics)
 		if *publicRooms && reachable(*httpAddr) {
 			logger.Warn("-public-rooms serves /api/rooms without a token: anyone who can reach the status page sees the server version, the client count and the online IDs of public-room members")
 		}

@@ -21,7 +21,7 @@
 <nav class="nfo" aria-label="About this page">
 <span class="k">project</span><span>re:psn by undecuple</span>
 <span class="k">version</span><span>0.14.0 (pre-release)</span>
-<span class="k">features</span><span>88, 50 available</span>
+<span class="k">features</span><span>88, 51 available</span>
 <span class="k">repository</span><span><a href="https://github.com/undecuple/re-psn">github.com/undecuple/re-psn</a></span>
 </nav>
 <nav class="quick" aria-label="Sections">
@@ -46,7 +46,7 @@
 <h2>Overview</h2>
 <p>re-psn answers the matchmaking and leaderboard calls of a statically recompiled PS3 game, for a group running its own server: a LAN, a VPN, or friends connecting to one person&#x27;s machine. The server keeps rooms and leaderboards and tells each player where the others are. Game traffic goes directly between players, and through the server only when two players cannot reach each other and the host has turned the relay on.</p>
 <p>It began as a fork of <a href="https://github.com/sp00nznet/psnr">psnr</a> by sp00nz: a Go server and a one-file C client, with no account of its own.</p>
-<p class="status-line">Version 0.14.0 (pre-release). 88 features: 50 available, 3 not yet verified, 17 partial, 9 planned, 8 later, 1 declined.</p>
+<p class="status-line">Version 0.14.0 (pre-release). 88 features: 51 available, 3 not yet verified, 17 partial, 9 planned, 7 later, 1 declined.</p>
 <p class="notice">Unofficial; not affiliated with Sony. No game files, keys or firmware are in the repository or needed from it. Play only games you own.</p>
 </section>
 <section id="features">
@@ -110,7 +110,7 @@
 <table class="stack feat">
 <thead><tr><th>Feature</th><th>Status</th><th>Since</th></tr></thead>
 <tbody>
-<tr id="f-metrics-endpoint"><td data-label="Feature"><strong>Metrics endpoint</strong> <code>metrics-endpoint</code><br><code>/metrics</code> in the Prometheus text format, off by default, with the status page&#x27;s token rules: connections, rooms, refusals, UDP probes and relay traffic. No names, addresses, room codes or tokens in any label.<br><span class="note">Not started. Needs the counters from net-guardrails first.</span></td><td data-label="Status"><span class="tag dim">later</span></td><td data-label="Since">not released</td></tr>
+<tr id="f-metrics-endpoint"><td data-label="Feature"><strong>Metrics endpoint</strong> <code>metrics-endpoint</code><br><code>-metrics</code> (<code>RE_PSN_METRICS</code>, off by default, needs <code>-http</code>) serves <code>/metrics</code> in the Prometheus text format on the status listener, behind <code>-http-token</code> exactly like <code>/api/stats</code>: open connections, players, verified players, rooms by visibility, relay streams, accepted connections, TCP refusals by connection limit (not the not-signed-in refusals) and UDP drops by reason (including refused LAN DISCOVER requests and failed replies), and relay bytes. Values are read into the same snapshot as <code>/api/stats</code>; open connections and relay streams have no <code>/api/stats</code> field. The only labels are <code>visibility</code> and <code>reason</code>, from fixed lists: no names, addresses, room IDs or codes, titles or tokens.<br><span class="note">Written with the standard library, no client library. The server counts no accepted UDP probes or relayed packets, so those are not metrics; verified players and UDP drops stand in. Not scraped by a real Prometheus in a recorded run.</span></td><td data-label="Status"><span class="tag ok">available</span></td><td data-label="Since">main</td></tr>
 <tr id="f-metrics-dashboard"><td data-label="Feature"><strong>Grafana dashboard and alerts</strong> <code>metrics-dashboard</code><br>Example Prometheus scrape config, alert rules and a Grafana dashboard in <code>deploy/</code>, written from the real metric names.<br><span class="note">After metrics-endpoint.</span></td><td data-label="Status"><span class="tag dim">later</span></td><td data-label="Since">not released</td></tr>
 </tbody>
 </table>
@@ -259,7 +259,7 @@
 <h2>Roadmap</h2>
 <p>The same list grouped by status. No dates are promised; <a href="https://github.com/undecuple/re-psn/blob/main/ROADMAP.md">ROADMAP.md</a> has the order and the scope.</p>
 <div class="cols">
-<div><h3>Done <span class="count">(70)</span></h3>
+<div><h3>Done <span class="count">(71)</span></h3>
 <ul>
 <li><a href="#f-rooms-basic">Rooms and search</a></li>
 <li><a href="#f-rooms-data">Room and member data</a></li>
@@ -272,6 +272,7 @@
 <li><a href="#f-limits-requests">Request and connection limits</a></li>
 <li><a href="#f-logs-levels">Log levels and formats</a></li>
 <li><a href="#f-status-page">Status page and /api/stats, with a token</a></li>
+<li><a href="#f-metrics-endpoint">Metrics endpoint</a></li>
 <li><a href="#f-proxy-support">PROXY protocol and trusted proxies</a></li>
 <li><a href="#f-deploy-examples">Settings file, service unit and Traefik example</a></li>
 <li><a href="#f-deploy-nginx-haproxy">nginx and HAProxy examples</a> <span class="tag unv">not yet verified</span></li>
@@ -344,9 +345,8 @@
 <li><a href="#f-app-colours">Custom colours</a></li>
 <li><a href="#f-ci-more">More CI checks</a></li>
 </ul></div>
-<div><h3>Later <span class="count">(8)</span></h3>
+<div><h3>Later <span class="count">(7)</span></h3>
 <ul>
-<li><a href="#f-metrics-endpoint">Metrics endpoint</a></li>
 <li><a href="#f-metrics-dashboard">Grafana dashboard and alerts</a></li>
 <li><a href="#f-store-postgres">PostgreSQL storage</a></li>
 <li><a href="#f-store-mariadb">MariaDB storage</a></li>
@@ -369,16 +369,17 @@
 </section>
 <section id="settings">
 <h2>Settings</h2>
-<p>Each of the 51 flags can also be set as a <code>RE_PSN_&lt;FLAG&gt;</code> variable. A flag on the command line wins, then the variable; a value that does not parse stops the server at start. It runs with no settings at all. <a href="https://github.com/undecuple/re-psn/blob/main/docs/running.md">docs/running.md</a> has the full text.</p>
+<p>Each of the 52 flags can also be set as a <code>RE_PSN_&lt;FLAG&gt;</code> variable. A flag on the command line wins, then the variable; a value that does not parse stops the server at start. It runs with no settings at all. <a href="https://github.com/undecuple/re-psn/blob/main/docs/running.md">docs/running.md</a> has the full text.</p>
 <table class="stack set">
 <thead><tr><th>Flag</th><th>Variable</th><th>Default</th><th>What it does</th></tr></thead>
 <tbody>
 <tr><td data-label="Flag"><code>-addr</code></td><td data-label="Variable"><code>RE_PSN_ADDR</code></td><td data-label="Default"><code>:36100</code></td><td data-label="What it does">TCP and UDP address for game clients</td></tr>
 <tr><td data-label="Flag"><code>-tcp-addr</code></td><td data-label="Variable"><code>RE_PSN_TCP_ADDR</code></td><td data-label="Default"><code>-addr</code></td><td data-label="What it does">TCP address for game clients, if different</td></tr>
 <tr><td data-label="Flag"><code>-udp-addr</code></td><td data-label="Variable"><code>RE_PSN_UDP_ADDR</code></td><td data-label="Default"><code>-addr</code></td><td data-label="What it does">UDP address for game clients, if different</td></tr>
-<tr><td data-label="Flag"><code>-http</code></td><td data-label="Variable"><code>RE_PSN_HTTP</code></td><td data-label="Default"><code>none (off)</code></td><td data-label="What it does">Status page, /api/stats, /api/rooms (with -public-rooms) and /healthz on this address, for example 127.0.0.1:36101</td></tr>
+<tr><td data-label="Flag"><code>-http</code></td><td data-label="Variable"><code>RE_PSN_HTTP</code></td><td data-label="Default"><code>none (off)</code></td><td data-label="What it does">Status page, /api/stats, /api/rooms (with -public-rooms), /metrics (with -metrics) and /healthz on this address, for example 127.0.0.1:36101</td></tr>
 <tr><td data-label="Flag"><code>-http-token</code></td><td data-label="Variable"><code>RE_PSN_HTTP_TOKEN</code></td><td data-label="Default"><code>none</code></td><td data-label="What it does">Token the status page requires (Authorization: Bearer, or ?token=)</td></tr>
 <tr><td data-label="Flag"><code>-public-rooms</code></td><td data-label="Variable"><code>RE_PSN_PUBLIC_ROOMS</code></td><td data-label="Default"><code>off</code></td><td data-label="What it does">Serve /api/rooms without a token, including public-room members&#x27; online IDs. Requires -http.</td></tr>
+<tr><td data-label="Flag"><code>-metrics</code></td><td data-label="Variable"><code>RE_PSN_METRICS</code></td><td data-label="Default"><code>off</code></td><td data-label="What it does">Serve /metrics in the Prometheus text format, behind -http-token like /api/stats: aggregate counts only, no names, addresses, rooms or tokens. Requires -http; not in v0.14.0</td></tr>
 <tr><td data-label="Flag"><code>-admin</code></td><td data-label="Variable"><code>RE_PSN_ADMIN</code></td><td data-label="Default"><code>none (off)</code></td><td data-label="What it does">**Experimental.** An admin API on its own address; needs -admin-read-token-file, and an address that is not loopback also needs -admin-tls-cert and -admin-tls-key (<a href="https://github.com/undecuple/re-psn/blob/main/docs/admin-api.md">admin-api.md</a>); not in v0.5.0</td></tr>
 <tr><td data-label="Flag"><code>-admin-read-token-file</code></td><td data-label="Variable"><code>RE_PSN_ADMIN_READ_TOKEN_FILE</code></td><td data-label="Default"><code>none</code></td><td data-label="What it does">File holding the admin read token (at least 32 characters, mode 0600), read again on SIGHUP; not in v0.5.0</td></tr>
 <tr><td data-label="Flag"><code>-admin-write-token-file</code></td><td data-label="Variable"><code>RE_PSN_ADMIN_WRITE_TOKEN_FILE</code></td><td data-label="Default"><code>none (actions off)</code></td><td data-label="What it does">Separate token file for moderation (mode 0600). Needs -admin-ban-file. Read again on SIGHUP.</td></tr>

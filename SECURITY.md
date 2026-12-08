@@ -52,7 +52,7 @@ See [docs/running.md](docs/running.md) for the flags.
   stream (TCP) is closed after `-relay-idle` seconds (default 600) with no bytes either way, and a write that a peer does
   not read is dropped after 30 seconds. Relay bytes are capped by `-relay-rate` (each stream direction and each player's
   relayed datagrams, 1 MiB/s by default) and `-relay-rate-total` (the whole relay, off by default).
-- `-http-token` protects the status page, `/api/stats` and `/healthz`, and `/api/rooms` unless `-public-rooms` is on.
+- `-http-token` protects the status page, `/api/stats`, `/metrics` (with `-metrics`) and `/healthz`, and `/api/rooms` unless `-public-rooms` is on.
 - A UDP probe or relayed datagram must come from the player's TCP address, so a stolen token or a forged source can't
   point other players' traffic at a third party. It can't stop someone who sends from the player's own address, and it
   refuses players whose UDP leaves from another address; `-udp-any-source` turns it off. See [docs/running.md](docs/running.md#udp-source-address).

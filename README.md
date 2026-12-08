@@ -77,7 +77,7 @@ More ways to install (container, install script, from source) are under [Install
 ## Coming soon
 
 Still planned: live friend presence and invites, private rooms, opt-in SQLite storage, deeper connection diagnostics,
-launch profiles, extra app themes, a metrics endpoint and signed releases. The optional
+launch profiles, extra app themes and signed releases (a Prometheus `/metrics` endpoint is on main, after v0.14.0). The optional
 [graphical client](docs/client-ui.md) (since v0.7.0), local trophy SDK and per-relay authenticated friend lists exist; these do not
 authenticate gameplay names. The [features list](docs/features.md) and [roadmap](ROADMAP.md) distinguish source work
 from released features.
@@ -435,9 +435,10 @@ Variables are upper case, with dashes as underscores. Defaults are those of `./r
 | `-addr` | `RE_PSN_ADDR` | `:36100` | TCP and UDP address for game clients |
 | `-tcp-addr` | `RE_PSN_TCP_ADDR` | `-addr` | TCP address for game clients, if different |
 | `-udp-addr` | `RE_PSN_UDP_ADDR` | `-addr` | UDP address for game clients, if different |
-| `-http` | `RE_PSN_HTTP` | none (off) | Status page, `/api/stats`, `/api/rooms` (with `-public-rooms`) and `/healthz` on this address, for example `127.0.0.1:36101` |
+| `-http` | `RE_PSN_HTTP` | none (off) | Status page, `/api/stats`, `/api/rooms` (with `-public-rooms`), `/metrics` (with `-metrics`) and `/healthz` on this address, for example `127.0.0.1:36101` |
 | `-http-token` | `RE_PSN_HTTP_TOKEN` | none | Token the status page requires (`Authorization: Bearer`, or `?token=`) |
 | `-public-rooms` | `RE_PSN_PUBLIC_ROOMS` | off | Serve `/api/rooms` without a token, including public-room members' online IDs. Requires `-http`. |
+| `-metrics` | `RE_PSN_METRICS` | off | Serve `/metrics` in the Prometheus text format, behind `-http-token` like `/api/stats`: aggregate counts only, no names, addresses, rooms or tokens. Requires `-http`; not in v0.14.0 |
 | `-admin` | `RE_PSN_ADMIN` | none (off) | **Experimental.** An admin API on its own address; needs `-admin-read-token-file`, and an address that is not loopback also needs `-admin-tls-cert` and `-admin-tls-key` ([admin-api.md](docs/admin-api.md)); not in v0.5.0 |
 | `-admin-read-token-file` | `RE_PSN_ADMIN_READ_TOKEN_FILE` | none | File holding the admin read token (at least 32 characters, mode 0600), read again on SIGHUP; not in v0.5.0 |
 | `-admin-write-token-file` | `RE_PSN_ADMIN_WRITE_TOKEN_FILE` | none (actions off) | Separate token file for moderation (mode 0600). Needs `-admin-ban-file`. Read again on SIGHUP. |
