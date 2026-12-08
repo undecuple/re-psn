@@ -62,6 +62,7 @@ Merged into main. Releases v0.2.0 to v0.14.0 are tagged. Some lines name the rel
 - [limits-requests] Limits on rooms, connections, request rate and room data size, each refusal logged.
 - [logs-levels] Log levels, text or JSON output, and an optional log file.
 - [status-page] A terminal-style status page and `/api/stats`, off unless `-http` is set, with an optional token. Main adds Rooms/Leaderboards tabs, System/Light/Dark and browser-local text size, spacing and custom colours; see docs/running.md.
+- [metrics-endpoint] `/metrics` for Prometheus with `-metrics`, off by default, behind the status token, with aggregate counts only and no personal data. On main only.
 - [status-games] `/api/stats` and the status page label rooms and leaderboards with the game's name and serials, from a small table embedded in the server; a game the table does not know keeps its communication ID. In v0.5.0.
 - [status-verified] Each public room reports how many members have a verified UDP probe, shown as `(N verified)`; this counts accepted probes, not who the players are. In v0.5.0.
 - [status-server-state] `/api/stats` reports the version, relay state, relay payload carried, limits in force and refused TCP connections, as aggregate counts with no address or player. In v0.5.0.
@@ -197,8 +198,7 @@ In about this order.
 - [store-postgres] PostgreSQL storage for hosts who bring their own database.
 - [store-mariadb] MariaDB storage for hosts who bring their own database.
 - [ha-multi] Several servers behind one address, kept on the back burner until one server is not enough.
-- [metrics-endpoint] A metrics endpoint for Prometheus, off by default, with no personal data in it.
-- [metrics-dashboard] A Grafana dashboard and alert rules built on that endpoint.
+- [metrics-dashboard] A Grafana dashboard and alert rules built on the `/metrics` endpoint.
 - [release-signing] Signed Windows binaries and signed checksums.
 - [net-upnp] Opening a player's P2P port on their router automatically.
 - [medius-multititle] Consider further Medius title/build profiles separately, with evidence for each.

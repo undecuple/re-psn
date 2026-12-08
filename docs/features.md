@@ -6,12 +6,12 @@ What re-psn does today and what is planned, one row per feature. Each status res
 
 | Status | Meaning | Features |
 |---|---|---|
-| available | merged, with a test or a recorded run | 50 |
+| available | merged, with a test or a recorded run | 51 |
 | not yet verified | merged, but nothing in the repository checks it | 3 |
 | partial | merged in part, or with known gaps | 17 |
 | in progress | an open pull request or branch | 0 |
 | planned | wanted and intended, not started | 9 |
-| later | after the planned items, or after a decision | 8 |
+| later | after the planned items, or after a decision | 7 |
 | declined | will not be done | 1 |
 | all | | 88 |
 
@@ -67,7 +67,7 @@ What re-psn does today and what is planned, one row per feature. Each status res
 
 | ID | Feature | Status | Since | Evidence | Note |
 |---|---|---|---|---|---|
-| `metrics-endpoint` | **Metrics endpoint**: `/metrics` in the Prometheus text format, off by default, with the status page's token rules: connections, rooms, refusals, UDP probes and relay traffic. No names, addresses, room codes or tokens in any label. | later |  |  | Not started. Needs the counters from net-guardrails first. |
+| `metrics-endpoint` | **Metrics endpoint**: `-metrics` (`RE_PSN_METRICS`, off by default, needs `-http`) serves `/metrics` in the Prometheus text format on the status listener, behind `-http-token` exactly like `/api/stats`: open connections, players, verified players, rooms by visibility, relay streams, accepted connections, TCP refusals by connection limit (not the not-signed-in refusals) and UDP drops by reason (including refused LAN DISCOVER requests and failed replies), and relay bytes. Values are read into the same snapshot as `/api/stats`; open connections and relay streams have no `/api/stats` field. The only labels are `visibility` and `reason`, from fixed lists: no names, addresses, room IDs or codes, titles or tokens. | available | main | [`server/metrics.go`](../server/metrics.go), [`TestMetricsOffByDefault`](../server/metrics_test.go), [`TestMetricsTokenLikeStats`](../server/metrics_test.go), [`TestMetricsMethodsAndHeaders`](../server/metrics_test.go), [`TestMetricsFormat`](../server/metrics_test.go), [`TestMetricsLabelsFromFixedLists`](../server/metrics_test.go), [`TestMetricsMatchStats`](../server/metrics_test.go), [`TestMetricsFlagAndVariable`](../server/metrics_test.go), [`TestMetricsRequiresStatusListener`](../server/metrics_test.go), [`docs/api.md`](api.md) | Written with the standard library, no client library. The server counts no accepted UDP probes or relayed packets, so those are not metrics; verified players and UDP drops stand in. Not scraped by a real Prometheus in a recorded run. |
 | `metrics-dashboard` | **Grafana dashboard and alerts**: Example Prometheus scrape config, alert rules and a Grafana dashboard in `deploy/`, written from the real metric names. | later |  |  | After metrics-endpoint. |
 
 ## Reverse proxy

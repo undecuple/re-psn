@@ -40,6 +40,7 @@ var newOnlyEnv = map[string]bool{
 	"trust-cf-connecting-ip": true,
 	"relay-rate":             true,
 	"relay-rate-total":       true,
+	"metrics":                true,
 }
 
 // lookupEnv returns the variable for flag and the name it came from:

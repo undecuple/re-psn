@@ -615,6 +615,7 @@ This is a separate listener, off unless `-http` names an address (for example
 | `/` | status page: rooms and leaderboards, refreshes every 5 s |
 | `/api/stats` | the same data as JSON, plus aggregate `udp_drops` counters; see [UDP guardrails](udp-guardrails.md#drop-counters) |
 | `/api/rooms` | public rooms as JSON when `-public-rooms` is on |
+| `/metrics` | aggregate counts in the Prometheus text format when `-metrics` is on; see [Metrics](#metrics) |
 | `/healthz` | data-free local TCP/UDP readiness: 200 when ready, 503 otherwise; GET/HEAD only |
 
 ### Public rooms
@@ -639,6 +640,39 @@ in that second gets the same bytes. Its size grows with rooms × members: with t
 8 rooms each) up to about 32,000 member names, a few hundred KB; with `-max-conns 0` or `-max-player-rooms 0` there is
 no bound. Other methods return 405 with `Allow: GET, HEAD`. The endpoint sets no cookies. The status listener
 has no request-rate limiter. Apply a request-rate limit at your reverse proxy if you publish the endpoint.
+
+### Metrics
+
+`-metrics` is off by default and needs `-http`. When it is on, `/metrics` answers `GET` and `HEAD` with
+`Content-Type: text/plain; version=0.0.4; charset=utf-8` (the Prometheus text exposition format) and
+`Cache-Control: no-store`; other methods get 405 with `Allow: GET, HEAD`. It is behind `-http-token` exactly as
+`/api/stats` is, and `-public-rooms` does not open it. When it is off, `/metrics` behaves like an unknown path and returns 404
+after the usual token check. Values are read into the same one-second snapshot as `/api/stats`, so a value both report is
+the same in both; two metrics, `re_psn_connections_open` and `re_psn_relay_streams`, have no `/api/stats` field.
+
+Every family has `# HELP` and `# TYPE` lines. Counters count since start and reset when the server restarts. Labels take
+only the fixed values listed here; no online ID, address, room ID or code, title, communication ID or token is ever a label
+or a value.
+
+| Metric | Type | Labels | Same as in `/api/stats` |
+|---|---|---|---|
+| `re_psn_start_time_seconds` | gauge | | when the server started (Unix seconds); `uptime` is the same as a duration |
+| `re_psn_relay_enabled` | gauge | | `relay` as 1 or 0 |
+| `re_psn_connections_open` | gauge | | open TCP connections on the game port, players and relay legs (what `-max-conns` limits; not in `/api/stats`) |
+| `re_psn_players` | gauge | | `clients` |
+| `re_psn_players_udp_verified` | gauge | | `verified_players` |
+| `re_psn_rooms` | gauge | `visibility`: `public`, `invite_only` | the length of `rooms`; `unlisted_rooms` |
+| `re_psn_relay_streams` | gauge | | relay streams from their offer to the end of their splice (not in `/api/stats`) |
+| `re_psn_connections_accepted_total` | counter | | `connections_total` |
+| `re_psn_tcp_refusals_total` | counter | `reason`: `max_conns`, `max_conns_per_addr`, `max_req_rate` | `tcp_refusals`: `conns`, `conns_per_addr`, `req_rate`. Connections refused under `-require-pass connect` for too many not signed in, from a banned address, or without a required PROXY header are not counted: the server keeps no count of them |
+| `re_psn_udp_drops_total` | counter | `reason`: `rate_limit`, `source_capacity`, `malformed`, `unauthorized`, `source_mismatch`, `relay_disabled`, `write_error`, `discover_refused`, `relay_no_pass`, `relay_rate` | `udp_drops`, field by field (see [UDP guardrails](udp-guardrails.md#drop-counters)). Not only dropped probes and relay packets: `discover_refused` counts LAN DISCOVER requests refused, and `write_error` counts probe replies, DISCOVER replies and relay forwards whose write failed |
+| `re_psn_relay_bytes_total` | counter | | `relay_bytes` |
+| `re_psn_relay_throttled_bytes_total` | counter | | `relay_throttled_bytes` |
+| `re_psn_relay_dropped_bytes_total` | counter | | `relay_dropped_bytes` |
+
+The server keeps no count of accepted UDP probes or of relayed packets, so neither is a metric: `re_psn_players_udp_verified`
+counts players with an accepted probe, and `re_psn_udp_drops_total` counts the datagrams that were dropped or refused and the
+replies and forwards whose write failed, by reason. A later version may add families; a scraper ignores ones it does not know.
 
 ### Server state
 

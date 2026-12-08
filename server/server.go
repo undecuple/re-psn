@@ -73,6 +73,7 @@ type Server struct {
 
 	httpToken   string // -http-token: required by the status page when set (api.go)
 	publicRooms bool   // -public-rooms: serve /api/rooms without a token (api.go)
+	metrics     bool   // -metrics: serve /metrics on the -http listener, behind its token (metrics.go)
 
 	lifeMu   sync.Mutex
 	tcp      net.Listener

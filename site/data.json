@@ -4,12 +4,12 @@
  "repository": "https://github.com/undecuple/re-psn",
  "go": "1.22",
  "status_counts": {
-  "available": 50,
+  "available": 51,
   "unverified": 3,
   "partial": 17,
   "in-progress": 0,
   "planned": 9,
-  "later": 8,
+  "later": 7,
   "declined": 1
  },
  "features": [
@@ -161,13 +161,13 @@
    "id": "metrics-endpoint",
    "area": "Metrics",
    "feature": "Metrics endpoint",
-   "detail": "`/metrics` in the Prometheus text format, off by default, with the status page's token rules: connections, rooms, refusals, UDP probes and relay traffic. No names, addresses, room codes or tokens in any label.",
-   "status": "later",
-   "since": "",
-   "evidence": "",
-   "note": "Not started. Needs the counters from net-guardrails first.",
-   "status_label": "later",
-   "status_class": "dim"
+   "detail": "`-metrics` (`RE_PSN_METRICS`, off by default, needs `-http`) serves `/metrics` in the Prometheus text format on the status listener, behind `-http-token` exactly like `/api/stats`: open connections, players, verified players, rooms by visibility, relay streams, accepted connections, TCP refusals by connection limit (not the not-signed-in refusals) and UDP drops by reason (including refused LAN DISCOVER requests and failed replies), and relay bytes. Values are read into the same snapshot as `/api/stats`; open connections and relay streams have no `/api/stats` field. The only labels are `visibility` and `reason`, from fixed lists: no names, addresses, room IDs or codes, titles or tokens.",
+   "status": "available",
+   "since": "main",
+   "evidence": "server/metrics.go, TestMetricsOffByDefault, TestMetricsTokenLikeStats, TestMetricsMethodsAndHeaders, TestMetricsFormat, TestMetricsLabelsFromFixedLists, TestMetricsMatchStats, TestMetricsFlagAndVariable, TestMetricsRequiresStatusListener, docs/api.md",
+   "note": "Written with the standard library, no client library. The server counts no accepted UDP probes or relayed packets, so those are not metrics; verified players and UDP drops stand in. Not scraped by a real Prometheus in a recorded run.",
+   "status_label": "available",
+   "status_class": "ok"
   },
   {
    "id": "metrics-dashboard",
@@ -1083,6 +1083,7 @@
    "limits-requests",
    "logs-levels",
    "status-page",
+   "metrics-endpoint",
    "proxy-support",
    "deploy-examples",
    "deploy-nginx-haproxy",
@@ -1156,7 +1157,6 @@
    "ci-more"
   ],
   "Later": [
-   "metrics-endpoint",
    "metrics-dashboard",
    "store-postgres",
    "store-mariadb",
@@ -1192,7 +1192,7 @@
    "flag": "-http",
    "variable": "RE_PSN_HTTP",
    "default": "none (off)",
-   "description": "Status page, /api/stats, /api/rooms (with -public-rooms) and /healthz on this address, for example 127.0.0.1:36101"
+   "description": "Status page, /api/stats, /api/rooms (with -public-rooms), /metrics (with -metrics) and /healthz on this address, for example 127.0.0.1:36101"
   },
   {
    "flag": "-http-token",
@@ -1205,6 +1205,12 @@
    "variable": "RE_PSN_PUBLIC_ROOMS",
    "default": "off",
    "description": "Serve /api/rooms without a token, including public-room members' online IDs. Requires -http."
+  },
+  {
+   "flag": "-metrics",
+   "variable": "RE_PSN_METRICS",
+   "default": "off",
+   "description": "Serve /metrics in the Prometheus text format, behind -http-token like /api/stats: aggregate counts only, no names, addresses, rooms or tokens. Requires -http; not in v0.14.0"
   },
   {
    "flag": "-admin",

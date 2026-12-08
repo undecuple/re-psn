@@ -25,7 +25,7 @@ if grep -n '^#\?PSNR_[A-Z0-9_]*=' "$example" >&2; then
   echo "deploy/re-psn.env.example has a PSNR_ setting line: old names belong in the deprecated-names comment only" >&2; exit 1
 fi
 old="$(sed -n '/^# --- deprecated names ---$/,/^# --- end of deprecated names ---$/p' "$example" | grep '^#   ' | grep -o 'PSNR_[A-Z0-9_]\+' | sort -u || true)"
-newonly="TRUST_CF_CONNECTING_IP RELAY_RATE RELAY_RATE_TOTAL"
+newonly="TRUST_CF_CONNECTING_IP RELAY_RATE RELAY_RATE_TOTAL METRICS"
 wantold="$(echo "$suffixes" | grep -vxF -f <(tr ' ' '\n' <<<"$newonly") | sed 's/^/PSNR_/')"
 if [ "$old" != "$wantold" ]; then
   echo "the deprecated names in deploy/re-psn.env.example and the server's flags differ:" >&2

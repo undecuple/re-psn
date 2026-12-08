@@ -48,9 +48,10 @@ docker compose -f docker/docker-compose.yml up -d
 |---|---|---|
 | `-addr` | `:36100` | TCP and UDP address for game clients |
 | `-tcp-addr`, `-udp-addr` | `-addr` | Give TCP or UDP its own address (a different port, or one interface). Unset, each takes `-addr`. |
-| `-http` | none (off) | Status page, `/api/stats`, `/api/rooms` (with `-public-rooms`) and `/healthz` on this address, for example `127.0.0.1:36101`. Unset or empty, none of them is served. |
+| `-http` | none (off) | Status page, `/api/stats`, `/api/rooms` (with `-public-rooms`), `/metrics` (with `-metrics`) and `/healthz` on this address, for example `127.0.0.1:36101`. Unset or empty, none of them is served. |
 | `-http-token` | none | Require this token on the status page, as `Authorization: Bearer <token>` or `?token=<token>`. Set it whenever `-http` is not on localhost; the server logs a warning if it is not. |
 | `-public-rooms` | off | Serve `/api/rooms` without a token (`RE_PSN_PUBLIC_ROOMS=true`). Requires `-http`. Anyone who can reach it sees the online IDs of public-room members. |
+| `-metrics` | off | Serve `/metrics` in the Prometheus text format (`RE_PSN_METRICS=true`) on the `-http` listener, behind `-http-token` exactly like `/api/stats`. Requires `-http`. Aggregate counts only; see [Metrics](#metrics). Not in v0.14.0. |
 | `-trusted-proxies` | none | Reverse proxies allowed to name the real client: CIDRs or addresses, comma-separated. See [Behind a reverse proxy](#behind-a-reverse-proxy). |
 | `-trust-cf-connecting-ip` | off | Prefer `CF-Connecting-IP` from a trusted proxy in status-page logs (`RE_PSN_TRUST_CF_CONNECTING_IP=true`). With no trusted proxies configured, it has no effect and startup logs a warning. |
 | `-proxy-protocol` | off | Require a PROXY protocol v1 or v2 header on the game TCP port from a trusted proxy. Needs `-trusted-proxies`. |
@@ -152,6 +153,22 @@ The response contains `version`, `clients` and `rooms`. Each room contains `id`,
 They are display only, never logged and never sent to games. Leaderboards show names without them. Successful responses carry `Cache-Control: public, max-age=1`.
 Set a request-rate limit at your reverse proxy if you publish the feed. The status listener has no request-rate limiter.
 See [Public rooms](api.md#public-rooms) for the HTTP contract.
+
+### Metrics
+
+`-metrics` (or `RE_PSN_METRICS=true`) adds `/metrics` to the status listener, in the Prometheus text format, for a
+Prometheus server or any scraper that reads it. It is off by default, and the server refuses to start if you enable it
+without `-http`. It follows the same token rule as `/api/stats`: with `-http-token` set, a scrape must send
+`Authorization: Bearer <token>` (in Prometheus, `authorization: { credentials: ... }` or `credentials_file`), and
+`-public-rooms` does not open it. Without `-metrics`, `/metrics` answers 404 after the usual token check.
+
+It carries aggregate counts only: open connections, players, rooms (public and invite-only), relay streams, TCP refusals
+by a connection limit (not those for connections not signed in), UDP drops (with refused LAN DISCOVER requests and failed
+replies) and relay bytes. No online ID, address, room ID or code, title, communication ID or token appears in it, as a
+value or as a label; the only labels are `visibility` and `reason`, from fixed lists. Every value is read into the same
+one-second snapshot as `/api/stats`, so a value both report agrees; open connections and relay streams are not in
+`/api/stats`. Counters reset when the server restarts;
+`re_psn_start_time_seconds` says when that was. [Metrics](api.md#metrics) lists every metric.
 
 ## UDP source address
 
