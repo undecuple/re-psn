@@ -223,6 +223,36 @@ func (s *Server) actionRequest(w http.ResponseWriter, r *http.Request) error {
 		if err := s.findLAN(r.Context(), q.Port); err != nil {
 			return err
 		}
+	case "/api/doctor":
+		// One explicit run of the connection doctor against the saved game server, only when the person presses its button.
+		// The answer goes to the page and is not kept. The title is the Play page's title ID; without one, the saved games'
+		// title ID for this server is used when they agree on one, else the server's default rules.
+		if err := s.role(false); err != nil {
+			return err
+		}
+		var q struct {
+			Title string `json:"title"`
+		}
+		if err := decode(r, &q); err != nil {
+			return err
+		}
+		if q.Title != "" && !validDoctorTitle(q.Title) {
+			return errors.New("The title communication ID must be 1 to 12 letters, digits, - or _")
+		}
+		s.mu.Lock()
+		server, statusURL := s.file.Settings.Server, s.file.Settings.StatusURL
+		s.mu.Unlock()
+		if server == "" {
+			return errors.New("Save a game server address first; the doctor checks the game server, not a status URL")
+		}
+		title := q.Title
+		if title == "" {
+			title = s.games.titleFor(server, statusURL)
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 16*time.Second)
+		defer cancel()
+		writeJSON(w, s.runDoctor(ctx, server, title))
+		return nil
 	case "/api/shutdown":
 		if err := decode(r, &struct{}{}); err != nil {
 			return err

@@ -625,6 +625,76 @@ test('the LAN search handler does not fall into another route', () => {
   assert.doesNotMatch(go.slice(start, next), /host\.Stop|s\.cancel\(\)/);
   assert.equal([...go.matchAll(/case "\/api\/shutdown":/g)].length, 1);
 });
+test('doctorWord words each result with a glyph and treats an unknown one as could not tell, never OK', () => {
+  assert.deepEqual(ui.doctorWord('pass'), ['✓ OK', 'tone-good']);
+  assert.deepEqual(ui.doctorWord('warn'), ['! Check', 'tone-warn']);
+  assert.deepEqual(ui.doctorWord('fail'), ['✕ Problem', 'tone-alert']);
+  assert.deepEqual(ui.doctorWord('unknown'), ['? Could not tell', '']);
+  assert.deepEqual(ui.doctorWord('skipped'), ['– Not tried', '']);
+  for (const odd of ['', 'ok', 'toString', '__proto__', undefined, null]) assert.deepEqual(ui.doctorWord(odd), ui.doctorWord('unknown'));
+  for (const r of ['pass', 'warn', 'fail', 'unknown', 'skipped']) assert.match(ui.doctorWord(r)[0], /^\S+ \w/, 'a glyph and a word, not colour alone');
+});
+test('doctorSteps cleans and bounds what it shows and keeps the order', () => {
+  assert.deepEqual(ui.doctorSteps(null), []); assert.deepEqual(ui.doctorSteps({steps: 'x'}), []);
+  const steps = ui.doctorSteps({steps: [
+    {title: 'Server address', result: 'pass', detail: 'ok‮', advice: []},
+    {title: 'UDP probe', result: 'bogus', detail: 'x'.repeat(5000), advice: ['a', '', 'b\u0007', 7]},
+    null, {result: 'pass'},
+    ...Array.from({length: 10}, (_, i) => ({title: 'extra ' + i, result: 'pass', detail: '', advice: null}))
+  ]});
+  assert.equal(steps[0].title, 'Server address'); assert.equal(steps[0].detail, 'ok'); assert.equal(steps[0].result, 'pass');
+  assert.equal(steps[1].result, 'unknown'); assert.equal(steps[1].detail.length, 1200); assert.deepEqual(steps[1].advice, ['a', 'b', '7']);
+  assert.ok(steps.length <= 8); assert.deepEqual(steps[2].advice, []);
+});
+test('doctorNote says what will be checked, that it runs, its summary, or why it could not run', () => {
+  assert.match(ui.doctorNote(null, false, ''), /Save a game server address first/);
+  assert.match(ui.doctorNote(null, false, 'play.example.org:36100'), /Not run yet.*play\.example\.org:36100/);
+  assert.match(ui.doctorNote(null, true, 'play.example.org:36100'), /Checking play\.example\.org:36100.*15 seconds/);
+  assert.equal(ui.doctorNote({summary: 'Found a problem at "UDP probe".'}, false, 'a:1'), 'Found a problem at "UDP probe".');
+  assert.equal(ui.doctorNote({error: 'Another app action is still running'}, false, 'a:1'), 'Another app action is still running');
+});
+test('the doctor is a known POST route and nothing else under that prefix is reachable', async () => {
+  const calls = [], api = ui.makeAPI(token, async (url, options) => {calls.push([url, options.method, options.body]); return json({steps: []});});
+  await api.post('/api/doctor', {title: 'NPWR00860_00'});
+  assert.deepEqual(calls, [['/api/doctor', 'POST', '{"title":"NPWR00860_00"}']]);
+  for (const other of ['/api/doctor/', '/api/doctor?x=1', '/api/doctor/run', '/api/doctors']) await assert.rejects(api.post(other, {}), /Unsupported/);
+  assert.equal(calls.length, 1);
+});
+test('the doctor runs only from its button, is never polled or loaded with the state, and sends no address of its own', () => {
+  const js = fs.readFileSync(path.join(__dirname, '../app/internal/webui/assets/app.js'), 'utf8');
+  assert.equal([...js.matchAll(/api\.post\('\/api\/doctor'/g)].length, 1);
+  assert.match(js, /api\.post\('\/api\/doctor', \{title: \$\('play-title-id'\)\.value\.trim\(\)\}\)/, 'the request holds only the Play title ID: the server reads the saved address');
+  assert.equal([...js.matchAll(/runDoctor\b/g)].length, 2); // its definition and the button handler
+  assert.match(js, /\$\('doctor-run'\)\.addEventListener\('click', \(\) => \{ if \(doctorRunning[^\n]*action\(runDoctor, null\)/);
+  assert.doesNotMatch(js, /setInterval\([^)]*[dD]octor/);
+  const read = js.slice(js.indexOf('async function readState'), js.indexOf('function friendAction'));
+  assert.doesNotMatch(read, /[dD]octor/);
+  assert.match(js, /\$\('doctor-run'\)\.disabled = blocked \|\| !state\.settings\.server/);
+  const render = js.slice(js.indexOf('function renderDoctor'), js.indexOf('const NEXT_STEP'));
+  assert.match(render, /doctorServer !== server\) doctor = null/, 'an answer for another server is dropped');
+  assert.doesNotMatch(render, /api\.|fetch\(/);
+});
+test('the doctor markup sits on the Play page with real buttons, a labelled report and status roles', () => {
+  const root = path.join(__dirname, '../app/internal/webui/assets'), html = fs.readFileSync(path.join(root, 'index.html'), 'utf8'), css = fs.readFileSync(path.join(root, 'app.css'), 'utf8');
+  for (const id of ['doctor-panel', 'doctor-title', 'doctor-run', 'doctor-status', 'doctor-list', 'doctor-report-box', 'doctor-report', 'doctor-copy', 'doctor-copy-note']) assert.match(html, new RegExp('id="' + id + '"'));
+  assert.match(html, /<button type="button" id="doctor-run" data-mutates>Run connection doctor<\/button>/);
+  assert.match(html, /<button type="button" id="doctor-copy">Copy report<\/button>/);
+  assert.match(html, /<label>Report to copy when asking for help<textarea id="doctor-report" readonly/);
+  assert.match(html, /id="doctor-status" role="status" aria-live="polite"/); assert.match(html, /id="doctor-copy-note" role="status"/);
+  assert.match(html, /id="doctor-report-box" hidden/);
+  const play = html.indexOf('id="page-play"'), panel = html.indexOf('id="doctor-panel"'), lan = html.indexOf('id="lan-panel"');
+  assert.ok(play > 0 && play < panel && panel < lan);
+  assert.match(css, /#doctor-report\{[^}]*width:100%[^}]*min-width:0/); assert.match(css, /\.doctor-step p\{[^}]*overflow-wrap:anywhere/);
+});
+test('the doctor route sits in its own case, reads only the saved server and checks the title it is sent', () => {
+  const go = fs.readFileSync(path.join(__dirname, '../app/internal/webui/actions.go'), 'utf8');
+  const start = go.indexOf('case "/api/doctor":'), next = go.indexOf('case "/api/shutdown":');
+  assert.ok(start > 0 && next > start);
+  const body = go.slice(start, next);
+  assert.match(body, /s\.role\(false\)/); assert.match(body, /decode\(r, &q\)/); assert.match(body, /Title string `json:"title"`/); assert.match(body, /validDoctorTitle\(q\.Title\)/); assert.match(body, /s\.file\.Settings\.Server/);
+  assert.match(body, /s\.games\.titleFor\(server, statusURL\)/); assert.doesNotMatch(body, /Server *string `json/);
+  assert.doesNotMatch(body, /host\.Stop|s\.cancel\(\)|config\.Save/);
+});
 test('Home is the first page, every nav button has its page, and the status words carry a glyph', () => {
   const root = path.join(__dirname, '../app/internal/webui/assets'), html = fs.readFileSync(path.join(root, 'index.html'), 'utf8'), js = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
   const nav = [...html.matchAll(/<button[^>]* data-page="([a-z]+)"[^>]*>/g)].map(m => m[1]);

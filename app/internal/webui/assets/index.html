@@ -96,6 +96,13 @@
           </form>
           <div id="play-copy" class="actions" hidden><label>Game server address<input id="play-copy-text" readonly maxlength="255" autocomplete="off"></label><button type="button" id="play-copy-btn">Copy address</button><span class="muted" id="play-copy-note" role="status"></span></div>
           <div id="play-hints" class="muted" hidden><p>This check failed. These are things to look at, not a diagnosis. It may be that:</p><ul id="play-hints-list"></ul></div>
+          <div class="panel" id="doctor-panel" aria-labelledby="doctor-title"><h2 id="doctor-title">Connection doctor</h2>
+            <p class="muted">If your game cannot connect, this checks the saved game server step by step and says what to try. It contacts only that server: one name lookup, one game connection and a few small UDP messages. Many servers run with their relay off, so players must reach each other directly; the doctor shows what may stop that. It checks for the title communication ID under Protocol filters, or for your saved game on this server; without one it checks the server's default rules, and a game may have its own.</p>
+            <div class="actions"><button type="button" id="doctor-run" data-mutates>Run connection doctor</button></div>
+            <p class="muted" id="doctor-status" role="status" aria-live="polite"></p>
+            <ol class="doctor-list" id="doctor-list" aria-label="Connection doctor results"></ol>
+            <div id="doctor-report-box" hidden><label>Report to copy when asking for help<textarea id="doctor-report" readonly rows="10" spellcheck="false"></textarea></label><div class="actions"><button type="button" id="doctor-copy">Copy report</button><span class="muted" id="doctor-copy-note" role="status"></span></div><p class="muted">The report holds no passwords, tokens or keys and no other player's name. This computer's public address is shortened in it, and so is the game server's when it is this computer's own. It keeps the game server's address and this computer's local network and VPN addresses in full: check it before you post it publicly.</p></div>
+          </div>
           <div class="panel" id="lan-panel" aria-labelledby="lan-title"><h2 id="lan-title">Find on your network</h2>
             <p class="muted">Looks for servers on the same local network that have discovery turned on. It sends one small broadcast message and listens for about two seconds. Nothing is saved or checked, and it does not cross a router.</p>
             <div class="actions"><button type="button" id="lan-find" data-mutates>Find on my network (broadcasts to this subnet)</button></div>

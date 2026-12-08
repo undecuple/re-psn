@@ -87,6 +87,24 @@ func (st *gameStore) find(name string) (games.Entry, bool) {
 	return games.Entry{}, false
 }
 
+// titleFor is the title communication ID of the saved games that play on this server, or "" when none has one or they
+// name different ones (the doctor then cannot tell which game is meant).
+func (st *gameStore) titleFor(server, statusURL string) string {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	key, title := servers.Key(servers.Normalize(servers.Entry{Server: server, StatusURL: statusURL})), ""
+	for _, e := range st.list.Entries {
+		if e.TitleID == "" || games.ServerKey(e) != key {
+			continue
+		}
+		if title != "" && title != e.TitleID {
+			return ""
+		}
+		title = e.TitleID
+	}
+	return title
+}
+
 // uses reports whether any game uses the saved server with this key.
 func (st *gameStore) uses(key string) bool {
 	st.mu.Lock()

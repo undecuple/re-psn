@@ -62,6 +62,44 @@ nothing is saved or contacted until you press **Save & check server**. The port 
 port, else the saved server's, else 36100. The list is kept only in the app's memory, is dropped when you save settings or use a saved
 server, and is never refreshed on its own. A second press while a search runs is refused.
 
+### Connection doctor
+
+The Play page has a **Connection doctor** panel for a game that cannot connect. **Run connection doctor** checks the
+saved game server (not the unsaved box, and never the status URL) and shows a checklist. Each line has a word and a
+sign, not only a colour: OK, Check, Problem, Could not tell or Not tried. A line that fails or looks risky says what to
+try. A run takes up to about 15 seconds; it is never repeated on its own, and the answer is kept only in the page and
+dropped when the saved server changes.
+
+A server can have its own rules for each game, such as whether it relays. So the doctor says hello under a title
+communication ID: the one under **Protocol filters** on the Play page (as **Check** does), else the one your saved games
+give for this server when they name a single one. Without a title ID it uses a made-up one, so the server applies its
+default rules; the UDP probe and Server relay lines then say so, because your game may get other rules. A title ID
+that is not 1 to 12 letters, digits, `-` or `_` is refused.
+
+| Step | What the app does | What it can say |
+|---|---|---|
+| Server address | looks up the name (IPv4 is needed) | not found, no answer in time, only IPv6, or the addresses found |
+| Game port (TCP) | connects and says hello under a throwaway name and the title ID above, as Check does | refused (wrong port or server not running), no answer in time (a firewall may be blocking), or not a re-psn server |
+| UDP probe | sends a few UDP probes ([protocol](protocol.md#92-probe)) from a socket of its own to the same port, and takes a reply only from the server's address and that port | answered, or no answer; with no answer it lists the likely causes (this computer's firewall, a network that blocks UDP, the server's UDP port, direct connections turned off for the game on the server, or UDP leaving from another address than the game connection, as on some VPNs) because it cannot tell which |
+| Address the server sees | compares the address the server reports with this computer's own addresses | no router in between, a server on the local network, behind a router (NAT), or an address in 100.64.0.0/10 (carrier-grade NAT or a VPN overlay) |
+| UDP port kept | compares the port the server saw with the one the probe left from | kept or changed. One server cannot show whether a router gives each other player a new port (symmetric NAT), so the doctor says so instead of guessing |
+| Server relay | reads the relay flag the server sends after hello | on, or off (players must reach each other directly), for the title ID used or for the server's default rules |
+
+The advice is generic: allow the app and the game through the firewall, forward the game's UDP port (3658 unless the
+game is set to another) on the router, look up the router's internet (WAN) address to spot carrier-grade NAT at home,
+where port forwarding does not work, check the address with the server operator, or ask the operator whether the relay
+can be on. The doctor cannot test a connection to another player, and it does not sign in, so on a server that wants a
+sign-in pass the UDP line says it could not tell.
+
+**Copy report** copies a plain-text report of the same checklist for asking for help. It holds the app version, the time,
+the game server address, the title ID checked (or that none was) and the results. It holds no passwords, tokens or keys
+and no other player's name, and this computer's public address is cut to its first two numbers (such as `198.51.x.x`). When the game server is this
+computer's own public address (a server you run at home), its address is cut the same way and its name is withheld. The
+report keeps in full the game server's address and name and the addresses the name points to, and this computer's local
+network, link-local and 100.64.0.0/10 (VPN or carrier-grade NAT) addresses; it says so at the end. Check it before you
+post it publicly.
+If the browser blocks copying, the report is selected for Ctrl+C.
+
 **Refresh local view** reads the local controller/profile state. It does not automatically check the remote game
 server or refresh a friend relay. Those network actions have their own explicit controls.
 

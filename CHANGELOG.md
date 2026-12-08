@@ -20,6 +20,11 @@ All notable changes to this project are documented here. The format follows
 - App: the Go client can send GET_CAPS (`Conn.Caps`) and reads notices; a check that uses a game connection now asks for
   them, and the Play page shows the server's current notice as a banner. A check that reads a working status URL opens no
   game connection, so it shows no notice.
+- App: the Play page has a connection doctor. It checks the saved game server step by step (name, TCP game port, UDP
+  probe, the address the server sees, whether the router kept the UDP port, and the server's relay) under the game's
+  title ID when the Play page or a saved game gives one, else under the server's default rules (and says so), says what
+  to try for each problem, says "could not tell" where the data is not enough, and gives a plain-text report to copy
+  when asking for help.
 
 ## [0.13.0] - 2026-12-08
 
