@@ -6,6 +6,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+- Docs: the README, `docker/README.md`, the roadmap and the protocol page name 0.15.0 as the newest release and its image
+  (the README's "newest" line still named the 0.11.0 image); the roadmap and features list say the metrics endpoint,
+  score-file backup steps and custom colours are first in 0.15.0 instead of on main. The add-link text in `app/README.md`
+  and `docs/client-ui.md` now matches the join link's (starting the app still refreshes the servers you chose to watch),
+  and `docs/sdk-guide.md` says `psnr_connect_error()` can keep an earlier code after a failed name lookup, while a refused
+  or silent TCP connect leaves 0, rather than that it can be stale after a DNS or TCP failure.
+
 ## [0.15.0] - 2026-12-08
 
 Summary: The desktop app can start your game. Save a program for a game in the Games panel and Play starts it with the server, title and room in its environment (`PSNR_SERVER`, `PSNR_TITLE`, `PSNR_ROOM`), after showing the program and its arguments and asking you to confirm; a link can preselect a room but never start anything. C games read those three values with the new `psnr_env_server`, `psnr_env_title` and `psnr_env_room`. A per-game option allows a program on a shared drive or folder that other users can change, with that risk stated. Also new: custom colours in the app with a contrast warning, an opt-in Prometheus `/metrics` page on the server, and a guide to writing your own runtime adapter. A `games.json` with a program is version 3, which older app builds refuse as unreadable.

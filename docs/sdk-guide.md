@@ -4137,7 +4137,7 @@ int main(void)
 The library has no logging and no function that turns a code into text. You log, per connection:
 
 - the `psnr_connect` result, and `psnr_connect_error()` when it is `NULL` (only the last HELLO diagnostic; it is
-  process-global and can be stale after a DNS or TCP failure);
+  process-global, a failed name lookup can leave an earlier code, and a refused or silent TCP connect leaves 0);
 - `user_id` and the public address the server saw (the `out_public_ip` of connect);
 - `psnr_relay_available`, the GET_CAPS bits and version, and `psnr_pass_hint`;
 - when `psnr_poll` returns -1: `psnr_dead_reason` and `psnr_last_os_error`;

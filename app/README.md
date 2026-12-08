@@ -212,7 +212,8 @@ re-psn://add?server=play.example.org&port=36100&name=Friends
 Clicking it starts the app, or the one already running, with the **Add server** form on Play filled in and focused. In a
 Host only workspace, or on first run before you choose a workspace, the app only says that Saved servers are on the Play
 page; choose Play or Both and open the link again. No server or setting is saved, and nothing contacts the link's
-server, until you press **Add server**; **Cancel** clears the form. The same works from a
+server, until you press **Add server**. Starting the app still does its usual refresh of the servers you chose to watch.
+**Cancel** clears the form. The same works from a
 terminal:
 
 ```sh
