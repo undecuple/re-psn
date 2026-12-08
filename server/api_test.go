@@ -152,7 +152,7 @@ func TestPublicRoomsFields(t *testing.T) {
 	private := &client{onlineID: "private-member"}
 	s.clients[1], s.clients[2], s.clients[3] = alice, bob, private
 	s.rooms[12] = &room{id: 12, commID: "NPWR00001_00", max: 4, members: []*member{{c: bob}}, created: now}
-	s.rooms[9] = &room{id: 9, commID: alice.commID, max: 8, members: []*member{{c: alice}, {c: bob}}, created: now}
+	s.rooms[9] = &room{id: 9, commID: alice.commID, max: 8, members: []*member{{c: alice}, {c: bob}}, created: now, compatKey: "b7-3f9a"}
 	s.rooms[4] = &room{id: 4, commID: "NPWR00001_00", max: 4, members: []*member{{c: private}}, created: now, code: "ABC23456"}
 	h := s.HTTP()
 	read := func(path string, dst any) {
@@ -184,12 +184,13 @@ func TestPublicRoomsFields(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(publicRooms) != 2 || len(statsRooms) != 2 || string(publicRooms[0]["id"]) != "9" ||
-		string(publicRooms[1]["id"]) != "12" || string(publicRooms[0]["members"]) != `["alice","bob"]` {
+		string(publicRooms[1]["id"]) != "12" || string(publicRooms[0]["members"]) != `["alice","bob"]` ||
+		string(publicRooms[0]["compat_key"]) != `"b7-3f9a"` || string(publicRooms[1]["compat_key"]) != `""` {
 		t.Fatalf("unexpected public rooms or order: %s", feed["rooms"])
 	}
 	for i, r := range publicRooms {
 		want := make(map[string]json.RawMessage)
-		for _, key := range []string{"id", "title", "label", "max", "members", "age"} {
+		for _, key := range []string{"id", "title", "label", "max", "members", "age", "compat_key"} {
 			want[key] = statsRooms[i][key]
 		}
 		if !reflect.DeepEqual(r, want) {

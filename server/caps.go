@@ -23,12 +23,13 @@ const (
 	capRelay     = 1 << 5 // relay streams and relay datagrams for this player
 	capDiscover  = 1 << 6 // the server answers LAN discovery (-discover)
 	capPassRelay = 1 << 7 // the relay needs a pass (AUTH) for this player; capRelay is clear until one with scope relay is accepted. Also the only bit GET_CAPS shows before AUTH under -require-pass connect
+	capCompatKey = 1 << 8 // SET_COMPAT_KEY: rooms match only players with the same compatibility key (compat.go)
 )
 
 // capsFor is the bit set for c's title. The probe depends on -no-peer-titles and a peer rule, the relay also on
 // -relay and a relay rule (peerRelayOff: one read of the rules for both); the rest are always on. Holds s.mu.
 func (s *Server) capsFor(c *client) uint32 {
-	bits := uint32(capRooms | capScores | capRoomCodes | capPeerKeys)
+	bits := uint32(capRooms | capScores | capRoomCodes | capPeerKeys | capCompatKey)
 	peerOff, relayOff := s.peerRelayOff(c.commID)
 	if !peerOff {
 		bits |= capProbe

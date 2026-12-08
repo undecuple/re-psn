@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+- Server: rooms can match only players of the same build and mods. A game sends a compatibility key once per connection
+  with the new SET_COMPAT_KEY request (0x06, 1 to 64 printable bytes; GET_CAPS bit 8 says the server has it). Its rooms
+  carry the key, SEARCH_ROOMS lists only rooms with the same key, and JOIN_ROOM or JOIN_BY_CODE into a room with another
+  key answers the new error 11. A player without a key sees and joins only rooms without one, so older clients keep
+  working unchanged. Older servers answer the request with error 1.
+- Server: the status page, `/api/stats` and `/api/rooms` show each room's key (`compat_key`, empty for none).
+- C client: `psnr_set_compat_key`, `PSNR_CAP_COMPAT_KEY` and `PSNR_E_INCOMPATIBLE`.
+- App: the room lists show the first 8 characters of a room's key as "build ...".
+- Docs: the protocol page, `docs/api.md` and `docs/integrating.md` describe compatibility keys and how a game should build
+  one: a hash of its build id and sorted mod ids, never file paths or anything about the player.
 - App: on Windows a check that the server refused now shows the "refused" hints; it fell to the general hints because
   the app looked only for the error code other systems use.
 - Docs: the app screenshots and `docs/status.png` are retaken from the current interface, with a new one of Saved servers

@@ -6,14 +6,14 @@ What re-psn does today and what is planned, one row per feature. Each status res
 
 | Status | Meaning | Features |
 |---|---|---|
-| available | merged, with a test or a recorded run | 46 |
+| available | merged, with a test or a recorded run | 47 |
 | not yet verified | merged, but nothing in the repository checks it | 3 |
 | partial | merged in part, or with known gaps | 15 |
 | in progress | an open pull request or branch | 0 |
 | planned | wanted and intended, not started | 11 |
 | later | after the planned items, or after a decision | 8 |
 | declined | will not be done | 1 |
-| all | | 84 |
+| all | | 85 |
 
 ## Rooms and matchmaking
 
@@ -22,6 +22,7 @@ What re-psn does today and what is planned, one row per feature. Each status res
 | `rooms-basic` | **Rooms and search**: Create, search, join and leave rooms modelled on sceNpMatching2. A search sees only the rooms of its own title, with each room's external data. Room messages, owner kicks, owner handoff when the owner leaves, and member pushes with each peer's address and P2P port. | available | 0.1.0 | [`server/rooms.go`](../server/rooms.go), [`TestRooms`](../server/server_test.go), [`TestRoomKick`](../server/kick_test.go), [`TestRoomKickDispatchOrder`](../server/kick_test.go) | Upstream work. `KICK_MEMBER` removes a member but does not prevent rejoining. |
 | `rooms-data` | **Room and member data**: External and internal room data (only the owner writes it), room flags that searchers see (`SET_ROOM_DATA` which 2), and member data sent with `CREATE_ROOM` and `JOIN_ROOM` and returned in every member entry. | available | 0.2.0 | [`server/rooms.go`](../server/rooms.go), [`TestRooms`](../server/server_test.go) | External and internal data are upstream work (0.1.0). Room flags and member data are newer, so clients built against 0.1.0 no longer match. |
 | `rooms-codes` | **Invite-only rooms**: An 8-character code per room (`SET_ROOM_ACCESS`, `JOIN_BY_CODE`, `GET_ROOM_ACCESS`). The room leaves search and the status page, which counts unlisted rooms. A connection that sends too many wrong codes is closed. | available | 0.2.0 | [`server/codes_test.go`](../server/codes_test.go), [`TestInviteOnlyRoom`](../server/codes_test.go), [`TestCodeGuessesCloseTheConnection`](../server/codes_test.go), [`TestCodeStaysOutOfLogAndStatus`](../server/codes_test.go), [#7](https://github.com/undecuple/re-psn/pull/7) | Protocol 0.4: `HELLO_ACK` flags bit 1 says the server has them. Codes are never logged. |
+| `rooms-compat` | **Compatibility keys**: A game can send a short key built from its build id and its sorted mod list (`SET_COMPAT_KEY`, GET_CAPS bit 8). Its rooms then carry the key, search lists only rooms with the same key, and a join into a room with another key is refused with error 11. Players without a key see only rooms without one. The status page and `/api/rooms` show each room's key. | available | main | [`server/compat_test.go`](../server/compat_test.go), [`TestCompatKeySearchAndJoin`](../server/compat_test.go), [`TestCompatKeyJoinByCode`](../server/compat_test.go), [`TestCompatKeyBounds`](../server/compat_test.go), [`TestCClient`](../server/client_test.go) | The C client's `psnr_set_compat_key` sends it. The key is not secret; docs/integrating.md says how to build it. |
 | `rooms-private` | **Private rooms**: Matching2 room passwords, private slots and join by room ID. A relay-only variant that keeps members' addresses hidden from each other is also wanted. | planned |  | [`ROADMAP.md`](../ROADMAP.md) | The relay-only variant is not designed yet. |
 
 ## Leaderboards

@@ -84,6 +84,7 @@ server carries it only with `-relay` (see [Relay](#relay)).
 | 0x03 | PEER_AUTH | none | OK |
 | 0x04 | GET_CAPS | none | CAPS (after 0.5.0; a server from 0.5.0 or before answers ERROR 1) |
 | 0x05 | AUTH | `version u8` (1) `pass blob` (at most 2048 bytes) | OK, or ERROR 10; ERROR 1 from a server with no pass settings (and from one before this) |
+| 0x06 | SET_COMPAT_KEY | `key blob` (1 to 64 bytes, 0x21 to 0x7E) | OK, or ERROR 1; a server from 0.12.0 or before answers ERROR 1. See [Compatibility keys](#compatibility-keys) |
 
 **HEARTBEAT `rtt_ms`:** a client may add the round trip it last measured to the server, in milliseconds (`u16`, big endian;
 `0xFFFF` means unknown). The server keeps the latest value, shows it on the status page and in `/api/stats` (`rtt_ms`, parallel to
@@ -141,6 +142,7 @@ client's `psnr_poll` sends a HEARTBEAT every 20 seconds.
 | 5 | relay | the server relays streams and datagrams for this player: `-relay` is on, the title is not in `-no-peer-titles` and its `-title-rules` entry sets neither `peer` nor `relay` false |
 | 6 | discover | the server answers LAN discovery (`-discover`) |
 | 7 | pass for relay | `-relay` and `-require-pass relay` are on, the title is not in `-no-peer-titles` and its `-title-rules` entry sets neither `peer` nor `relay` false (before AUTH under `-require-pass connect` this is the only bit GET_CAPS shows, and its version text is empty): the relay needs a pass (see [Sign-in passes](#sign-in-passes)); bit 5 stays clear until one with the `relay` scope is accepted |
+| 8 | compatibility keys | always, after 0.12.0: SET_COMPAT_KEY is understood and rooms match only players with the same key (see [Compatibility keys](#compatibility-keys)) |
 
 A clear bit means the server does not offer the feature to this player. Ignore bits you do not know: later versions may add them. GET_CAPS before HELLO gets ERROR 7 (no hello). A server that predates GET_CAPS answers it with ERROR 1 (bad request); treat that as "nothing reported". The relay bit matches HELLO_ACK's bit 0, except under `-require-pass relay`, where it stays clear until a pass with the `relay` scope is accepted.
 
@@ -158,6 +160,7 @@ A clear bit means the server does not offer the feature to this player. Ignore b
 | 8 | name taken (HELLO; under `-require-pass connect`, AUTH): another player on this server has it |
 | 9 | no relay (STREAM_*): the server runs without `-relay`, or the relay is off for either player's title (`-no-peer-titles`, or a `-title-rules` entry with `peer` or `relay` false) |
 | 10 | pass refused (AUTH), or a pass is needed (STREAM_*): the pass is malformed, expired, for another server, signed by an unknown key, revoked or not allowed here; nothing changed. Under `-require-pass connect`, also any request but HELLO, AUTH, HEARTBEAT and GET_CAPS before AUTH is accepted (see [Connect mode](#connect-mode)) |
+| 11 | incompatible (JOIN_ROOM, JOIN_BY_CODE, after 0.12.0): the room's compatibility key is not the player's, so the room needs a different version or mods (see [Compatibility keys](#compatibility-keys)) |
 
 ## Sign-in passes
 
@@ -339,6 +342,8 @@ These are modelled on sceNpMatching2 rooms.
   seconds close the connection. The code is never logged or shown on the status page.
 - **JOIN_ROOM** on a room the caller is already in returns the room again
   instead of an error.
+- **Compatibility keys:** see [below](#compatibility-keys). A player that sent one finds and joins only rooms with the same
+  key; a player that did not finds and joins only rooms without one.
 - **Reply size:** a ROOM_JOINED reply must fit one packet of 65535 bytes. It is
   26 bytes plus the room's external and internal blobs plus, per member, 31 bytes
   and the member's data. A join (JOIN_ROOM or JOIN_BY_CODE) that would make the
@@ -370,6 +375,29 @@ These are modelled on sceNpMatching2 rooms.
 | 0xA6 | STREAM_OFFER | `stream_id u32` `from_user u32` `vport u16`: a relayed stream is waiting for you (see "Relay") |
 | 0xA8 | PEER_KEY | `room_id u64` `user u32` `key [16]`: the key you share with that member in that room (see "Peer keys"); sent only to a member who sent PEER_AUTH, about a member who did too |
 | 0xA7 | ROUTE | `room_id u64` `user u32` `flags u8`: how to reach that member; bit 0 set = streams to it go through the relay (the server sets it for a player whose probe came from an address other than the `local_ip` it sent, and who is on another network, and for every player with `-relay-force`; never, even with `-relay-force`, when either player's title is in `-no-peer-titles` or has a `-title-rules` entry with `peer` or `relay` false). Sent to both sides when a member joins, only with `-relay` |
+
+### Compatibility keys
+
+After 0.12.0. Players of one title can run different builds and mod sets, and joining a room with another build or mod set
+desyncs. A title that cares sends a compatibility key once per connection, after HELLO (after AUTH under
+`-require-pass connect`) and before its first room request: SET_COMPAT_KEY (0x06), `key blob`, answered OK. The key is
+1 to 64 bytes of printable ASCII without the space (0x21 to 0x7E), for example a hex hash of the build id and the sorted
+mod ids; [integrating.md](integrating.md#compatibility-keys) says how to build it. The server compares it as bytes.
+
+- CREATE_ROOM: the room takes the creator's key (or none) for its whole life.
+- SEARCH_ROOMS: lists only rooms with the caller's key, and `total` counts only those. A player without a key sees only
+  rooms without one, so modded and unmodded players never meet.
+- JOIN_ROOM and JOIN_BY_CODE: a room with another key, or a keyed room for a player without one and the other way round,
+  answers ERROR 11. The game can say "this room needs a different version or mods". A correct room code that meets
+  ERROR 11 is not counted as a wrong code.
+- The same key again is OK. A different key on the same connection, or a first key while the player is in a room, is
+  ERROR 1; so is an empty, over-long or non-printable key.
+
+ROOM_LIST and ROOM_JOINED are unchanged. GET_CAPS bit 8 says the server has keys. A server from 0.12.0 or before answers
+SET_COMPAT_KEY with ERROR 1 and does not filter rooms, so a title that relies on the filter checks bit 8 first. A client that
+never sends a key keeps working unchanged on both. The key is shown on the status page (its first 8 characters) and as
+`compat_key` in `/api/stats` and `/api/rooms`: it is not secret, so it must never carry anything personal. Byte layouts and
+examples are in [protocol.md](protocol.md#75-compatibility-keys).
 
 ## Peer keys
 
@@ -581,7 +609,9 @@ after the usual token check.
 
 The JSON object contains exactly `version` (server version string), `clients` (the same connected-client count as
 `/api/stats`) and `rooms` (an array). Each room contains exactly `id`, `title` (communication ID), `label`, `max`
-(capacity), `members` (online IDs) and `age` (a duration string). Room and member order and field values come from the
+(capacity), `members` (online IDs), `age` (a duration string) and `compat_key` (the room's
+[compatibility key](#compatibility-keys), `""` for none; after 0.12.0, so a reader treats a missing field as none). Rooms in
+`/api/stats` have `compat_key` too. Room and member order and field values come from the
 same one-second snapshot as `/api/stats`. Invite-only rooms are excluded.
 
 `GET` returns `Content-Type: application/json` and `Cache-Control: public, max-age=1`, or `Cache-Control: no-store` when

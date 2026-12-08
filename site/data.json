@@ -4,7 +4,7 @@
  "repository": "https://github.com/undecuple/re-psn",
  "go": "1.22",
  "status_counts": {
-  "available": 46,
+  "available": 47,
   "unverified": 3,
   "partial": 15,
   "in-progress": 0,
@@ -46,6 +46,18 @@
    "since": "0.2.0",
    "evidence": "server/codes_test.go, TestInviteOnlyRoom, TestCodeGuessesCloseTheConnection, TestCodeStaysOutOfLogAndStatus, #7",
    "note": "Protocol 0.4: `HELLO_ACK` flags bit 1 says the server has them. Codes are never logged.",
+   "status_label": "available",
+   "status_class": "ok"
+  },
+  {
+   "id": "rooms-compat",
+   "area": "Rooms and matchmaking",
+   "feature": "Compatibility keys",
+   "detail": "A game can send a short key built from its build id and its sorted mod list (`SET_COMPAT_KEY`, GET_CAPS bit 8). Its rooms then carry the key, search lists only rooms with the same key, and a join into a room with another key is refused with error 11. Players without a key see only rooms without one. The status page and `/api/rooms` show each room's key.",
+   "status": "available",
+   "since": "main",
+   "evidence": "server/compat_test.go, TestCompatKeySearchAndJoin, TestCompatKeyJoinByCode, TestCompatKeyBounds, TestCClient",
+   "note": "The C client's `psnr_set_compat_key` sends it. The key is not secret; docs/integrating.md says how to build it.",
    "status_label": "available",
    "status_class": "ok"
   },
@@ -1027,6 +1039,7 @@
    "rooms-basic",
    "rooms-data",
    "rooms-codes",
+   "rooms-compat",
    "scores-boards",
    "players-names",
    "players-friends",

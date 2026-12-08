@@ -20,7 +20,7 @@ func getCaps(t *testing.T, p player) (uint32, string) {
 	return bits, string(v)
 }
 
-const capAlways = capRooms | capScores | capRoomCodes | capPeerKeys
+const capAlways = capRooms | capScores | capRoomCodes | capPeerKeys | capCompatKey
 
 func TestCapsDefault(t *testing.T) {
 	_, addr := startRelay(t, false)

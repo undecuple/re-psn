@@ -48,6 +48,13 @@ func TestUIPlayFillsUnlistedOnlyFromAStatusPage(t *testing.T) {
 	if p.Address != "play.example.org:36100" || p.Titled || p.StatusFallback {
 		t.Fatalf("status page check bookkeeping: %+v", p)
 	}
+	if p.Rooms[0].Compat != "" {
+		t.Fatalf("room without a key: %+v", p.Rooms[0])
+	}
+	status.snap.HTTP.Rooms[0].Compat = "0123456789abcdef"
+	if p = playCheck(t, f, ""); len(p.Rooms) != 1 || p.Rooms[0].Compat != "01234567" {
+		t.Fatalf("room key not shown short: %+v", p.Rooms)
+	}
 
 	// A protocol-only reply has no unlisted count: it stays zero and the source says why.
 	proto := &replyFetch{snap: tui.Snapshot{RTT: 2 * time.Millisecond}}

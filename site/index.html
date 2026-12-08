@@ -21,7 +21,7 @@
 <nav class="nfo" aria-label="About this page">
 <span class="k">project</span><span>re:psn by undecuple</span>
 <span class="k">version</span><span>0.12.0 (pre-release)</span>
-<span class="k">features</span><span>84, 46 available</span>
+<span class="k">features</span><span>85, 47 available</span>
 <span class="k">repository</span><span><a href="https://github.com/undecuple/re-psn">github.com/undecuple/re-psn</a></span>
 </nav>
 <nav class="quick" aria-label="Sections">
@@ -46,7 +46,7 @@
 <h2>Overview</h2>
 <p>re-psn answers the matchmaking and leaderboard calls of a statically recompiled PS3 game, for a group running its own server: a LAN, a VPN, or friends connecting to one person&#x27;s machine. The server keeps rooms and leaderboards and tells each player where the others are. Game traffic goes directly between players, and through the server only when two players cannot reach each other and the host has turned the relay on.</p>
 <p>It began as a fork of <a href="https://github.com/sp00nznet/psnr">psnr</a> by sp00nz: a Go server and a one-file C client, with no account of its own and no public instance.</p>
-<p class="status-line">Version 0.12.0 (pre-release). 84 features: 46 available, 3 not yet verified, 15 partial, 11 planned, 8 later, 1 declined.</p>
+<p class="status-line">Version 0.12.0 (pre-release). 85 features: 47 available, 3 not yet verified, 15 partial, 11 planned, 8 later, 1 declined.</p>
 <p class="notice">Unofficial; not affiliated with Sony. No game files, keys or firmware are in the repository or needed from it. Play only games you own.</p>
 </section>
 <section id="features">
@@ -59,6 +59,7 @@
 <tr id="f-rooms-basic"><td data-label="Feature"><strong>Rooms and search</strong> <code>rooms-basic</code><br>Create, search, join and leave rooms modelled on sceNpMatching2. A search sees only the rooms of its own title, with each room&#x27;s external data. Room messages, owner kicks, owner handoff when the owner leaves, and member pushes with each peer&#x27;s address and P2P port.<br><span class="note">Upstream work. <code>KICK_MEMBER</code> removes a member but does not prevent rejoining.</span></td><td data-label="Status"><span class="tag ok">available</span></td><td data-label="Since">0.1.0</td></tr>
 <tr id="f-rooms-data"><td data-label="Feature"><strong>Room and member data</strong> <code>rooms-data</code><br>External and internal room data (only the owner writes it), room flags that searchers see (<code>SET_ROOM_DATA</code> which 2), and member data sent with <code>CREATE_ROOM</code> and <code>JOIN_ROOM</code> and returned in every member entry.<br><span class="note">External and internal data are upstream work (0.1.0). Room flags and member data are newer, so clients built against 0.1.0 no longer match.</span></td><td data-label="Status"><span class="tag ok">available</span></td><td data-label="Since">0.2.0</td></tr>
 <tr id="f-rooms-codes"><td data-label="Feature"><strong>Invite-only rooms</strong> <code>rooms-codes</code><br>An 8-character code per room (<code>SET_ROOM_ACCESS</code>, <code>JOIN_BY_CODE</code>, <code>GET_ROOM_ACCESS</code>). The room leaves search and the status page, which counts unlisted rooms. A connection that sends too many wrong codes is closed.<br><span class="note">Protocol 0.4: <code>HELLO_ACK</code> flags bit 1 says the server has them. Codes are never logged.</span></td><td data-label="Status"><span class="tag ok">available</span></td><td data-label="Since">0.2.0</td></tr>
+<tr id="f-rooms-compat"><td data-label="Feature"><strong>Compatibility keys</strong> <code>rooms-compat</code><br>A game can send a short key built from its build id and its sorted mod list (<code>SET_COMPAT_KEY</code>, GET_CAPS bit 8). Its rooms then carry the key, search lists only rooms with the same key, and a join into a room with another key is refused with error 11. Players without a key see only rooms without one. The status page and <code>/api/rooms</code> show each room&#x27;s key.<br><span class="note">The C client&#x27;s <code>psnr_set_compat_key</code> sends it. The key is not secret; docs/integrating.md says how to build it.</span></td><td data-label="Status"><span class="tag ok">available</span></td><td data-label="Since">main</td></tr>
 <tr id="f-rooms-private"><td data-label="Feature"><strong>Private rooms</strong> <code>rooms-private</code><br>Matching2 room passwords, private slots and join by room ID. A relay-only variant that keeps members&#x27; addresses hidden from each other is also wanted.<br><span class="note">The relay-only variant is not designed yet.</span></td><td data-label="Status"><span class="tag plan">planned</span></td><td data-label="Since">not released</td></tr>
 </tbody>
 </table>
@@ -255,11 +256,12 @@
 <h2>Roadmap</h2>
 <p>The same list grouped by status. No dates are promised; <a href="https://github.com/undecuple/re-psn/blob/main/ROADMAP.md">ROADMAP.md</a> has the order and the scope.</p>
 <div class="cols">
-<div><h3>Done <span class="count">(64)</span></h3>
+<div><h3>Done <span class="count">(65)</span></h3>
 <ul>
 <li><a href="#f-rooms-basic">Rooms and search</a></li>
 <li><a href="#f-rooms-data">Room and member data</a></li>
 <li><a href="#f-rooms-codes">Invite-only rooms</a></li>
+<li><a href="#f-rooms-compat">Compatibility keys</a></li>
 <li><a href="#f-scores-boards">Leaderboards</a></li>
 <li><a href="#f-players-names">One player per name</a></li>
 <li><a href="#f-players-friends">Friends, presence and invites</a> <span class="tag warn">partial</span></li>
