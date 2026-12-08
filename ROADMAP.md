@@ -53,6 +53,7 @@ Merged into main. Releases v0.2.0 to v0.12.0 are tagged. Some lines name the rel
 [Leaderboards](docs/features.md#leaderboards) and [players](docs/features.md#players)
 - [scores-boards] Leaderboards with a best score per player, kept in memory.
 - [store-interface] A storage layer with an in-memory backend and a `-db` setting, changing nothing by default.
+- [store-file] Leaderboards kept in a file across restarts with `-db file:PATH`, off by default.
 - [players-names] One player per name on a server; a second player cannot take a name in use.
 
 [Limits](docs/features.md#limits), [logging](docs/features.md#logging) and the [status page](docs/features.md#status-page)

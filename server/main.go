@@ -18,6 +18,8 @@ import (
 	"runtime"
 	"syscall"
 	"time"
+
+	"github.com/sp00nznet/psnr/server/store"
 )
 
 var version = "0.12.0"
@@ -82,7 +84,7 @@ func main() {
 	noPeer := flag.String("no-peer-titles", "", "comma-separated communication IDs of titles that use no peer traffic: for their players the server answers no UDP probe and does not relay or route (they still use rooms and scores; off unless set)")
 	titleRulesFile := flag.String("title-rules", envStr("title-rules", ""), "JSON file of per-title rules (version 1, mode 0600, at most 64 KiB and 256 titles); read again on SIGHUP. peer and relay false turn those off for a title (never on); max_rooms, max_room_size and max_player_rooms apply, never above the server's own limits; max_players is shown only, not applied (off unless set)")
 	name := flag.String("name", "", "server name shown in LAN discovery, at most 24 printable ASCII bytes (default: none)")
-	db := flag.String("db", "off", "score storage: off or memory (both keep scores in memory; no database backend is built yet)")
+	db := flag.String("db", "off", "score storage: off or memory (both keep scores in memory only), or file:PATH (scores kept in that JSON file across restarts, PATH absolute)")
 	dbFile := flag.String("db-file", "", "read the -db setting from this file instead (it may hold a password)")
 	medius := toggle("medius", false, "enable Medius compatibility (off by default). No Medius protocol is implemented yet: this opens the -medius-port listener, which closes every connection. See docs/medius-scope.md")
 	mediusPort := num("medius-port", defaultMediusPort, "TCP port of the Medius listener (a value other than the default needs -medius)")
@@ -141,7 +143,16 @@ func main() {
 	if err != nil {
 		fatal(err)
 	}
-	logger.Info("storage", "backend", scores.Name())
+	saved, _ := scores.(store.Persistent)
+	if saved != nil {
+		saved.OnSaveError(func(err error) {
+			logger.Warn("score save failed; the file keeps its last good copy and the save is tried again", "err", err)
+		})
+		boards, entries := scoreCounts(scores)
+		logger.Info("storage", "backend", scores.Name(), "path", saved.Path(), "boards", boards, "entries", entries, "save_every", store.SaveEvery.String())
+	} else {
+		logger.Info("storage", "backend", scores.Name())
+	}
 
 	s := NewServer(*maxRooms, *verbose)
 	s.log = logger
@@ -369,10 +380,26 @@ func main() {
 	if as != nil {
 		as.Shutdown(ctx)
 	}
+	if err := scores.Close(); err != nil {
+		logger.Error("score save at stop failed; scores since the last save are lost", "err", err)
+	} else if saved != nil {
+		logger.Info("scores saved", "path", saved.Path())
+	}
 	removePidFile(pidPath)
 	if serveErr != nil {
 		fatal(serveErr)
 	}
+}
+
+// scoreCounts is the number of boards and entries in st, for the log.
+func scoreCounts(st store.Store) (boards, entries int) {
+	ctx, cancel := storeCtx()
+	defer cancel()
+	bs, _ := st.Boards(ctx)
+	for _, b := range bs {
+		entries += b.Entries
+	}
+	return len(bs), entries
 }
 
 // stopSignals are the signals that stop the server: Windows has only Ctrl-C.

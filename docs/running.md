@@ -87,7 +87,7 @@ docker compose -f docker/docker-compose.yml up -d
 | `-pass-max-unauth-conns` | 64 | With `-require-pass connect`: connections that have not signed in yet, in total (`RE_PSN_PASS_MAX_UNAUTH_CONNS`; 0 for no limit, a negative value stops the server at start). A connection over the limit is closed when it is accepted. These connections also count against `-max-conns` and `-max-conns-per-addr`. Has no effect without `-require-pass connect`. |
 | `-pass-max-unauth-per-addr` | 4 | The same per remote address (`RE_PSN_PASS_MAX_UNAUTH_PER_ADDR`; an IPv6 address counts as its /64, behind a trusted proxy the address in the PROXY header). Players who share one public address (a LAN event, carrier NAT) share this allowance while they connect; raise it if that is a problem. A relay stream connection counts until its first frame arrives. |
 | `-lan-public-addr` | off | An IPv4 address (`RE_PSN_LAN_PUBLIC_ADDR`). For a server on a LAN with players on the internet: a player who connected from a private, carrier-grade NAT (100.64/10) or link-local address is given to players on public addresses as this address and that player's P2P port, instead of an address they cannot reach. The host must forward each such P2P port to the player. Players on private addresses are unaffected. An invalid value stops the server at start; logs the address at start. |
-| `-db` | `off` | Score storage: `off` or `memory`, which both keep scores in memory. See [Storage](#storage). |
+| `-db` | `off` | Score storage: `off` or `memory`, which both keep scores in memory, or `file:PATH`, which keeps them in a JSON file at that absolute path across restarts. See [Storage](#storage). |
 | `-db-file` | none | Read the `-db` setting from this file instead. Set `-db` or `-db-file`, not both. |
 | `-log-level` | `info` | `debug` (room and relay events), `info` (connects, hellos, disconnects), `warn` (refusals and warnings) or `error`. UDP drops use aggregate counters; see [UDP guardrails](udp-guardrails.md#drop-counters). |
 | `-log-format` | `text` | `text` or `json`, one line per event. |
@@ -416,17 +416,43 @@ On Linux: `sudo ufw allow 3658` (both protocols).
 
 ## Storage
 
-Scores are kept by a storage backend that `-db` (or `RE_PSN_DB`) picks. Only `off` (the default) and `memory` exist
-today, and they are the same thing: scores live in memory and a restart empties every board. A setting that starts
-with `sqlite:`, `postgres://`, `postgresql://` or `mysql://` stops the server at start with a message saying that
-backend is not built yet; anything else stops it as a bad setting. Because a connection string can hold a password,
-`-db-file` (or `RE_PSN_DB_FILE`) reads the setting from a file instead, and the server never prints the setting or the
-file's contents: errors name the variable, the scheme and the file's path only. If the score store fails, a score
+Scores are kept by a storage backend that `-db` (or `RE_PSN_DB`) picks:
+
+- `off` (the default) and `memory` are the same thing: scores live in memory and a restart empties every board.
+- `file:PATH` keeps the scores in memory and in a JSON file at `PATH`, which must be an absolute path, so they survive a
+  restart. For the systemd unit use `RE_PSN_DB=file:/var/lib/psnr/scores.json`: its state directory keeps the name
+  `/var/lib/psnr` (`StateDirectory=psnr`) for existing installs. In the Docker image the folder is `/var/lib/re-psn`
+  instead ([public-compose.md](public-compose.md#optional-scores-across-restarts)).
+
+A setting that starts with `sqlite:`, `postgres://`, `postgresql://` or `mysql://` stops the server at start with a message
+saying that backend is not built yet; anything else stops it as a bad setting. Because a connection string can hold a
+password, `-db-file` (or `RE_PSN_DB_FILE`) reads the setting from a file instead, and the server never prints the setting or
+the file's contents: errors name the variable, the scheme and the file's path only. If the score store fails, a score
 request gets ERROR 6 and the failure is logged at warn level.
 
+### The score file
+
+- **At start** the server reads the file. A missing file is created, mode 0600, so the folder must exist and be writable by
+  the server. A file that is not valid (bad JSON, a version other than 1, a name or comment over its length, a player twice
+  on a board, more than the limits below) or is larger than 64 MiB stops the start with a message naming the file and the
+  fault; the server never overwrites it. Fix it, or move it away to start with empty boards. On Linux and macOS the server
+  also refuses a file or folder that group or others can write (`chmod go-w`); reading is allowed, as scores are not
+  secret. Windows has no such check. A symbolic link at `PATH` also stops the start, because each save replaces the file
+  and would turn the link into a regular file: set the real file's path instead. The folder may be a link.
+- **Saving:** when a score changed, the server writes the whole file at most every 30 seconds, and once more on a clean
+  stop (SIGINT or SIGTERM; Ctrl-C on Windows). Each write goes to a temporary file in the same folder, is flushed to disk
+  and then renamed over the old file, so a crash or power cut leaves the old file or the new one, never a part of one. A
+  crash loses at most the last 30 seconds of scores. A failed write is logged at warn level, keeps the old file and is
+  tried again 30 seconds later. Leftover temporary files (`.scores.json.tmp-*` for `scores.json`) are removed at the next start.
+- **Format:** `{"version":1,"saved":...,"boards":[{"title":...,"board":...,"ascending":...,"entries":[...]}]}`, each
+  board's entries best first, each with `id`, `score`, `comment` (base64) and `at`. A title or online ID that is not valid
+  UTF-8 is written as `title_b64` or `id_b64` instead. Stop the server before editing the file by hand, or your edit is
+  overwritten by the next save.
+
 `-max-req-rate` only limits requests per second on each connection; it does not bound the in-memory score store. The
-store has its own fixed limits: at most 1000 titles, 1000 boards per title and 10000 players per board. A score past
-any of them gets ERROR 6 (see [docs/api.md](api.md#leaderboards)).
+store has its own fixed limits: at most 1000 titles, 1000 boards per title and 10000 players per board. With `file:`
+there is one more: at most 100000 players across all boards, which keeps the file under 64 MiB. A score past any of them
+gets ERROR 6 (see [docs/api.md](api.md#leaderboards)); a player already on a board can still improve.
 
 ## Stopping and replacing
 
@@ -435,7 +461,7 @@ On Windows only Ctrl-C does.
 
 `/healthz` on the opt-in status listener reports whether both game serving loops are active; it uses the same token
 check as the status page. Shutdown first marks the server unready, then closes accepted connections as well as the
-listeners within a bounded cleanup period. Rooms and scores are still lost on restart. See [Health checks and restarts](restarts.md)
+listeners within a bounded cleanup period. Rooms are lost on restart, and scores too unless `-db file:PATH` is set. See [Health checks and restarts](restarts.md)
 for probe responses, supervisor settings and the limits of this check.
 
 Once the game ports are bound, the server writes a pidfile, `<port>.pid` (the TCP port), mode 0600, in
@@ -457,10 +483,11 @@ the second cannot bind; `./re-psn-vX.Y.Z-x86_64.AppImage -replace` stops the fir
 
 ## State, backup, upgrade
 
-- **State:** rooms and leaderboards live in memory. Restarting the server closes every room
-  and empties every leaderboard. The one state kept across a restart is the `-admin-ban-file`, when it is set: the
-  server saves its bans there.
-- **Backup:** the ban file, if you use one, and the files you wrote yourself (settings, token and key files).
+- **State:** rooms and leaderboards live in memory. Restarting the server closes every room, and empties every
+  leaderboard unless `-db file:PATH` is set. Two things can be kept across a restart: the scores in that file, and the
+  `-admin-ban-file`, when it is set: the server saves its bans there.
+- **Backup:** the score file and the ban file, if you use them, and the files you wrote yourself (settings, token and key
+  files). Copying the score file while the server runs is safe: it is only ever replaced whole.
 - **Upgrade:** stop the server, rebuild it, start it again. Titles reconnect when
   they next go online.
 

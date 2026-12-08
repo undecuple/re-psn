@@ -4,7 +4,7 @@
  "repository": "https://github.com/undecuple/re-psn",
  "go": "1.22",
  "status_counts": {
-  "available": 48,
+  "available": 49,
   "unverified": 3,
   "partial": 15,
   "in-progress": 0,
@@ -81,7 +81,7 @@
    "status": "available",
    "since": "0.1.0",
    "evidence": "server/scores.go, TestScores",
-   "note": "Upstream work. Kept in memory: a restart empties every board. Opt-in storage is planned (store-sqlite).",
+   "note": "Upstream work. Kept in memory: a restart empties every board, unless a score file keeps them (store-file).",
    "status_label": "available",
    "status_class": "ok"
   },
@@ -273,7 +273,19 @@
    "status": "available",
    "since": "0.2.0",
    "evidence": "server/store/store.go, server/store/storetest/storetest.go, TestMemoryContract, TestDBSetting, TestDBNotLogged, TestScoreStoreFailure, TestScoresOutsideRoomLock, #22",
-   "note": "Only `off` and `memory` exist, so scores are still kept in memory and lost on restart; other schemes stop the start. First step of opt-in storage (store-sqlite is next).",
+   "note": "`off` and `memory` keep scores in memory only; `file:PATH` (store-file) keeps them across restarts; database schemes stop the start. First step of opt-in storage (store-sqlite is next).",
+   "status_label": "available",
+   "status_class": "ok"
+  },
+  {
+   "id": "store-file",
+   "area": "Storage",
+   "feature": "Scores in a file (opt-in)",
+   "detail": "`-db file:PATH` keeps the leaderboards in a versioned JSON file: read at start, written at most every 30 seconds while scores change and on a clean stop, each write to a temporary file that is synced and renamed over the old one. A corrupt or oversized file, or a file or folder that group or others can write, stops the start. At most 100000 players across all boards.",
+   "status": "available",
+   "since": "main",
+   "evidence": "server/store/file.go, TestFileRoundTrip, TestFileDebounce, TestFileAtomicSave, TestFileCorruptRefused, TestFilePermissionsRefused, TestFileContract, TestScoresSurviveRestart, TestScoresSavedOnStop",
+   "note": "Not in v0.12.0. Standard library only. Permission checks are skipped on Windows. Not run under systemd or in a container.",
    "status_label": "available",
    "status_class": "ok"
   },
@@ -333,7 +345,7 @@
    "status": "available",
    "since": "0.4.0",
    "evidence": "server/lifecycle.go, server/lifecycle_test.go, server/api.go, server/main.go, docs/restarts.md",
-   "note": "Health is 200 only while both game serving loops are active, 503 during startup/shutdown or after a loop exits. Loopback and subprocess tests cover shutdown; systemd/container restarts and remote failover are not run. Rooms and scores remain in memory and are lost on restart. No database retry is needed until a network backend exists.",
+   "note": "Health is 200 only while both game serving loops are active, 503 during startup/shutdown or after a loop exits. Loopback and subprocess tests cover shutdown; systemd/container restarts and remote failover are not run. Rooms remain in memory and are lost on restart; scores too unless `-db file:PATH` is set. No database retry is needed until a network backend exists.",
    "status_label": "available",
    "status_class": "ok"
   },
@@ -1067,6 +1079,7 @@
    "deploy-container",
    "settings-env",
    "store-interface",
+   "store-file",
    "ha-restart",
    "net-punch",
    "net-relay",

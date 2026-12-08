@@ -6,14 +6,14 @@ What re-psn does today and what is planned, one row per feature. Each status res
 
 | Status | Meaning | Features |
 |---|---|---|
-| available | merged, with a test or a recorded run | 48 |
+| available | merged, with a test or a recorded run | 49 |
 | not yet verified | merged, but nothing in the repository checks it | 3 |
 | partial | merged in part, or with known gaps | 15 |
 | in progress | an open pull request or branch | 0 |
 | planned | wanted and intended, not started | 11 |
 | later | after the planned items, or after a decision | 8 |
 | declined | will not be done | 1 |
-| all | | 86 |
+| all | | 87 |
 
 ## Rooms and matchmaking
 
@@ -29,7 +29,7 @@ What re-psn does today and what is planned, one row per feature. Each status res
 
 | ID | Feature | Status | Since | Evidence | Note |
 |---|---|---|---|---|---|
-| `scores-boards` | **Leaderboards**: Modelled on sceNpScore: each player's best score is kept, a tie goes to whoever scored first, boards are higher-is-better or lower-is-better, and ranks are read by range or by online ID. | available | 0.1.0 | [`server/scores.go`](../server/scores.go), [`TestScores`](../server/server_test.go) | Upstream work. Kept in memory: a restart empties every board. Opt-in storage is planned (store-sqlite). |
+| `scores-boards` | **Leaderboards**: Modelled on sceNpScore: each player's best score is kept, a tie goes to whoever scored first, boards are higher-is-better or lower-is-better, and ranks are read by range or by online ID. | available | 0.1.0 | [`server/scores.go`](../server/scores.go), [`TestScores`](../server/server_test.go) | Upstream work. Kept in memory: a restart empties every board, unless a score file keeps them (store-file). |
 
 ## Players
 
@@ -95,7 +95,8 @@ What re-psn does today and what is planned, one row per feature. Each status res
 
 | ID | Feature | Status | Since | Evidence | Note |
 |---|---|---|---|---|---|
-| `store-interface` | **Storage interface**: A storage layer with an in-memory backend, the leaderboards wired through it, and a `-db` (`RE_PSN_DB`) setting. Off by default, so nothing changes unless a host turns it on. | available | 0.2.0 | [`server/store/store.go`](../server/store/store.go), [`server/store/storetest/storetest.go`](../server/store/storetest/storetest.go), [`TestMemoryContract`](../server/store/store_test.go), [`TestDBSetting`](../server/storage_test.go), [`TestDBNotLogged`](../server/storage_test.go), [`TestScoreStoreFailure`](../server/storage_test.go), [`TestScoresOutsideRoomLock`](../server/storage_test.go), [#22](https://github.com/undecuple/re-psn/pull/22) | Only `off` and `memory` exist, so scores are still kept in memory and lost on restart; other schemes stop the start. First step of opt-in storage (store-sqlite is next). |
+| `store-interface` | **Storage interface**: A storage layer with an in-memory backend, the leaderboards wired through it, and a `-db` (`RE_PSN_DB`) setting. Off by default, so nothing changes unless a host turns it on. | available | 0.2.0 | [`server/store/store.go`](../server/store/store.go), [`server/store/storetest/storetest.go`](../server/store/storetest/storetest.go), [`TestMemoryContract`](../server/store/store_test.go), [`TestDBSetting`](../server/storage_test.go), [`TestDBNotLogged`](../server/storage_test.go), [`TestScoreStoreFailure`](../server/storage_test.go), [`TestScoresOutsideRoomLock`](../server/storage_test.go), [#22](https://github.com/undecuple/re-psn/pull/22) | `off` and `memory` keep scores in memory only; `file:PATH` (store-file) keeps them across restarts; database schemes stop the start. First step of opt-in storage (store-sqlite is next). |
+| `store-file` | **Scores in a file (opt-in)**: `-db file:PATH` keeps the leaderboards in a versioned JSON file: read at start, written at most every 30 seconds while scores change and on a clean stop, each write to a temporary file that is synced and renamed over the old one. A corrupt or oversized file, or a file or folder that group or others can write, stops the start. At most 100000 players across all boards. | available | main | [`server/store/file.go`](../server/store/file.go), [`TestFileRoundTrip`](../server/store/file_test.go), [`TestFileDebounce`](../server/store/file_test.go), [`TestFileAtomicSave`](../server/store/file_test.go), [`TestFileCorruptRefused`](../server/store/file_test.go), [`TestFilePermissionsRefused`](../server/store/file_unix_test.go), [`TestFileContract`](../server/store/store_test.go), [`TestScoresSurviveRestart`](../server/scores_file_test.go), [`TestScoresSavedOnStop`](../server/scores_file_test.go) | Not in v0.12.0. Standard library only. Permission checks are skipped on Windows. Not run under systemd or in a container. |
 | `store-sqlite` | **SQLite storage (opt-in)**: An SQLite backend with a pure-Go driver, so the release archives stay static, and migrations built into the binary. With it on, scores survive a restart. The connection string is never logged. | planned |  |  | Not started. The server's first third-party Go module. Player names and bans would follow with accounts. |
 | `store-backup` | **Backup and restore**: Documented backup and restore for each database: a backup command or a copy procedure for SQLite; a dump command with timer and cron examples for PostgreSQL and MariaDB. How long backups are kept is up to the host. | planned |  |  | Not started. Comes with store-sqlite. |
 | `store-postgres` | **PostgreSQL storage**: A PostgreSQL backend for hosts who bring their own database; the server does not run or manage it. | later |  |  | After store-sqlite. |
@@ -105,7 +106,7 @@ What re-psn does today and what is planned, one row per feature. Each status res
 
 | ID | Feature | Status | Since | Evidence | Note |
 |---|---|---|---|---|---|
-| `ha-restart` | **Health check and clean restarts**: A data-free `/healthz` endpoint on the opt-in status listener, guarded by the existing HTTP token, and bounded shutdown that closes listeners and accepted client/relay sockets. A guide covers probe results, supervisors and what players lose on restart. | available | 0.4.0 | [`server/lifecycle.go`](../server/lifecycle.go), [`server/lifecycle_test.go`](../server/lifecycle_test.go), [`server/api.go`](../server/api.go), [`server/main.go`](../server/main.go), [`docs/restarts.md`](restarts.md) | Health is 200 only while both game serving loops are active, 503 during startup/shutdown or after a loop exits. Loopback and subprocess tests cover shutdown; systemd/container restarts and remote failover are not run. Rooms and scores remain in memory and are lost on restart. No database retry is needed until a network backend exists. |
+| `ha-restart` | **Health check and clean restarts**: A data-free `/healthz` endpoint on the opt-in status listener, guarded by the existing HTTP token, and bounded shutdown that closes listeners and accepted client/relay sockets. A guide covers probe results, supervisors and what players lose on restart. | available | 0.4.0 | [`server/lifecycle.go`](../server/lifecycle.go), [`server/lifecycle_test.go`](../server/lifecycle_test.go), [`server/api.go`](../server/api.go), [`server/main.go`](../server/main.go), [`docs/restarts.md`](restarts.md) | Health is 200 only while both game serving loops are active, 503 during startup/shutdown or after a loop exits. Loopback and subprocess tests cover shutdown; systemd/container restarts and remote failover are not run. Rooms remain in memory and are lost on restart; scores too unless `-db file:PATH` is set. No database retry is needed until a network backend exists. |
 | `ha-failover` | **Active/passive failover**: Docs and example files for a standby server: a floating address (keepalived) or a proxy's health checks, both servers on the same database, one active at a time. No election or replication inside the server. | planned |  |  | Not started. After ha-restart; the shared database needs store-postgres or store-mariadb. Live rooms are lost on failover. |
 | `ha-multi` | **Several servers**: Several servers behind one address, each room wholly on one server, with a routing layer that sends a new room or a join to the right one. | later |  |  | On the back burner: revisited after ha-restart and ha-failover exist and one server is not enough. |
 | `ha-handover` | **Live room handover**: Rooms that survive the loss of a server. | declined |  |  | Needs replicated live state; out of scope for a server of this size. |

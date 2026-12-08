@@ -36,12 +36,12 @@ Every setting has a short comment in the file. This is the reason for each.
 | `user` | `10001:10001` | A flaw in the server then gives an attacker an unprivileged user, not root. The image creates this user. |
 | `cap_drop` | `ALL` | The game port is above 1024, so no capability is needed. |
 | `security_opt` | `no-new-privileges` | A process in the container cannot gain rights through a set-uid file. |
-| `read_only`, `tmpfs /tmp` | on, 16 MB | The server writes only a small pid file. With logs on stdout nothing else needs disk, so the root file system can be read-only. |
+| `read_only`, `tmpfs /tmp` | on, 16 MB | The server writes only a small pid file. With logs on stdout and scores in memory nothing else needs disk, so the root file system can be read-only. A score file needs a volume; see [Optional: scores across restarts](#optional-scores-across-restarts). |
 | `mem_limit`, `memswap_limit` | 256 MB, no swap | Rooms, names and scores are in memory. A flood can fill that memory; the limit stops it taking the host. Lower `-max-rooms` or raise the limit to taste. |
 | `cpus` | `1.0` | The limits in re-psn bound work per source, not total work; this bounds it for the host. |
 | `pids_limit` | `128` | A bound on processes and threads, so a fault cannot fork the host into trouble. |
 | `ulimits nofile` | `16384` | Every connection is a file. `-max-conns` is 4096 and a relayed stream holds two sockets, so the limit must stay above twice that. It matches the systemd unit. |
-| `restart` | `unless-stopped` | The server restarts after a crash or a reboot, and stays down when you stop it. Players reconnect; rooms and scores are lost ([restarts.md](restarts.md)). |
+| `restart` | `unless-stopped` | The server restarts after a crash or a reboot, and stays down when you stop it. Players reconnect; rooms and scores are lost unless a score file keeps the scores ([restarts.md](restarts.md)). |
 | `healthcheck` | `wget` on `/healthz` with the token | Shows `healthy` or `unhealthy` in `ps`. `/healthz` needs the same token as the status page, and the image has busybox `wget` and no `curl`. It checks the two serving loops, not that games work. Docker does not restart an unhealthy container by itself; an outside supervisor must act on it. |
 | `logging` | `json-file`, 10 MB x 5 | The server does not rotate logs. The driver keeps at most 50 MB. Logs hold your players' addresses and IDs, and stay until they rotate out of that window or the container is removed. |
 | `RE_PSN_LOG_FORMAT` | `json` | One line per event for tools. |
@@ -72,6 +72,16 @@ passes; re-psn holds no secret and no provider, and only checks a signature agai
 
 A pass proves an account signed in at your service. It does not authenticate the online ID a player uses.
 
+### Optional: scores across restarts
+
+Scores stay in memory by default and the root file system stays read-only. To keep the leaderboards across restarts,
+uncomment `RE_PSN_DB`, the `re-psn-scores` line under `volumes:` and the top-level `volumes:` block at the end of the file.
+
+| Setting | Value | Why |
+|---|---|---|
+| `RE_PSN_DB` | `file:/var/lib/re-psn/scores.json` | Scores are written to that file at most every 30 seconds while they change and on a clean stop, and read back at start ([The score file](running.md#the-score-file)). |
+| `re-psn-scores` | a named volume at `/var/lib/re-psn` | The image makes that folder owned by 10001 with mode 0700, and a new named volume takes that owner and mode. A bind mount must be owned by 10001 and not writable by group or others, or the server refuses it. |
+
 ## Names, proxies and bandwidth
 
 - **A host name is fine, but keep the DNS record DNS-only.** Players can use a name instead of an IP address. If your DNS
@@ -95,7 +105,7 @@ A pass proves an account signed in at your service. It does not authenticate the
 | `-udp-any-source` | It weakens the check against spoofed UDP probes. |
 | `-admin` | Experimental and off by default; read-only unless a write token and a ban file are also set. |
 | Host networking | The file uses the default bridge. If every player appears to come from the gateway, UDP probes are refused; use [`docker-compose.host.yml`](../docker/docker-compose.host.yml) and copy the settings over, with two changes. Set `RE_PSN_HTTP` to `127.0.0.1:36101`, not `0.0.0.0:36101`: on host networking the `0.0.0.0` bind would put the status page, which lists every online ID, on every interface of the host, guarded only by the token. And copy the lines the host file lacks: `mem_limit`, `memswap_limit`, `cpus`, `pids_limit`, `ulimits`, `healthcheck`, `logging`, the env file and the other `RE_PSN_` settings. |
-| Backups | There is nothing to back up: rooms and scores are in memory. |
+| Backups | With the defaults there is nothing to back up: rooms and scores are in memory. With a score file, back up the `re-psn-scores` volume. |
 
 ## Not checked
 

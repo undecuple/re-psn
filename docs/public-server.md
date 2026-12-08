@@ -22,7 +22,8 @@ A public server is open to everyone who finds the address. These are the limits 
   limits control memory and work, and are not DDoS protection ([UDP guardrails](udp-guardrails.md)). A saturated link needs
   protection from your network or provider.
 - **There is no TLS and no encryption on the game port.** Tokens and names cross it in the clear.
-- **Rooms and scores are in memory.** A restart closes every room and empties every board.
+- **Rooms and scores are in memory.** A restart closes every room and empties every board, unless you keep the scores in a
+  file with `-db file:PATH` ([Storage](running.md#storage)).
 - **Moderation is off by default.** Kick and ban need the admin API with a write token and a ban file
   ([admin-api.md](admin-api.md#moderation-actions); first in v0.11.0). Without them you can restart the server, firewall an
   address, or set limits; you cannot kick or ban a player.
@@ -149,9 +150,9 @@ does not do.
 
 ## Upgrades and restarts
 
-Rooms and scores live in memory, so every restart disconnects everyone and empties the boards. Pick a quiet time, stop the
-server (SIGTERM closes the listeners and exits), start the new version, and players reconnect when their game next goes online.
-Rooms and scores are not saved. Keep copies of your settings, token and key files, and the ban file if you use one. Check the [changelog](../CHANGELOG.md) for protocol changes before you upgrade.
+Rooms and scores live in memory, so every restart disconnects everyone and empties the boards, unless `-db file:PATH` keeps
+the scores. Pick a quiet time, stop the server (SIGTERM closes the listeners, saves the score file if you use one and exits),
+start the new version, and players reconnect when their game next goes online. Rooms are not saved. Keep copies of your settings, token and key files, and the ban file if you use one. Check the [changelog](../CHANGELOG.md) for protocol changes before you upgrade.
 
 ## What to tell your players
 

@@ -120,8 +120,8 @@ server is starting or stopping, or one of the loops has exited. If a status toke
 ## Upgrades and restarts
 
 Read the [changelog](../CHANGELOG.md) before upgrading. Back up your settings, token and key files, and the ban file
-if you use one. Pick a quiet time. Restarting disconnects players, closes rooms and clears leaderboards. The server
-loads active bans from the ban file when it starts. [Health checks and restarts](restarts.md) · [Backup and upgrade](running.md#state-backup-upgrade)
+if you use one. Pick a quiet time. Restarting disconnects players, closes rooms and clears leaderboards unless the server
+keeps them in a score file (`-db file:PATH`). The server loads active bans from the ban file when it starts. [Health checks and restarts](restarts.md) · [Backup and upgrade](running.md#state-backup-upgrade)
 
 ## What to tell players
 

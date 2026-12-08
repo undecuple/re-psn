@@ -21,7 +21,7 @@
 <nav class="nfo" aria-label="About this page">
 <span class="k">project</span><span>re:psn by undecuple</span>
 <span class="k">version</span><span>0.12.0 (pre-release)</span>
-<span class="k">features</span><span>86, 48 available</span>
+<span class="k">features</span><span>87, 49 available</span>
 <span class="k">repository</span><span><a href="https://github.com/undecuple/re-psn">github.com/undecuple/re-psn</a></span>
 </nav>
 <nav class="quick" aria-label="Sections">
@@ -46,7 +46,7 @@
 <h2>Overview</h2>
 <p>re-psn answers the matchmaking and leaderboard calls of a statically recompiled PS3 game, for a group running its own server: a LAN, a VPN, or friends connecting to one person&#x27;s machine. The server keeps rooms and leaderboards and tells each player where the others are. Game traffic goes directly between players, and through the server only when two players cannot reach each other and the host has turned the relay on.</p>
 <p>It began as a fork of <a href="https://github.com/sp00nznet/psnr">psnr</a> by sp00nz: a Go server and a one-file C client, with no account of its own.</p>
-<p class="status-line">Version 0.12.0 (pre-release). 86 features: 48 available, 3 not yet verified, 15 partial, 11 planned, 8 later, 1 declined.</p>
+<p class="status-line">Version 0.12.0 (pre-release). 87 features: 49 available, 3 not yet verified, 15 partial, 11 planned, 8 later, 1 declined.</p>
 <p class="notice">Unofficial; not affiliated with Sony. No game files, keys or firmware are in the repository or needed from it. Play only games you own.</p>
 </section>
 <section id="features">
@@ -67,7 +67,7 @@
 <table class="stack feat">
 <thead><tr><th>Feature</th><th>Status</th><th>Since</th></tr></thead>
 <tbody>
-<tr id="f-scores-boards"><td data-label="Feature"><strong>Leaderboards</strong> <code>scores-boards</code><br>Modelled on sceNpScore: each player&#x27;s best score is kept, a tie goes to whoever scored first, boards are higher-is-better or lower-is-better, and ranks are read by range or by online ID.<br><span class="note">Upstream work. Kept in memory: a restart empties every board. Opt-in storage is planned (store-sqlite).</span></td><td data-label="Status"><span class="tag ok">available</span></td><td data-label="Since">0.1.0</td></tr>
+<tr id="f-scores-boards"><td data-label="Feature"><strong>Leaderboards</strong> <code>scores-boards</code><br>Modelled on sceNpScore: each player&#x27;s best score is kept, a tie goes to whoever scored first, boards are higher-is-better or lower-is-better, and ranks are read by range or by online ID.<br><span class="note">Upstream work. Kept in memory: a restart empties every board, unless a score file keeps them (store-file).</span></td><td data-label="Status"><span class="tag ok">available</span></td><td data-label="Since">0.1.0</td></tr>
 </tbody>
 </table>
 <h3 id="area-players">Players</h3>
@@ -142,7 +142,8 @@
 <table class="stack feat">
 <thead><tr><th>Feature</th><th>Status</th><th>Since</th></tr></thead>
 <tbody>
-<tr id="f-store-interface"><td data-label="Feature"><strong>Storage interface</strong> <code>store-interface</code><br>A storage layer with an in-memory backend, the leaderboards wired through it, and a <code>-db</code> (<code>RE_PSN_DB</code>) setting. Off by default, so nothing changes unless a host turns it on.<br><span class="note">Only <code>off</code> and <code>memory</code> exist, so scores are still kept in memory and lost on restart; other schemes stop the start. First step of opt-in storage (store-sqlite is next).</span></td><td data-label="Status"><span class="tag ok">available</span></td><td data-label="Since">0.2.0</td></tr>
+<tr id="f-store-interface"><td data-label="Feature"><strong>Storage interface</strong> <code>store-interface</code><br>A storage layer with an in-memory backend, the leaderboards wired through it, and a <code>-db</code> (<code>RE_PSN_DB</code>) setting. Off by default, so nothing changes unless a host turns it on.<br><span class="note"><code>off</code> and <code>memory</code> keep scores in memory only; <code>file:PATH</code> (store-file) keeps them across restarts; database schemes stop the start. First step of opt-in storage (store-sqlite is next).</span></td><td data-label="Status"><span class="tag ok">available</span></td><td data-label="Since">0.2.0</td></tr>
+<tr id="f-store-file"><td data-label="Feature"><strong>Scores in a file (opt-in)</strong> <code>store-file</code><br><code>-db file:PATH</code> keeps the leaderboards in a versioned JSON file: read at start, written at most every 30 seconds while scores change and on a clean stop, each write to a temporary file that is synced and renamed over the old one. A corrupt or oversized file, or a file or folder that group or others can write, stops the start. At most 100000 players across all boards.<br><span class="note">Not in v0.12.0. Standard library only. Permission checks are skipped on Windows. Not run under systemd or in a container.</span></td><td data-label="Status"><span class="tag ok">available</span></td><td data-label="Since">main</td></tr>
 <tr id="f-store-sqlite"><td data-label="Feature"><strong>SQLite storage (opt-in)</strong> <code>store-sqlite</code><br>An SQLite backend with a pure-Go driver, so the release archives stay static, and migrations built into the binary. With it on, scores survive a restart. The connection string is never logged.<br><span class="note">Not started. The server&#x27;s first third-party Go module. Player names and bans would follow with accounts.</span></td><td data-label="Status"><span class="tag plan">planned</span></td><td data-label="Since">not released</td></tr>
 <tr id="f-store-backup"><td data-label="Feature"><strong>Backup and restore</strong> <code>store-backup</code><br>Documented backup and restore for each database: a backup command or a copy procedure for SQLite; a dump command with timer and cron examples for PostgreSQL and MariaDB. How long backups are kept is up to the host.<br><span class="note">Not started. Comes with store-sqlite.</span></td><td data-label="Status"><span class="tag plan">planned</span></td><td data-label="Since">not released</td></tr>
 <tr id="f-store-postgres"><td data-label="Feature"><strong>PostgreSQL storage</strong> <code>store-postgres</code><br>A PostgreSQL backend for hosts who bring their own database; the server does not run or manage it.<br><span class="note">After store-sqlite.</span></td><td data-label="Status"><span class="tag dim">later</span></td><td data-label="Since">not released</td></tr>
@@ -153,7 +154,7 @@
 <table class="stack feat">
 <thead><tr><th>Feature</th><th>Status</th><th>Since</th></tr></thead>
 <tbody>
-<tr id="f-ha-restart"><td data-label="Feature"><strong>Health check and clean restarts</strong> <code>ha-restart</code><br>A data-free <code>/healthz</code> endpoint on the opt-in status listener, guarded by the existing HTTP token, and bounded shutdown that closes listeners and accepted client/relay sockets. A guide covers probe results, supervisors and what players lose on restart.<br><span class="note">Health is 200 only while both game serving loops are active, 503 during startup/shutdown or after a loop exits. Loopback and subprocess tests cover shutdown; systemd/container restarts and remote failover are not run. Rooms and scores remain in memory and are lost on restart. No database retry is needed until a network backend exists.</span></td><td data-label="Status"><span class="tag ok">available</span></td><td data-label="Since">0.4.0</td></tr>
+<tr id="f-ha-restart"><td data-label="Feature"><strong>Health check and clean restarts</strong> <code>ha-restart</code><br>A data-free <code>/healthz</code> endpoint on the opt-in status listener, guarded by the existing HTTP token, and bounded shutdown that closes listeners and accepted client/relay sockets. A guide covers probe results, supervisors and what players lose on restart.<br><span class="note">Health is 200 only while both game serving loops are active, 503 during startup/shutdown or after a loop exits. Loopback and subprocess tests cover shutdown; systemd/container restarts and remote failover are not run. Rooms remain in memory and are lost on restart; scores too unless <code>-db file:PATH</code> is set. No database retry is needed until a network backend exists.</span></td><td data-label="Status"><span class="tag ok">available</span></td><td data-label="Since">0.4.0</td></tr>
 <tr id="f-ha-failover"><td data-label="Feature"><strong>Active/passive failover</strong> <code>ha-failover</code><br>Docs and example files for a standby server: a floating address (keepalived) or a proxy&#x27;s health checks, both servers on the same database, one active at a time. No election or replication inside the server.<br><span class="note">Not started. After ha-restart; the shared database needs store-postgres or store-mariadb. Live rooms are lost on failover.</span></td><td data-label="Status"><span class="tag plan">planned</span></td><td data-label="Since">not released</td></tr>
 <tr id="f-ha-multi"><td data-label="Feature"><strong>Several servers</strong> <code>ha-multi</code><br>Several servers behind one address, each room wholly on one server, with a routing layer that sends a new room or a join to the right one.<br><span class="note">On the back burner: revisited after ha-restart and ha-failover exist and one server is not enough.</span></td><td data-label="Status"><span class="tag dim">later</span></td><td data-label="Since">not released</td></tr>
 <tr id="f-ha-handover"><td data-label="Feature"><strong>Live room handover</strong> <code>ha-handover</code><br>Rooms that survive the loss of a server.<br><span class="note">Needs replicated live state; out of scope for a server of this size.</span></td><td data-label="Status"><span class="tag bad">declined</span></td><td data-label="Since">not released</td></tr>
@@ -257,7 +258,7 @@
 <h2>Roadmap</h2>
 <p>The same list grouped by status. No dates are promised; <a href="https://github.com/undecuple/re-psn/blob/main/ROADMAP.md">ROADMAP.md</a> has the order and the scope.</p>
 <div class="cols">
-<div><h3>Done <span class="count">(66)</span></h3>
+<div><h3>Done <span class="count">(67)</span></h3>
 <ul>
 <li><a href="#f-rooms-basic">Rooms and search</a></li>
 <li><a href="#f-rooms-data">Room and member data</a></li>
@@ -278,6 +279,7 @@
 <li><a href="#f-deploy-container">Docker and Podman</a></li>
 <li><a href="#f-settings-env">Flags and RE_PSN_* variables</a></li>
 <li><a href="#f-store-interface">Storage interface</a></li>
+<li><a href="#f-store-file">Scores in a file (opt-in)</a></li>
 <li><a href="#f-ha-restart">Health check and clean restarts</a></li>
 <li><a href="#f-net-punch">Address discovery and hole punching</a></li>
 <li><a href="#f-net-relay">Relay</a></li>

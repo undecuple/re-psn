@@ -21,10 +21,14 @@ type memory struct {
 	boards map[Key]*board
 	titles map[string]int // boards per title
 
+	entries int    // players across all boards
+	changes uint64 // counts the Puts that changed a board, for the file backend
+
 	// The limits are fields so tests can lower them; NewMemory sets the defaults.
 	maxTitles          int
 	maxBoardsPerTitle  int
 	maxEntriesPerBoard int
+	maxEntries         int // players across all boards; 0 for no limit (the file backend sets one)
 }
 
 type board struct {
@@ -120,7 +124,7 @@ func (m *memory) Put(ctx context.Context, k Key, ascending bool, e Entry) (uint3
 		if b != nil {
 			n = len(b.entries)
 		}
-		if n >= m.maxEntriesPerBoard {
+		if n >= m.maxEntriesPerBoard || m.maxEntries > 0 && m.entries >= m.maxEntries {
 			return 0, ErrFull
 		}
 		if b == nil && m.titles[k.Title] >= m.maxBoardsPerTitle {
@@ -138,9 +142,12 @@ func (m *memory) Put(ctx context.Context, k Key, ascending bool, e Entry) (uint3
 	e.Comment = append([]byte(nil), e.Comment...)
 	if old == nil {
 		b.add(&e)
+		m.entries++
+		m.changes++
 	} else if b.better(&e, old) {
 		b.remove(old)
 		b.add(&e)
+		m.changes++
 	}
 	return b.rankOf(e.OnlineID), nil
 }

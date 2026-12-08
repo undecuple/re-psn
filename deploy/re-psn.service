@@ -17,7 +17,8 @@ EnvironmentFile=-/etc/re-psn/re-psn.env
 Restart=on-failure
 RestartSec=2
 DynamicUser=yes
-# a log file, if you set RE_PSN_LOG_FILE, belongs under /var/lib/psnr (the name is kept for existing installs)
+# a log file, if you set RE_PSN_LOG_FILE, belongs under /var/lib/psnr (the name is kept for existing installs), and so does
+# a score file: RE_PSN_DB=file:/var/lib/psnr/scores.json keeps the leaderboards across restarts
 StateDirectory=psnr
 # open files: the default -max-conns is 4096 and a relayed stream holds two sockets, so keep this above twice the value you set
 LimitNOFILE=16384

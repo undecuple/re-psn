@@ -54,6 +54,10 @@ services:
       RE_PSN_MAX_PLAYER_ROOMS: "8"
       # RE_PSN_NO_PEER_TITLES: ""    # titles that need no peer traffic (docs/side-service.md)
       #
+      # --- OPTIONAL: keep the leaderboards across restarts. Scores are in memory by default. ---
+      # Also uncomment the scores line under `volumes:` below and the top-level `volumes:` at the end.
+      # RE_PSN_DB: "file:/var/lib/re-psn/scores.json"
+      #
       # --- OPTIONAL: sign-in passes. Only if you run your own login service that signs passes. ---
       # Off by default. With these on, a client that cannot send AUTH is refused. Also uncomment
       # `volumes:` below and one mount for each file you set. The key file holds public keys, one "<kid> <base64url key>"
@@ -67,6 +71,7 @@ services:
       # RE_PSN_PASS_MAX_UNAUTH_PER_ADDR: "4"
       # RE_PSN_PASS_REVOKED_FILE: "/run/re-psn/pass-revoked"  # optional; same owner and mode
     # volumes:
+    #   - re-psn-scores:/var/lib/re-psn     # the score file; the image makes the folder 10001, mode 0700
     #   - ./pass-keys:/run/re-psn/pass-keys:ro
     #   - ./pass-revoked:/run/re-psn/pass-revoked:ro
     ports:
@@ -84,3 +89,5 @@ services:
       options:
         max-size: "10m"              # rotation: the server does not rotate
         max-file: "5"                # Docker only; podman-compose ignores it
+# volumes:                         # with RE_PSN_DB above
+#   re-psn-scores:
