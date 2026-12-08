@@ -398,7 +398,7 @@ if [ "$app" = 1 ]; then
   fi
   say "Its matching host component is $dir/re-psn-host; standalone re-psn was not changed."
   if [ -n "$desktop" ] && [ "$links" = 1 ]; then
-    say "Links:                  re-psn://add links fill in the app's Add server form and re-psn://join links preselect Play; nothing is saved or contacted until you press a button."
+    say "Links:                  re-psn://add links fill in the app's Add server form and re-psn://join links preselect Play; nothing is saved and the link's server is not contacted until you press a button."
     say "If a link does not open the app, run once: xdg-mime default re-psn.desktop x-scheme-handler/re-psn"
   elif [ -n "$desktop" ]; then
     say "Links:                  off (--no-links); the desktop entry is a menu item only and passes no link to the app."

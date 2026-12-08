@@ -102,10 +102,12 @@ func usage(w io.Writer) {
   re-psn-app host serve [--listen IP:PORT]     explicitly run the owned server component
   re-psn-app open-url re-psn://add?server=HOST[&port=PORT][&name=LABEL]
                                              open the app with the Add server form filled in; nothing is saved
-                                             or contacted until you press Add server (the link alone works too)
+                                             and the link's server is not contacted until you press Add server
+                                             (the link alone works too)
   re-psn-app open-url re-psn://join?server=HOST[:PORT]&title=TITLEID&room=ROOMID
                                              open Play with that server, title ID and room preselected; nothing
-                                             is saved or contacted until you press a button, and no game is started
+                                             is saved and the link's server is not contacted until you press a
+                                             button, and no game is started
   re-psn-app --no-tui                        do not start it: print a note and exit 2
   re-psn-app check [-timeout 5s] HOST:PORT   connect, say HELLO and report what the server answers
   re-psn-app version                         print the version
@@ -120,9 +122,9 @@ func usage(w io.Writer) {
 
 // openURL checks a re-psn:// link and opens the app (or the one already running) with its Add server form filled in
 // (re-psn://add) or with a server, title ID and room preselected on Play (re-psn://join). Any other link is refused: the
-// app opens with a fixed note saying a link was refused and nothing was saved or contacted, because a desktop link
-// handler has no terminal to show the reason in. The link's text never reaches the page; the reason goes to standard
-// error only.
+// app opens with a fixed note saying a link was refused, nothing was saved and no server named in it was contacted,
+// because a desktop link handler has no terminal to show the reason in. The link's text never reaches the page; the
+// reason goes to standard error only.
 func openURL(link string, stdout, stderr io.Writer) int {
 	var args []string
 	var err error
