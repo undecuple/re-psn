@@ -1422,7 +1422,9 @@ the one you meant. See [protocol.md 14.7](protocol.md#147-what-is-not-protected)
 |---|---|---|
 | `psnr_call(c, PSNR_GET_CAPS, NULL, 0, &m, ms)` | request; reply type `PSNR_CAPS`, or `PSNR_ERROR` | yes |
 | `psnr_caps_parse(&m, &caps)` | returns 1, or 0 when short, over-long, or `m->type` is not `PSNR_CAPS`; fills `bits`, `version` and `version_len` (pointing into `m`) | no |
-| `PSNR_CAP_*` | the eight bits above | |
+| `PSNR_CAP_*` | the bits above; `PSNR_CAP_NOTICE` (bit 9, after 0.13.0) says the server sends notices | |
+| `PSNR_WANT_NOTICE` | the GET_CAPS `want` bit that asks for NOTICE pushes: send a 4-byte body made with `psnr_put32` | |
+| `psnr_notice_parse(&m, &n)` | decodes a `PSNR_NOTICE` push: `seconds` until the server expects to stop (0: none) and `text`/`text_len` (1 to `PSNR_NOTICE_MAX` bytes of UTF-8, pointing into `m`); 0 when malformed. Show the text as text only ([protocol.md 6.6](protocol.md#66-notice-0xa9)) | no |
 | `psnr_relay_available(c)` | HELLO_ACK bit 0, a per-title flag | no |
 | `psnr_pass_hint(c)` | HELLO_ACK bit 3: the server wants a pass to connect | no |
 
@@ -4021,6 +4023,7 @@ connection (the old client's next `psnr_poll` returns -1 with `PSNR_DEAD_PEER_CL
 | `client/test_call_deadline.c`, `TestCClientCallDeadline` | Linux only. Wraps `send`, `poll` and `clock_gettime` with a fake clock to check that `psnr_call`'s reply wait starts after the send |
 | `client/test_queue_bounds.c`, `TestCClientQueueBounds` | Linux only. A child process plays a server that floods pushes; checks that one `psnr_poll` reads at most about `PSNR_PUMP_MAX_BYTES` and that the queue limits end the connection with `PSNR_DEAD_QUEUE_FULL` while the queued messages stay readable. |
 | `client/test_relay_pair.c`, `TestCClientRelayPair` | POSIX only. Two native clients move 65553 bytes each way through the real relay |
+| `client/test_notice.c`, `TestCClientNotice` | NOTICE: the decoder, a notice that is current when the client asks, a client that did not ask, and a notice sent while connected |
 | `TestCClientReportsRTT` (`server/rtt_client_test.go`) | the round trip a client reports reaches the server |
 | `client/python/test_psnr_client.py` | the Python client, against `./server` or the binary named in `PSNR_SERVER`; skips if neither |
 | `server/relay_test.go` and the other `relay_*_test.go`, `server/udp_test.go` | server-side relay and UDP behaviour |

@@ -411,6 +411,7 @@ func (s *Server) handleAuth(c *client, req uint32, r *reader) {
 		deny("other subject")
 		return
 	}
+	var kept []byte // the kept notice for a player who asked for notices before signing in
 	if c.sub == "" {
 		var victims []*client
 		if s.requireConnectPass {
@@ -440,6 +441,9 @@ func (s *Server) handleAuth(c *client, req uint32, r *reader) {
 			c.authed = true
 			s.releaseUnauth(c)
 			s.log.Info("hello", "client", c.id, "comm_id", c.commID, "online_id", c.onlineID, "addr", c.addr.String(), "p2p_port", c.p2pPort)
+			if c.wantNotice { // asked before AUTH (caps.go): sent with the OK below, as GET_CAPS would have
+				kept = s.notice.current(time.Now())
+			}
 		}
 		s.subConns[cl.sub]++
 		c.sub = cl.sub
@@ -451,6 +455,9 @@ func (s *Server) handleAuth(c *client, req uint32, r *reader) {
 	}
 	c.authFails = 0
 	s.log.Info("pass accepted", "client", c.id, "sub", subTag(cl.sub), "scopes", cl.scopes)
+	if kept != nil { // immediately before the OK, so a client that has read the OK has read the notice
+		c.send(msgNotice, kept)
+	}
 	w := &writer{}
 	w.u32(req)
 	if s.requireConnectPass {

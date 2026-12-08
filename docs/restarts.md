@@ -33,6 +33,9 @@ your real token.
 ## What stopping does
 
 SIGINT (Ctrl-C), or SIGTERM on systems that provide it, starts a bounded shutdown. On Windows use Ctrl-C.
+First the server sends a `Server stopping` notice to every player whose client asked for notices and waits up to 2 s
+for those to be written (no wait when there are none; health still answers 200 meanwhile); see
+[protocol.md](protocol.md#66-notice-0xa9).
 Readiness becomes false before the server closes the game listeners and all accepted TCP sockets, including peers
 that have not sent HELLO, peers still sending a PROXY header, and pending or paired relay streams. It stops admitting
 new clients and lets handlers finish cleanup within a one-second budget. The HTTP server then stops within that same
@@ -48,7 +51,8 @@ once more on a clean stop, and reads them back at start, so a planned restart lo
 ```mermaid
 flowchart TD
   running["TCP and UDP serving: health 200"] --> stop["Stop signal or serving error"]
-  stop --> unready["Health becomes 503; stop admission"]
+  stop --> notice["Stop signal only: stop notice, up to 2 s"]
+  notice --> unready["Health becomes 503; stop admission"]
   unready --> close["Close listeners and accepted sockets"]
   close --> cleanup["Bounded handler and HTTP cleanup"]
   cleanup --> exit["Process exits"]
@@ -60,8 +64,8 @@ flowchart TD
 
 The supplied [systemd unit](../deploy/re-psn.service) uses `Restart=on-failure` and `RestartSec=2`. A crash or nonzero
 exit requests a restart; a normal stop exits zero. Use `systemctl restart re-psn` for a planned restart. A manual
-`systemctl stop re-psn` keeps it stopped. Allow more than the server's one-second shutdown budget before a supervisor
-forces termination. No unit installation or system service was changed or run for this feature.
+`systemctl stop re-psn` keeps it stopped. Allow more than the server's shutdown budget (up to 2 s for the stop notice,
+then one second) before a supervisor forces termination. No unit installation or system service was changed or run for this feature.
 
 The [Compose example](../docker/docker-compose.yml) uses `restart: unless-stopped`. A restart policy does not itself
 poll `/healthz`, and this change adds no Docker healthcheck. A monitor can query the opt-in listener separately. If

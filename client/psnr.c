@@ -891,6 +891,16 @@ int psnr_caps_parse(const psnr_msg* m, psnr_caps* out)
     return 1;
 }
 
+int psnr_notice_parse(const psnr_msg* m, psnr_notice* out)
+{
+    size_t used;
+    if (m->type != PSNR_NOTICE || m->len < 4) return 0;
+    if (!take_blob(m->data + 4, m->len - 4, &out->text, &out->text_len, &used)) return 0;
+    if (used != m->len - 4 || out->text_len == 0 || out->text_len > PSNR_NOTICE_MAX) return 0;
+    out->seconds = psnr_get32(m->data);
+    return 1;
+}
+
 int psnr_member_parse(const uint8_t* p, size_t len, psnr_member* out, size_t* used)
 {
     size_t b;

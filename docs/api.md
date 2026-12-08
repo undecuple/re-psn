@@ -82,7 +82,7 @@ server carries it only with `-relay` (see [Relay](#relay)).
 | 0x01 | HELLO | `comm_id [12]` `online_id [16]` `p2p_port u16` | HELLO_ACK |
 | 0x02 | HEARTBEAT | optional `rtt_ms u16` | none (ERROR 7 before HELLO) |
 | 0x03 | PEER_AUTH | none | OK |
-| 0x04 | GET_CAPS | none | CAPS (after 0.5.0; a server from 0.5.0 or before answers ERROR 1) |
+| 0x04 | GET_CAPS | none, or `want u32` (bit 0: send me NOTICE pushes; after 0.13.0) | CAPS (after 0.5.0; a server from 0.5.0 or before answers ERROR 1) |
 | 0x05 | AUTH | `version u8` (1) `pass blob` (at most 2048 bytes) | OK, or ERROR 10; ERROR 1 from a server with no pass settings (and from one before this) |
 | 0x06 | SET_COMPAT_KEY | `key blob` (1 to 64 bytes, 0x21 to 0x7E) | OK, or ERROR 1; a server from 0.12.0 or before answers ERROR 1. See [Compatibility keys](#compatibility-keys) |
 
@@ -143,8 +143,24 @@ client's `psnr_poll` sends a HEARTBEAT every 20 seconds.
 | 6 | discover | the server answers LAN discovery (`-discover`) |
 | 7 | pass for relay | `-relay` and `-require-pass relay` are on, the title is not in `-no-peer-titles` and its `-title-rules` entry sets neither `peer` nor `relay` false (before AUTH under `-require-pass connect` this is the only bit GET_CAPS shows, and its version text is empty): the relay needs a pass (see [Sign-in passes](#sign-in-passes)); bit 5 stays clear until one with the `relay` scope is accepted |
 | 8 | compatibility keys | always, from 0.13.0: SET_COMPAT_KEY is understood and rooms match only players with the same key (see [Compatibility keys](#compatibility-keys)) |
+| 9 | notice | always, after 0.13.0: the server sends NOTICE pushes to a client that asks (see "Notices" below) |
 
 A clear bit means the server does not offer the feature to this player. Ignore bits you do not know: later versions may add them. GET_CAPS before HELLO gets ERROR 7 (no hello). A server that predates GET_CAPS answers it with ERROR 1 (bad request); treat that as "nothing reported". The relay bit matches HELLO_ACK's bit 0, except under `-require-pass relay`, where it stays clear until a pass with the `relay` scope is accepted.
+
+**Notices (after 0.13.0).** The operator can send every player a short text, such as "Server restarting in 5 minutes for
+an update", and the server sends "Server stopping" on a clean stop just before it closes the connection. Only a client that
+asks gets one: it sends GET_CAPS with a 4-byte `want` field after `req` and bit 0 set. Without the field nothing changes, a
+later GET_CAPS with the bit clear turns notices off, and a server from 0.13.0 or before ignores the field, so asking is safe
+everywhere. The push is NOTICE (0xA9): `seconds u32` (how long until the server expects to stop, 0 when not given) and
+`text blob` (1 to 200 bytes of UTF-8, printable characters only, no line breaks or other control characters). The server
+keeps the latest notice until its stop time (10 minutes when it has none) and sends it again, with the seconds left, to a
+client that asks later, just before the CAPS reply (under `-require-pass connect`, a client that asks before AUTH gets
+it just before the OK to its AUTH). Show the text as text only: the server checks it, but a forged server
+or anyone on the path can send anything. The C client has `PSNR_WANT_NOTICE`, `PSNR_NOTICE` and `psnr_notice_parse`; the
+desktop app's Go client has `Conn.Caps(ctx, client.WantNotice)`, the `*Notice` push and `Conn.LastNotice`, and the app shows
+the notice from its last check as a banner on the Play page when that check used a game connection: a check that
+reads a working status URL opens none, so it sees no notice. Operators send one through the [admin API](admin-api.md#notices).
+[protocol.md](protocol.md#66-notice-0xa9) has the exact rules.
 
 **Error codes:**
 
@@ -290,7 +306,7 @@ whether to send it and to which server. The result is OK, or the ERROR code: 10 
 mode) or 1 (a server with no pass settings, or from before AUTH: not proof of anything, see above). Under `-require-pass connect` the
 OK carries the UDP token and the client uses it from then on; without those four bytes it keeps the HELLO token. A second call is the
 refresh, and a client makes it before the current pass's `exp`. HELLO_ACK flag bit 3 (`psnr_pass_hint`, `HelloAck.PassRequired`) and
-GET_CAPS bit 7 (`PSNR_CAP_PASS_RELAY`) tell a client whether to expect a pass; they are hints only. The Go client has no GET_CAPS call yet.
+GET_CAPS bit 7 (`PSNR_CAP_PASS_RELAY`) tell a client whether to expect a pass; they are hints only. The Go client sends GET_CAPS with `Conn.Caps`.
 
 **Limits, plainly.** A pass is a bearer token sent over the game's plain TCP: anyone who can read the connection can use it until
 it expires, so it lives at most about an hour (62 minutes with the clock skew, see above). It proves an account signed in; it does not prove anything about the player and holds no
@@ -374,6 +390,7 @@ These are modelled on sceNpMatching2 rooms.
 | 0xA5 | KICKED | `room_id u64`, sent to the kicked member only; the rest get MEMBER_LEFT |
 | 0xA6 | STREAM_OFFER | `stream_id u32` `from_user u32` `vport u16`: a relayed stream is waiting for you (see "Relay") |
 | 0xA8 | PEER_KEY | `room_id u64` `user u32` `key [16]`: the key you share with that member in that room (see "Peer keys"); sent only to a member who sent PEER_AUTH, about a member who did too |
+| 0xA9 | NOTICE | `seconds u32` `text blob`: a short text from the operator (see "Notices" under Session); sent only to a client that asked with GET_CAPS `want` bit 0, after 0.13.0 |
 | 0xA7 | ROUTE | `room_id u64` `user u32` `flags u8`: how to reach that member; bit 0 set = streams to it go through the relay (the server sets it for a player whose probe came from an address other than the `local_ip` it sent, and who is on another network, and for every player with `-relay-force`; never, even with `-relay-force`, when either player's title is in `-no-peer-titles` or has a `-title-rules` entry with `peer` or `relay` false). Sent to both sides when a member joins, only with `-relay` |
 
 ### Compatibility keys

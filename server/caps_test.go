@@ -20,7 +20,7 @@ func getCaps(t *testing.T, p player) (uint32, string) {
 	return bits, string(v)
 }
 
-const capAlways = capRooms | capScores | capRoomCodes | capPeerKeys | capCompatKey
+const capAlways = capRooms | capScores | capRoomCodes | capPeerKeys | capCompatKey | capNotice
 
 func TestCapsDefault(t *testing.T) {
 	_, addr := startRelay(t, false)
@@ -28,6 +28,9 @@ func TestCapsDefault(t *testing.T) {
 	bits, v := getCaps(t, p)
 	if want := uint32(capAlways | capProbe); bits != want {
 		t.Fatalf("bits = %#x, want %#x (no relay, no discovery)", bits, want)
+	}
+	if bits != 0x31F { // the wire values: compatibility keys are bit 8 (0x100), notice is bit 9 (0x200)
+		t.Fatalf("bits = %#x, want 0x31F", bits)
 	}
 	if v != version || v == "" {
 		t.Fatalf("version %q, want %q", v, version)

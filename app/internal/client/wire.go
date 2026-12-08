@@ -14,6 +14,7 @@ import (
 const (
 	typeHello        = 0x01
 	typeHeartbeat    = 0x02
+	typeGetCaps      = 0x04
 	typeAuth         = 0x05
 	typeCreateRoom   = 0x10
 	typeSearchRooms  = 0x11
@@ -28,12 +29,14 @@ const (
 	typeRoomJoined    = 0x90
 	typeRoomList      = 0x91
 	typeOK            = 0x93
+	typeCaps          = 0x94
 	typeScoreRecorded = 0xB0
 	typeRanking       = 0xB1
 
 	typeMemberJoined = 0xA1
 	typeMemberLeft   = 0xA2
 	typeRoute        = 0xA7
+	typeNotice       = 0xA9
 
 	pushFirst = 0xA0 // pushes are 0xA0-0xAF and carry no request id
 	pushLast  = 0xAF
@@ -48,6 +51,7 @@ const (
 	maxRoomBlob = 4096 // every blob put in a room
 	maxComment  = 64   // RECORD_SCORE comment
 	maxRows     = 100  // GET_RANKING count, GET_RANKING_BY_ID n
+	maxNotice   = 200  // NOTICE text
 )
 
 func isPush(t byte) bool { return t >= pushFirst && t <= pushLast }

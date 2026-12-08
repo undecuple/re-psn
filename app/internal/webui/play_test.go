@@ -139,3 +139,31 @@ func TestUIPlayContactsNothingBeforeCheck(t *testing.T) {
 		t.Fatalf("one check made %d queries; want 1", len(rf.queries))
 	}
 }
+
+// A notice the server sent during a check becomes the Play page's banner; the next check without one clears it.
+func TestUIPlayShowsTheServerNotice(t *testing.T) {
+	f := serveUI(t)
+	arrived := time.UnixMilli(1_800_000_000_000)
+	proto := &replyFetch{snap: tui.Snapshot{Notice: &client.Notice{Text: "Server restarting in 5 minutes for an update", Seconds: 300, Arrived: arrived}}}
+	f.server.fetch = proto
+	saveRole(t, f, "play", map[string]any{"server": "play.example.org:36100"})
+	p := playCheck(t, f, "")
+	if p.Notice == nil || p.Notice.Text != "Server restarting in 5 minutes for an update" || p.Notice.StopsAt != arrived.Add(300*time.Second).UnixMilli() {
+		t.Fatalf("notice: %+v", p.Notice)
+	}
+	proto.snap = tui.Snapshot{Notice: &client.Notice{Text: "Maintenance tonight", Arrived: arrived}}
+	if p = playCheck(t, f, ""); p.Notice == nil || p.Notice.StopsAt != 0 {
+		t.Fatalf("notice without a time: %+v", p.Notice)
+	}
+	proto.snap = tui.Snapshot{}
+	if p = playCheck(t, f, ""); p.Notice != nil {
+		t.Fatalf("banner kept after a check without a notice: %+v", p.Notice)
+	}
+	var raw map[string]any
+	if err := json.Unmarshal(callUI(t, f, f.token, "/api/play", map[string]any{"title": "", "board": 0, "boards": false}, 200), &raw); err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := raw["play"].(map[string]any)["notice"]; !ok || v != nil {
+		t.Fatalf("notice field %v %v, want null", v, ok)
+	}
+}

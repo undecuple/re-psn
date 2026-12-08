@@ -405,6 +405,9 @@ func (a *adminServer) handler() http.Handler {
 			case "/admin/v1/unban":
 				method = http.MethodPost
 				serve = func(w http.ResponseWriter, r *http.Request) { a.moderate(w, r, got) }
+			case "/admin/v1/notice":
+				method = http.MethodPost
+				serve = func(w http.ResponseWriter, r *http.Request) { a.sendNotice(w, r, got) }
 			}
 			if serve != nil {
 				if !write {
@@ -551,6 +554,44 @@ func (a *adminServer) connections(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(st)
+}
+
+// sendNotice handles POST /admin/v1/notice: {"text": "...", "seconds": n}, seconds optional. It answers how many
+// players the notice was sent to. The text is never logged (notice.go).
+func (a *adminServer) sendNotice(w http.ResponseWriter, r *http.Request, token *[sha256.Size]byte) {
+	var body struct {
+		Text    string `json:"text"`
+		Seconds int64  `json:"seconds"`
+	}
+	if !readModerationBody(w, r, &body) {
+		return
+	}
+	if err := checkNoticeText(body.Text); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	if body.Seconds < 0 || body.Seconds > maxNoticeSeconds {
+		http.Error(w, errNoticeSeconds.Error(), http.StatusBadRequest)
+		return
+	}
+	a.changeMu.Lock()
+	defer a.changeMu.Unlock()
+	// The token might have rotated while the caller sent the body.
+	if !sameAdminToken(token, a.tokens.Load().write) {
+		w.Header().Set("WWW-Authenticate", "Bearer")
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	sent, err := a.s.sendNotice(body.Text, body.Seconds, a.now())
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(struct {
+		Schema int `json:"schema"`
+		Sent   int `json:"sent"`
+	}{1, sent})
 }
 
 // failTable remembers recent failures per address in a table of fixed size (least recently used goes first), and
