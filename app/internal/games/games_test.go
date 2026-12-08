@@ -4,15 +4,16 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
 )
 
 func TestNormalizeGivesOneForm(t *testing.T) {
-	got := Normalize(Entry{" Alice's game ", " Play.Example.ORG:036100 ", " HTTPS://Play.Example.ORG:443/status ", " Alice_1 ", " NPWR00860_00 "})
-	want := Entry{"Alice's game", "play.example.org:36100", "https://play.example.org/status", "Alice_1", "NPWR00860_00"}
-	if got != want {
+	got := Normalize(Entry{" Alice's game ", " Play.Example.ORG:036100 ", " HTTPS://Play.Example.ORG:443/status ", " Alice_1 ", " NPWR00860_00 ", "", nil, nil})
+	want := Entry{"Alice's game", "play.example.org:36100", "https://play.example.org/status", "Alice_1", "NPWR00860_00", "", nil, nil}
+	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Normalize = %+v, want %+v", got, want)
 	}
 	// Servers report title IDs in upper case, so a lowercase one is stored the same way and still matches their rooms.
@@ -35,26 +36,26 @@ func TestNormalizeGivesOneForm(t *testing.T) {
 
 func TestAddRejectsBadEntries(t *testing.T) {
 	bad := []Entry{
-		{"", "h:1", "", "", ""},
-		{strings.Repeat("x", MaxNameRunes+1), "h:1", "", "", ""},
-		{"a\nb", "h:1", "", "", ""},
-		{"a", "no port", "", "", ""},
-		{"a", "h:1", "ftp://h/s", "", ""},
-		{"a", "h:1", "http://u:p@h/s", "", ""},
-		{"a", "h:1", "", "ab", ""},
-		{"a", "h:1", "", "has space", ""},
-		{"a", "h:1", "", strings.Repeat("n", 17), ""},
-		{"a", "a;touch x:1", "", "", ""},
-		{"a", "$(cmd):1", "", "", ""},
-		{"a", "host name:1", "", "", ""},
-		{"a", "h`id`:1", "", "", ""},
-		{"a\u202eb", "h:1", "", "", ""},
-		{"a\u2066b", "h:1", "", "", ""},
-		{"a", "h:1", "", "", "NPWR00860_000"},
-		{"a", "h:1", "", "", "NPWR 0860"},
-		{"a", "h:1", "", "", "NPWR\u202e0860"},
-		{"a", "h:1", "", "", "<b>x</b>"},
-		{"a", "h:1", "", "", "NPWRé0860"},
+		{"", "h:1", "", "", "", "", nil, nil},
+		{strings.Repeat("x", MaxNameRunes+1), "h:1", "", "", "", "", nil, nil},
+		{"a\nb", "h:1", "", "", "", "", nil, nil},
+		{"a", "no port", "", "", "", "", nil, nil},
+		{"a", "h:1", "ftp://h/s", "", "", "", nil, nil},
+		{"a", "h:1", "http://u:p@h/s", "", "", "", nil, nil},
+		{"a", "h:1", "", "ab", "", "", nil, nil},
+		{"a", "h:1", "", "has space", "", "", nil, nil},
+		{"a", "h:1", "", strings.Repeat("n", 17), "", "", nil, nil},
+		{"a", "a;touch x:1", "", "", "", "", nil, nil},
+		{"a", "$(cmd):1", "", "", "", "", nil, nil},
+		{"a", "host name:1", "", "", "", "", nil, nil},
+		{"a", "h`id`:1", "", "", "", "", nil, nil},
+		{"a\u202eb", "h:1", "", "", "", "", nil, nil},
+		{"a\u2066b", "h:1", "", "", "", "", nil, nil},
+		{"a", "h:1", "", "", "NPWR00860_000", "", nil, nil},
+		{"a", "h:1", "", "", "NPWR 0860", "", nil, nil},
+		{"a", "h:1", "", "", "NPWR\u202e0860", "", nil, nil},
+		{"a", "h:1", "", "", "<b>x</b>", "", nil, nil},
+		{"a", "h:1", "", "", "NPWRé0860", "", nil, nil},
 	}
 	for _, e := range bad {
 		var l List
@@ -63,7 +64,7 @@ func TestAddRejectsBadEntries(t *testing.T) {
 		}
 	}
 	var l List
-	if err := l.Add(Entry{"Game", "h:1", "", "Player_1", "NPWR00860_00"}); err != nil {
+	if err := l.Add(Entry{"Game", "h:1", "", "Player_1", "NPWR00860_00", "", nil, nil}); err != nil {
 		t.Errorf("a good entry was refused: %v", err)
 	}
 }
@@ -111,7 +112,7 @@ func TestParseIsStrict(t *testing.T) {
 		t.Fatalf("own format refused: %v", err)
 	}
 	for name, in := range map[string]string{
-		"version":   `{"version":3,"games":[]}`,
+		"version":   `{"version":4,"games":[]}`,
 		"unknown":   `{"version":1,"games":[],"x":1}`,
 		"field":     `{"version":1,"games":[{"name":"A","server":"h:1","token":"t"}]}`,
 		"trailing":  `{"version":1,"games":[]} {}`,
@@ -138,7 +139,7 @@ func TestMarshalRoundTrips(t *testing.T) {
 		t.Fatal(err)
 	}
 	back, err := Parse(strings.NewReader(string(b)))
-	if err != nil || len(back.Entries) != 2 || back.Entries[0] != l.Entries[0] || back.Entries[1] != l.Entries[1] {
+	if err != nil || len(back.Entries) != 2 || !reflect.DeepEqual(back.Entries, l.Entries) {
 		t.Errorf("round trip changed the list: %v %+v", err, back)
 	}
 	var empty List
@@ -168,7 +169,7 @@ func TestTitleIDFileVersion(t *testing.T) {
 			t.Fatalf("title %q wrote %s", title, b)
 		}
 		back, err := Parse(strings.NewReader(string(b)))
-		if err != nil || len(back.Entries) != 2 || back.Entries[1] != l.Entries[1] {
+		if err != nil || len(back.Entries) != 2 || !reflect.DeepEqual(back.Entries[1], l.Entries[1]) {
 			t.Fatalf("title %q did not round trip: %v %+v", title, err, back)
 		}
 	}

@@ -29,6 +29,7 @@ import (
 	"github.com/undecuple/re-psn/app/internal/client"
 	"github.com/undecuple/re-psn/app/internal/config"
 	"github.com/undecuple/re-psn/app/internal/host"
+	"github.com/undecuple/re-psn/app/internal/launch"
 	"github.com/undecuple/re-psn/app/internal/tui"
 )
 
@@ -147,6 +148,7 @@ type Server struct {
 	bootstrapAdd     *addlink.Offer // an add-server link for the page that opens the current bootstrap; memory only
 	bootstrapRefused bool           // the page that opens the current bootstrap is told a re-psn:// link was refused
 	bootstrapJoin    *addlink.Join  // a join link for that page instead; memory only
+	preselect        *addlink.Join  // the join link a page was last handed, which Play from a link must match; memory only
 	reopenKey        string
 	servers          *serverStore
 	games            *gameStore
@@ -157,6 +159,7 @@ type Server struct {
 	discover         discoverer
 	doctor           doctorRunner
 	lan              []LANServer
+	start            func(launch.Command) error // starts a game's program on Play; tests replace it
 	ctx              context.Context
 	cancel           context.CancelFunc
 	closed           bool
@@ -180,7 +183,7 @@ func New(opts Options) (*Server, error) {
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	srv := &Server{servers: newServerStore(opts.ConfigPath), games: newGameStore(opts.ConfigPath), fetch: tui.NativeStatus{}, addrs: interfaceAddresses, stats: tui.FetchHTTPStats, discover: client.Discover, doctor: gatherDoctor, lan: []LANServer{}, opts: opts, file: f, profile: tui.NewProfileSession(opts.ProfileDir), host: host.New(opts.ServerBinary), action: make(chan struct{}, 1), play: Play{Status: "unchecked", Rooms: []Room{}, Boards: []Board{}}, token: hex.EncodeToString(token[:]), bootstrap: hex.EncodeToString(bootstrap[:]), bootstrapExpires: time.Now().Add(time.Minute), reopenKey: hex.EncodeToString(reopen[:]), ctx: ctx, cancel: cancel}
+	srv := &Server{servers: newServerStore(opts.ConfigPath), games: newGameStore(opts.ConfigPath), fetch: tui.NativeStatus{}, addrs: interfaceAddresses, stats: tui.FetchHTTPStats, discover: client.Discover, doctor: gatherDoctor, lan: []LANServer{}, start: launch.Start, opts: opts, file: f, profile: tui.NewProfileSession(opts.ProfileDir), host: host.New(opts.ServerBinary), action: make(chan struct{}, 1), play: Play{Status: "unchecked", Rooms: []Room{}, Boards: []Board{}}, token: hex.EncodeToString(token[:]), bootstrap: hex.EncodeToString(bootstrap[:]), bootstrapExpires: time.Now().Add(time.Minute), reopenKey: hex.EncodeToString(reopen[:]), ctx: ctx, cancel: cancel}
 	srv.hostSnapshot = func() (host.View, string, string) {
 		url, file := srv.host.StatusSource()
 		return srv.host.View(), url, file
@@ -488,6 +491,11 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		if valid {
 			s.bootstrap = ""
 			s.bootstrapAdd, s.bootstrapJoin, s.bootstrapRefused = nil, nil, false
+			// The newest join link a page shows is the one Play from a link may use; an older page's Play is refused.
+			if join != nil {
+				j := *join
+				s.preselect = &j
+			}
 		}
 		s.mu.Unlock()
 		if !valid {

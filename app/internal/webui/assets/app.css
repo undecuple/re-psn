@@ -1218,3 +1218,11 @@ th{
 .colour-warnings li.colour-ok{color:var(--good)}
 .colours textarea{width:100%;resize:vertical;background:var(--page);color:var(--text);border:1px solid var(--frame)}
 @media(max-width:720px){.colour-modes,.colour-fields{grid-template-columns:minmax(0,1fr)}}
+
+/* Games: the program's arguments, one box each. */
+#game-args-box{border:1px solid var(--line);margin:0 0 12px;padding:8px 12px}
+#game-args-box legend{padding:0 4px}
+#game-args .game-arg{width:auto;flex:1 1 12rem}
+
+/* The confirm dialog keeps line breaks, such as one program argument per line. */
+#confirm-description{white-space:pre-line;overflow-wrap:anywhere}

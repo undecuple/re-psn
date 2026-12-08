@@ -52,8 +52,9 @@ re-psn://join?server=play.example.org:36100&title=NPWR00860_00&room=42
 | `room` | Required. The room ID as your status page lists it: 1 to 18446744073709551615, no leading zero. |
 
 The app opens Play with that server, title and room preselected and says so; the player presses **Save & check server** to
-see the room. The app does not start the game or join the room: the player starts the game with your server in its
-connection settings and picks the room there. The same strict rules apply (no other settings, each once, at most 2048
+see the room. The link never starts anything. If the player has set a program for a saved game with that title, the
+panel offers **Play**, which starts it with `PSNR_SERVER`, `PSNR_TITLE` and `PSNR_ROOM` once the player has saved your
+server; otherwise the player starts the game with your server in its connection settings and picks the room there. The same strict rules apply (no other settings, each once, at most 2048
 bytes), and a link that breaks them opens the app with a note that it was refused. Details:
 [Join links](../app/README.md#join-links).
 

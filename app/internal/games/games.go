@@ -1,16 +1,24 @@
 // Package games keeps the user's own list of games: the name the player gives each one, the saved server it plays on, and
-// optionally the online ID to use there and the title communication ID. The list is a small JSON file beside the settings
-// file. It holds no keys and no tokens, nothing in this package touches the network, and the app launches no game.
+// optionally the online ID to use there, the title communication ID, and the program Play starts with its arguments. The
+// list is a small JSON file beside the settings file. It holds no keys and no tokens, and nothing in this package touches the
+// network or starts a program. Only the player sets a program, in the app's Games panel; see CheckProgram.
 package games
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
+	slashpath "path"
 	"path/filepath"
+	"reflect"
+	"runtime"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -23,10 +31,13 @@ import (
 const FileName = "games.json"
 
 const (
-	// Version is the file format version that supports a title communication ID. It is written only while some entry has
-	// one, so a list without title IDs stays readable by app builds that know only version 1.
-	Version             = 2
+	// Version is the file format version that supports a program per game. It is written only while some entry has one,
+	// so a list without programs stays readable by app builds that know only versions 1 and 2.
+	Version             = 3
 	versionWithoutTitle = 1
+	// versionWithTitle is the file format with a title communication ID but no program. A list is written in the oldest
+	// version that holds it, so app builds that know only that version can still read it.
+	versionWithTitle = 2
 	// MaxTitleIDBytes is the longest title communication ID.
 	MaxTitleIDBytes = 12
 	// MaxEntries is the most games a list may hold.
@@ -35,16 +46,71 @@ const (
 	MaxFileBytes = 64 << 10
 	// MaxNameRunes is the longest game name.
 	MaxNameRunes = 64
+	// MaxProgramBytes is the longest program path.
+	MaxProgramBytes = 4096
+	// MaxArgs is the most arguments a game's program gets, and MaxArgBytes the longest one.
+	MaxArgs     = 32
+	MaxArgBytes = 1024
 )
 
 // Entry is one game. Server and StatusURL are the key of a saved server (see servers.Key), not a copy of its other fields.
-// PlayerName may be empty: the game then uses the name in the app's settings.
+// PlayerName may be empty: the game then uses the name in the app's settings. Program is the absolute path of the program
+// Play starts, empty for none; Args are its arguments, one per box as the player typed them. Confirmed is set once the
+// player has confirmed that program at Play; it counts only while the file is still the one confirmed (see Stamp).
 type Entry struct {
-	Name       string `json:"name"`
-	Server     string `json:"server"`
-	StatusURL  string `json:"status_url,omitempty"`
-	PlayerName string `json:"player_name,omitempty"`
-	TitleID    string `json:"title_id,omitempty"`
+	Name       string   `json:"name"`
+	Server     string   `json:"server"`
+	StatusURL  string   `json:"status_url,omitempty"`
+	PlayerName string   `json:"player_name,omitempty"`
+	TitleID    string   `json:"title_id,omitempty"`
+	Program    string   `json:"program,omitempty"`
+	Args       []string `json:"args,omitempty"`
+	Confirmed  *Stamp   `json:"program_confirmed,omitempty"`
+}
+
+// Stamp identifies a program file as the player confirmed it: its resolved path, size in bytes, modification time in
+// Unix nanoseconds, and File, which names the file itself on this system (see fileIdentity): on Linux its device, inode
+// and change time, on Windows its volume serial number, file index and change time. Replacing the file, or writing to it
+// even with the same size and an old modification time put back, changes the stamp.
+type Stamp struct {
+	Path    string `json:"path"`
+	Size    int64  `json:"size"`
+	ModTime int64  `json:"mtime_ns"`
+	File    string `json:"file"`
+	Launch  string `json:"launch"` // LaunchKey of the game: the program path and the arguments as confirmed
+}
+
+// StampOf is the stamp of e's program file at path (already resolved), as fi describes it, with e's arguments.
+func StampOf(e Entry, path string, fi fs.FileInfo) (Stamp, error) {
+	id, err := fileIdentity(path, fi)
+	if err != nil {
+		return Stamp{}, fmt.Errorf("the program %s cannot be read", path)
+	}
+	return Stamp{Path: path, Size: fi.Size(), ModTime: fi.ModTime().UnixNano(), File: id, Launch: LaunchKey(e)}, nil
+}
+
+// Token is the stamp as one short string, so a confirmation can name exactly the file it was asked about.
+func (s Stamp) Token() string {
+	sum := sha256.Sum256([]byte(s.Path + "\x00" + strconv.FormatInt(s.Size, 10) + "\x00" + strconv.FormatInt(s.ModTime, 10) + "\x00" + s.File + "\x00" + s.Launch))
+	return hex.EncodeToString(sum[:12])
+}
+
+// ConfirmedFor reports whether the player has confirmed this game's program and arguments as they are now, described by
+// stamp.
+func (e Entry) ConfirmedFor(stamp Stamp) bool {
+	return e.Program != "" && e.Confirmed != nil && *e.Confirmed == stamp && stamp.Path == e.Program && stamp.Launch == LaunchKey(e)
+}
+
+// LaunchKey names what Play would start for e: its program and arguments. The page sends back the key it was shown, so
+// an edit made since (in another tab, say) makes Play refuse instead of starting something the page did not show.
+func LaunchKey(e Entry) string {
+	h := sha256.New()
+	h.Write([]byte(e.Program))
+	for _, a := range e.Args {
+		h.Write([]byte{0})
+		h.Write([]byte(a))
+	}
+	return hex.EncodeToString(h.Sum(nil)[:12])
 }
 
 // List is the user's games, in the order they were added.
@@ -91,12 +157,174 @@ func Normalize(e Entry) Entry {
 		}
 		return r
 	}, strings.TrimSpace(e.TitleID))
+	if e.Program = strings.TrimSpace(e.Program); e.Program != "" {
+		e.Program = filepath.Clean(e.Program)
+	}
+	if len(e.Args) == 0 {
+		e.Args = nil
+	} else {
+		e.Args = append([]string(nil), e.Args...)
+	}
+	// A confirmation belongs to one path: it is dropped when the program changes or is cleared.
+	if e.Confirmed != nil && (e.Program == "" || e.Confirmed.Path != e.Program || e.Confirmed.Launch != LaunchKey(e)) {
+		e.Confirmed = nil
+	}
 	return e
+}
+
+// windowsDevices are names Windows treats as devices in any folder and with any extension.
+var windowsDevices = map[string]bool{"CON": true, "PRN": true, "AUX": true, "NUL": true, "CONIN$": true, "CONOUT$": true}
+
+func init() {
+	for _, n := range "123456789" {
+		windowsDevices["COM"+string(n)] = true
+		windowsDevices["LPT"+string(n)] = true
+	}
+}
+
+// ProgramPath checks a program path without looking at the disk, under the rules of the system goos ("windows" or any
+// other): at most MaxProgramBytes of valid text without control or text-direction characters, absolute and already clean
+// (no empty, . or .. parts). On Windows it must start with a drive letter, such as C:\, and end in .exe: a .bat or .cmd file
+// would run through cmd.exe, which is a shell, so it is refused. No other form (\\server\share, \\?\) is accepted, nor a
+// ':' after the drive (a stream), a device name such as CON or COM1 as any part (with or without an extension), or a part
+// that ends in '.' or ' ' (Windows drops those, so the path would not name what it shows).
+func ProgramPath(path, goos string) error {
+	if path == "" {
+		return errors.New("the program path is empty")
+	}
+	if len(path) > MaxProgramBytes || !utf8.ValidString(path) {
+		return fmt.Errorf("the program path must be valid text of at most %d bytes", MaxProgramBytes)
+	}
+	for _, r := range path {
+		if unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) {
+			return errors.New("the program path has a control or text-direction character")
+		}
+	}
+	var rest string
+	sep := "/"
+	if goos == "windows" {
+		sep = "\\"
+		if len(path) < 4 || !(path[0] >= 'A' && path[0] <= 'Z' || path[0] >= 'a' && path[0] <= 'z') || path[1] != ':' || path[2] != '\\' || strings.Contains(path, "/") {
+			return errors.New("the program must be a full path starting with a drive letter, such as C:\\Games\\game.exe")
+		}
+		rest = path[3:]
+		if strings.Contains(rest, ":") {
+			return errors.New("the program path has a ':' after the drive letter")
+		}
+		if !strings.EqualFold(filepath.Ext(strings.ReplaceAll(path, "\\", "/")), ".exe") {
+			return errors.New("on Windows the program must be an .exe file; a .bat or .cmd file would run through a shell")
+		}
+	} else {
+		if !strings.HasPrefix(path, "/") || len(path) < 2 {
+			return errors.New("the program must be a full path starting with /, such as /home/me/games/game")
+		}
+		rest = path[1:]
+	}
+	for _, part := range strings.Split(rest, sep) {
+		if part == "" || part == "." || part == ".." {
+			return errors.New("the program path must be written in full, without empty, . or .. parts")
+		}
+		if goos != "windows" {
+			continue
+		}
+		if strings.HasSuffix(part, ".") || strings.HasSuffix(part, " ") {
+			return errors.New("a part of the program path ends in '.' or a space, which Windows drops")
+		}
+		base, _, _ := strings.Cut(part, ".")
+		if windowsDevices[strings.ToUpper(strings.TrimRight(base, " "))] {
+			return fmt.Errorf("%q in the program path is a Windows device name", part)
+		}
+	}
+	return nil
+}
+
+// CheckProgram checks a program path before it is saved or started, and returns the path with every link resolved and
+// what stat found there. The path follows ProgramPath's rules for goos; resolve (filepath.EvalSymlinks) must succeed and
+// its result follow them too; that file must be a regular file, not a directory or device. On systems other than Windows
+// it must have an executable bit, no write permission for group or others, and belong to self (the app's user) or to
+// root; and so must every folder above it up to /, except that a folder with the sticky bit (such as /tmp) may be
+// writable by others. owner reports a file's owner, false when the system has none to report.
+func CheckProgram(path, goos string, resolve func(string) (string, error), stat func(string) (fs.FileInfo, error), owner func(fs.FileInfo) (int, bool), self int) (string, fs.FileInfo, error) {
+	if err := ProgramPath(path, goos); err != nil {
+		return "", nil, err
+	}
+	real, err := resolve(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil, fmt.Errorf("there is no file at %s", path)
+	}
+	if err != nil {
+		return "", nil, fmt.Errorf("the program %s cannot be read", path)
+	}
+	if err := ProgramPath(real, goos); err != nil {
+		return "", nil, fmt.Errorf("%s leads to %s: %w", path, real, err)
+	}
+	fi, err := stat(real)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil, fmt.Errorf("there is no file at %s", real)
+	}
+	if err != nil {
+		return "", nil, fmt.Errorf("the program %s cannot be read", real)
+	}
+	if !fi.Mode().IsRegular() {
+		return "", nil, fmt.Errorf("%s is not a regular file", real)
+	}
+	if goos != "windows" {
+		if fi.Mode().Perm()&0o111 == 0 {
+			return "", nil, fmt.Errorf("%s is not marked as a program that can be run (chmod +x)", real)
+		}
+		if fi.Mode().Perm()&0o022 != 0 {
+			return "", nil, fmt.Errorf("%s can be changed by other users (group or others may write to it); remove that with chmod go-w", real)
+		}
+		if uid, ok := owner(fi); ok && uid != self && uid != 0 {
+			return "", nil, fmt.Errorf("%s belongs to another user; use a program that belongs to you or to root", real)
+		}
+		// Every folder above it, up to /: whoever can write to one can put another file in the program's place.
+		for dir := slashpath.Dir(real); ; dir = slashpath.Dir(dir) {
+			di, err := stat(dir)
+			if err != nil {
+				return "", nil, fmt.Errorf("the folder %s cannot be read", dir)
+			}
+			if di.Mode().Perm()&0o022 != 0 && di.Mode()&fs.ModeSticky == 0 {
+				return "", nil, fmt.Errorf("the folder %s can be changed by other users (group or others may write to it); keep the program in a folder only you can change", dir)
+			}
+			if uid, ok := owner(di); ok && uid != self && uid != 0 {
+				return "", nil, fmt.Errorf("the folder %s belongs to another user; keep the program in folders that belong to you or to root", dir)
+			}
+			if dir == "/" {
+				break
+			}
+		}
+	}
+	return real, fi, nil
+}
+
+// CheckLocalProgram is CheckProgram for this computer's system, files and user.
+func CheckLocalProgram(path string) (string, fs.FileInfo, error) {
+	return CheckProgram(path, runtime.GOOS, filepath.EvalSymlinks, os.Stat, fileOwner, os.Getuid())
+}
+
+// checkArgs checks a program's arguments: at most MaxArgs, each 1 to MaxArgBytes bytes of valid text without control or
+// text-direction characters. They are passed as they are, one argument each, and never read by a shell.
+func checkArgs(args []string) error {
+	if len(args) > MaxArgs {
+		return fmt.Errorf("a game's program takes at most %d arguments", MaxArgs)
+	}
+	for i, a := range args {
+		if a == "" || len(a) > MaxArgBytes || !utf8.ValidString(a) {
+			return fmt.Errorf("argument %d must be 1 to %d bytes of text", i+1, MaxArgBytes)
+		}
+		for _, r := range a {
+			if unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) {
+				return fmt.Errorf("argument %d has a control or text-direction character", i+1)
+			}
+		}
+	}
+	return nil
 }
 
 // Validate reports whether e is acceptable as it is; Normalize it first.
 func Validate(e Entry) error {
-	if e != Normalize(e) {
+	if !reflect.DeepEqual(e, Normalize(e)) {
 		return errors.New("the game entry is not in its normal form")
 	}
 	if n := utf8.RuneCountInString(e.Name); n < 1 || n > MaxNameRunes {
@@ -129,7 +357,16 @@ func Validate(e Entry) error {
 			return errors.New("the title communication ID may hold only letters, digits, - and _")
 		}
 	}
-	return nil
+	if e.Program == "" {
+		if e.Args != nil {
+			return errors.New("arguments need a program to pass them to")
+		}
+		return nil
+	}
+	if err := ProgramPath(e.Program, runtime.GOOS); err != nil {
+		return err
+	}
+	return checkArgs(e.Args)
 }
 
 // Index returns the position of the game with this name, or -1.
@@ -158,6 +395,29 @@ func (l *List) Add(e Entry) error {
 	return nil
 }
 
+// Replace puts e in place of the game named old, after normalizing and validating it, keeping its position. Renaming onto
+// another game's name is an error. A program confirmation carries over only while the program path stays the same.
+func (l *List) Replace(old string, e Entry) error {
+	i := l.Index(strings.TrimSpace(old))
+	if i < 0 {
+		return errors.New("that game is not in the list")
+	}
+	// A confirmation carries over only while the program and its arguments stay exactly the same.
+	e.Confirmed = nil
+	if prev := l.Entries[i]; prev.Program != "" && LaunchKey(prev) == LaunchKey(Normalize(e)) {
+		e.Confirmed = prev.Confirmed
+	}
+	e = Normalize(e)
+	if err := Validate(e); err != nil {
+		return err
+	}
+	if j := l.Index(e.Name); j >= 0 && j != i {
+		return errors.New("a game with that name is already in the list")
+	}
+	l.Entries[i] = e
+	return nil
+}
+
 // Remove deletes the game with this name and reports whether there was one.
 func (l *List) Remove(name string) bool {
 	i := l.Index(strings.TrimSpace(name))
@@ -168,7 +428,8 @@ func (l *List) Remove(name string) bool {
 	return true
 }
 
-// Parse reads a list from r. It accepts only this package's own format: versions 1 and 2 (a title ID only in 2), known fields only, valid
+// Parse reads a list from r. It accepts only this package's own format: versions 1 to 3 (a title ID from 2, a program, its
+// arguments and its confirmation only in 3), known fields only, valid
 // entries, no duplicate names, at most MaxEntries entries and MaxFileBytes bytes, and nothing after the JSON value.
 func Parse(r io.Reader) (*List, error) {
 	data, err := io.ReadAll(io.LimitReader(r, MaxFileBytes+1))
@@ -196,8 +457,8 @@ func Parse(r io.Reader) (*List, error) {
 	if _, err := dec.Token(); err != io.EOF {
 		return nil, errors.New("the game list has data after its end")
 	}
-	if f.Version != versionWithoutTitle && f.Version != Version {
-		return nil, fmt.Errorf("the game list has version %d; this app reads versions %d and %d", f.Version, versionWithoutTitle, Version)
+	if f.Version < versionWithoutTitle || f.Version > Version {
+		return nil, fmt.Errorf("the game list has version %d; this app reads versions %d to %d", f.Version, versionWithoutTitle, Version)
 	}
 	if len(f.Games) > MaxEntries {
 		return nil, fmt.Errorf("the game list holds more than %d games", MaxEntries)
@@ -207,7 +468,7 @@ func Parse(r io.Reader) (*List, error) {
 		e := saved.Entry
 		if saved.TitleValue != nil {
 			if f.Version == versionWithoutTitle {
-				return nil, fmt.Errorf("game %d has a title communication ID that requires version %d", i+1, Version)
+				return nil, fmt.Errorf("game %d has a title communication ID that requires version %d", i+1, versionWithTitle)
 			}
 			var title *string
 			if err := json.Unmarshal(saved.TitleValue, &title); err != nil || title == nil {
@@ -215,7 +476,13 @@ func Parse(r io.Reader) (*List, error) {
 			}
 			e.TitleID = *title
 		}
+		if f.Version < Version && (e.Program != "" || e.Args != nil || e.Confirmed != nil) {
+			return nil, fmt.Errorf("game %d has a program that requires version %d", i+1, Version)
+		}
 		e = Normalize(e)
+		if !reflect.DeepEqual(e.Confirmed, saved.Entry.Confirmed) {
+			return nil, fmt.Errorf("game %d has a program confirmation for another program or other arguments", i+1)
+		}
 		if err := Validate(e); err != nil {
 			return nil, fmt.Errorf("game %d: %w", i+1, err)
 		}
@@ -235,9 +502,12 @@ func (l *List) Marshal() ([]byte, error) {
 	}
 	version := versionWithoutTitle
 	for _, e := range games {
-		if e.TitleID != "" {
+		if e.Program != "" || e.Args != nil || e.Confirmed != nil {
 			version = Version
 			break
+		}
+		if e.TitleID != "" {
+			version = versionWithTitle
 		}
 	}
 	b, err := json.MarshalIndent(fileFormat{Version: version, Games: games}, "", "  ")

@@ -6,7 +6,7 @@
   // Check all runs 4 servers at a time with 5 s each; 64 unreachable ones take 80 s.
   const CHECK_ALL_MS = 100000;
   const SESSION_KEY = 're-psn-ui-token-v1';
-  const ROUTES = new Set(['/api/settings', '/api/play', '/api/host/start', '/api/host/stop', '/api/host/invite', '/api/host/status', '/api/lan/find', '/api/doctor', '/api/profile/create', '/api/catalog', '/api/grant', '/api/revoke', '/api/friends', '/api/profile/export', '/api/profile/restore', '/api/shutdown', '/api/servers/add', '/api/servers/remove', '/api/servers/check', '/api/servers/check-all', '/api/servers/use', '/api/servers/export', '/api/servers/preview', '/api/servers/import', '/api/servers/clear-history', '/api/games/add', '/api/games/remove', '/api/games/use', '/api/colours']);
+  const ROUTES = new Set(['/api/settings', '/api/play', '/api/host/start', '/api/host/stop', '/api/host/invite', '/api/host/status', '/api/lan/find', '/api/doctor', '/api/profile/create', '/api/catalog', '/api/grant', '/api/revoke', '/api/friends', '/api/profile/export', '/api/profile/restore', '/api/shutdown', '/api/servers/add', '/api/servers/remove', '/api/servers/check', '/api/servers/check-all', '/api/servers/use', '/api/servers/export', '/api/servers/preview', '/api/servers/import', '/api/servers/clear-history', '/api/games/add', '/api/games/remove', '/api/games/use', '/api/colours', '/api/games/play']);
   const personal = mode => mode === 'play' || mode === 'both';
   const hosting = mode => mode === 'host' || mode === 'both';
   function readGuard() { let generation = 0; return {capture: () => generation, invalidate: () => {generation++;}, current: value => value === generation}; }
@@ -95,9 +95,52 @@
   }
   // The connection doctor checks the saved game server, so it waits while the Play boxes hold unsaved edits.
   function doctorGate(dirty) { return dirty ? 'Save & check the server first; the doctor checks the saved game server.' : ''; }
-  // The app has no way to start a game, so the note says what the person does next. game is a Games entry with this title on this server, or null.
-  function joinLaunchNote(fields, game) {
-    return 'The app does not start games or join rooms itself. ' + (game ? 'Your game ' + game.name + ' uses this title on this server: press Use on it under Games for the line to give it, start it yourself' : 'Start the game for ' + fields.title + ' yourself with this server in its connection settings') + ', and choose room ' + fields.room + ' in the game\'s online lobby. Copy room ID puts the number on your clipboard.';
+  // What the person does next. game is a Games entry with this title on this server, or null; playable says a saved game
+  // with this title has a program, so the Play button below can start it. A link never starts anything by itself.
+  function joinLaunchNote(fields, game, playable = false) {
+    if (playable) return 'Press Play to start the chosen game with this server, title and room. A game that reads PSNR_ROOM joins room ' + fields.room + ' itself; otherwise choose it in the game\'s online lobby. Copy room ID puts the number on your clipboard.';
+    return 'The app starts a game only when you press Play on a saved game with a program. ' + (game ? 'Your game ' + game.name + ' uses this title on this server: press Use on it under Games for the line to give it, start it yourself' : 'Start the game for ' + fields.title + ' yourself with this server in its connection settings') + ', and choose room ' + fields.room + ' in the game\'s online lobby. Copy room ID puts the number on your clipboard.';
+  }
+  // Play's own checks of what it passes to a game, the same as the app's: a title ID of 4 capital letters, 5 digits, _ and
+  // 2 digits, and a room number from 1 to 4294967295.
+  const playTitle = t => typeof t === 'string' && /^[A-Z]{4}[0-9]{5}_[0-9]{2}$/.test(t);
+  const playRoom = r => typeof r === 'string' && /^[1-9][0-9]{0,9}$/.test(r) && Number(r) <= 4294967295;
+  // The saved games Play can start for a join link: those with the link's title ID and a program.
+  function joinPlayGames(fields, games) { return (games || []).filter(g => g && g.title_id === fields.title && typeof g.program === 'string' && g.program !== ''); }
+  // Why Play cannot start a game for a join link, or '' when it can. saved is the saved server with the link's address.
+  function joinPlayProblem(fields, saved) {
+    if (!saved) return 'Play uses a link\'s server only once you saved it: press Fill in Add server, then Add server.';
+    if (!playTitle(fields.title)) return 'The link\'s title ID ' + fields.title + ' is not in the form a game is given, such as NPWR00860_00, so Play cannot start a game for it.';
+    if (!playRoom(fields.room)) return 'Room ' + fields.room + ' is too large a number to give a game, so Play cannot start a game for it.';
+    return '';
+  }
+  // How long, in milliseconds, the join panel's Play still waits after a link was applied at joinAt (0 when it is ready).
+  const JOIN_PLAY_DELAY = 1000;
+  function joinPlayWait(joinAt, now) { const left = joinAt + JOIN_PLAY_DELAY - now; return left > 0 ? Math.min(left, JOIN_PLAY_DELAY) : 0; }
+  // The confirm dialog's text before Play first starts a program: the full path and each argument on its own line, as
+  // entered. It promises only what the app checks, and says what the confirmation is not.
+  function playConfirmText(name, program, args) {
+    const list = Array.isArray(args) ? args.map(clean) : [];
+    return 'Play starts ' + clean(program) + ' for ' + clean(name) + (list.length ? ' with these arguments, one per line, as entered:\n' + list.join('\n') : ' with no arguments.') +
+      '\n\nThe app asks again if the program path or the arguments change, or if the file at that path is replaced or written to. This confirms what you set in the Games panel; it is no protection against someone who holds this app\'s session token.';
+  }
+  // What Play starts, in full: the program path, its arguments, and the values it is given.
+  function playStarts(game, values) {
+    const vars = ['PSNR_SERVER=' + values.server].concat(values.title ? ['PSNR_TITLE=' + values.title] : [], values.room ? ['PSNR_ROOM=' + values.room] : []);
+    const args = Array.isArray(game.args) && game.args.length ? ' with the arguments ' + game.args.map(a => '[' + a + ']').join(' ') : '';
+    return 'Play starts ' + game.program + args + ' and gives it ' + vars.join(', ') + '.';
+  }
+  // The body of a Play request: the saved game by name and everything the page shows about what Play starts, so the app
+  // can refuse when that changed (launch_key stands for the program and its arguments as shown). confirm is the token of the
+  // confirmation just given, or ''.
+  function playBody(game, values, link, confirm = '') {
+    return {name: game.name, program: game.program, launch_key: game.launch_key || '', server: values.server, title: values.title || '', room: values.room || '', link: !!link, confirm};
+  }
+  // The body of Add game or Save changes. Arguments are kept exactly as typed, one per box; only empty boxes are left out.
+  function gameFormBody({name, server, statusURL, player, title, program, args}, replace) {
+    const body = {name: name.trim(), server, status_url: statusURL || '', player_name: player.trim(), title_id: title.trim(), program: program.trim(), args: (args || []).filter(a => a !== '')};
+    if (replace) body.replace = replace;
+    return body;
   }
   function joinOfferElsewhere(fields) { return 'A link asked to join room ' + fields.room + ' on ' + fields.server + ', which is done from the Play page. Choose the Play or Both workspace, then open the link again. No server or setting was saved, and nothing contacted the link\'s server.'; }
   async function openSession(capture, storage, fetcher, onAdd, onJoin) {
@@ -426,7 +469,7 @@
   }
   // Home's Check never reads the Play page's unsaved boxes: with unsaved or invalid edits it sends the person to Play instead.
   const homeCheckGate = (dirty, valid) => dirty || !valid ? 'go-play' : 'check';
-  const exported = {homeCheckGate, noticeLine, filterRooms, buildWords, displayName, memberLabels, nowPlaying, nowPlayingWords, nowPlayingLine, copyAddressNote, copyAddressLabel, statusWord, hostWord, statusTone, pingWord, pingTone, gameLine, MAX_ARCHIVE, SESSION_KEY, personal, hosting, ageWords, historyLine, historySpark, historySparkLabel, historyAge, historyClearWords, setupSteps, roomsNote, failureHints, copyText, lanPortFrom, lanRows, lanNote, inviteKind, inviteLoopbackOnly, inviteWanted, statusUptime, statusSummary, statusRows, statusKey, readGuard, clean, fragmentToken, takeToken, openSession, catalogBody, base64, clientAddress, localBind, selectedRelay, responseBytes, makeAPI, serverFormBody, doctorWord, doctorSteps, doctorNote, addOfferFields, addOfferNote, addOfferElsewhere, LINK_REFUSED, joinOfferFields, joinOfferNote, joinLaunchNote, joinOfferElsewhere, linkedRoomWords, linkedRoomPendingWords, linkedRoomState, doctorGate, COLOUR_SLOTS, COLOUR_DERIVED, validColour, contrast, colourSet, colourWarnings, mixColour, colourVars, exportColours, importColours};
+  const exported = {homeCheckGate, noticeLine, filterRooms, buildWords, displayName, memberLabels, nowPlaying, nowPlayingWords, nowPlayingLine, copyAddressNote, copyAddressLabel, statusWord, hostWord, statusTone, pingWord, pingTone, gameLine, MAX_ARCHIVE, SESSION_KEY, personal, hosting, ageWords, historyLine, historySpark, historySparkLabel, historyAge, historyClearWords, setupSteps, roomsNote, failureHints, copyText, lanPortFrom, lanRows, lanNote, inviteKind, inviteLoopbackOnly, inviteWanted, statusUptime, statusSummary, statusRows, statusKey, readGuard, clean, fragmentToken, takeToken, openSession, catalogBody, base64, clientAddress, localBind, selectedRelay, responseBytes, makeAPI, serverFormBody, doctorWord, doctorSteps, doctorNote, addOfferFields, addOfferNote, addOfferElsewhere, LINK_REFUSED, joinOfferFields, joinOfferNote, joinLaunchNote, joinOfferElsewhere, linkedRoomWords, linkedRoomPendingWords, linkedRoomState, doctorGate, COLOUR_SLOTS, COLOUR_DERIVED, validColour, contrast, colourSet, colourWarnings, mixColour, colourVars, exportColours, importColours, joinPlayGames, joinPlayProblem, joinPlayWait, playConfirmText, playStarts, playBody, playTitle, playRoom, gameFormBody};
   if (typeof module !== 'undefined' && module.exports) module.exports = exported;
   if (typeof document === 'undefined') return;
 
@@ -986,15 +1029,16 @@
   function renderJoin() {
     show('play-join', !!joinOffer); if (!joinOffer) return;
     const saved = joinSaved(joinOffer), target = !playDirty && state.settings.server === joinOffer.server;
-    const game = ((state.games && state.games.entries) || []).find(g => g.title_id === joinOffer.title && g.server === joinOffer.server) || null;
-    text('play-join-note', joinOfferNote(joinOffer, saved, target || (!!saved && !joinSavedAtLink), target)); text('play-join-launch', joinLaunchNote(joinOffer, game));
+    const entries = (state.games && state.games.entries) || [], game = entries.find(g => g.title_id === joinOffer.title && g.server === joinOffer.server) || null;
+    text('play-join-note', joinOfferNote(joinOffer, saved, target || (!!saved && !joinSavedAtLink), target)); text('play-join-launch', joinLaunchNote(joinOffer, game, joinPlayGames(joinOffer, entries).length > 0));
     show('play-join-add', !saved);
+    renderJoinPlay();
   }
   function clearLinkedRoom() { linkedRoom = ''; renderRooms(); }
   // Dismiss puts the Play boxes back to the saved server and status URL, and the title box back to what it held before the
   // link, so no press of Enter afterwards saves or contacts the link's server once its panel is gone.
   function dismissJoin() {
-    joinOffer = null; linkedRoom = '';
+    joinOffer = null; linkedRoom = ''; renderJoinPlay();
     $('play-server').value = state.settings.server || ''; $('play-status-url').value = state.settings.status_url || ''; $('play-title-id').value = joinTitleBefore;
     playDirty = false; syncPicked(); renderRooms(); renderPartners(); renderJoin(); controls();
     const title = $('play-title'); title.tabIndex = -1; title.focus();
@@ -1071,8 +1115,42 @@
     select.value = kept >= 0 ? String(kept) : '';
     syncPicked();
   }
-  // Games: a name, a saved server and an optional online ID. Use fills the Play target and the online ID; nothing is contacted.
+  // Games: a name, a saved server, an optional online ID and an optional program. Use fills the Play target and the online
+  // ID; nothing is contacted. Play asks the app to start the saved program; the page itself never starts anything.
   const savedGames = () => state.games || {entries: [], error: '', max: 64};
+  let editingGame = null;
+  const MAX_GAME_ARGS = 32;
+  function argBox(value) {
+    const input = node('input'); input.className = 'game-arg'; input.maxLength = 1024; input.autocomplete = 'off'; input.value = value; input.setAttribute('aria-label', 'Argument');
+    return input;
+  }
+  function setArgBoxes(values) { $('game-args').replaceChildren(...values.map(argBox)); show('game-args-none', !values.length); }
+  const argValues = () => [...$('game-args').querySelectorAll('input.game-arg')].map(input => input.value);
+  function resetGameForm() {
+    editingGame = null; $('games-form').reset(); setArgBoxes([]);
+    text('game-save', 'Add game'); show('game-edit-cancel', false);
+  }
+  function editGame(e) {
+    editingGame = e.name;
+    const entries = savedServers().entries || [], index = entries.findIndex(s => s.server === e.server && (s.status_url || '') === (e.status_url || ''));
+    $('game-name').value = e.name; $('game-server').value = index >= 0 ? String(index) : ''; $('game-player').value = e.player_name || ''; $('game-title-id').value = e.title_id || '';
+    $('game-program').value = e.program || ''; setArgBoxes(Array.isArray(e.args) ? e.args : []);
+    text('game-save', 'Save changes'); show('game-edit-cancel', true); $('game-name').focus();
+    return null;
+  }
+  // Play from the Games table: the game's own saved server and title ID, no room. The app shows the full program path and
+  // asks once before it first starts a program, and again after the path or the file changes.
+  async function playGame(e, values = {server: e.server, title: e.title_id || '', room: ''}, link = false) {
+    const body = playBody(e, values, link);
+    let next = await api.post('/api/games/play', body);
+    if (next && typeof next.confirm === 'string' && next.confirm) {
+      if (!await confirm('Start this program?', playConfirmText(e.name, next.program, next.args), 'Start it')) return null;
+      next = await api.post('/api/games/play', {...body, confirm: next.confirm});
+      if (next && next.confirm) throw new Error('The program file changed while you were asked. Press Play again.');
+    }
+    message('Started ' + e.name + '. ' + playStarts(e, values));
+    return next;
+  }
   function gameButton(label, entry, run) { const b = node('button', label); b.type = 'button'; b.dataset.mutates = ''; b.addEventListener('click', () => action(() => run(entry), null)); return b; }
   function renderGames() {
     const list = savedGames(), key = JSON.stringify(list); if (key === gamesKey) return; gamesKey = key;
@@ -1080,9 +1158,12 @@
     tableRows('games-body', list.entries, 4, 'No games yet. Add one above.', e => {
       const name = node('span', e.name), server = node('span', e.server_name || 'Server removed from your saved servers');
       if (e.title_id) name.append(node('br'), node('small', e.title_id, 'muted'));
+      if (e.program) name.append(node('br'), node('small', 'Starts ' + e.program, 'muted'));
       if (e.server_name) { server.append(node('br'), node('span', e.server, 'muted')); }
       const buttons = node('span', undefined, 'actions');
-      buttons.append(gameButton('Use', e, useGame), gameButton('Remove', e, removeGame));
+      if (e.program) { const play = gameButton('Play', e, playGame); play.setAttribute('aria-label', 'Play ' + clean(e.name)); buttons.append(play); }
+      const edit = gameButton('Edit', e, editGame); edit.setAttribute('aria-label', 'Edit ' + clean(e.name));
+      buttons.append(gameButton('Use', e, useGame), edit, gameButton('Remove', e, removeGame));
       return [name, server, e.player_name || 'App setting', buttons];
     });
     controls();
@@ -1101,6 +1182,25 @@
     const line = gameLine(e.server, e.player_name || (next.settings && next.settings.name) || '');
     $('games-line').value = line; show('games-line-box', !!line);
     text('games-line-note', line ? '' : 'This server address has characters the app will not put in a command line. Set the address in your game yourself.'); message('Play target is now ' + e.name + (e.player_name ? ' with online ID ' + e.player_name : '') + '. Nothing was contacted. Press Save & check server when you are ready.'); return next;
+  }
+  // The Play part of the join-link panel: shown when a saved game has the link's title ID and a program. Several such
+  // games: the person chooses one. It states in full what Play starts, or why it cannot.
+  function renderJoinPlay() {
+    const choices = joinOffer ? joinPlayGames(joinOffer, savedGames().entries) : [];
+    show('play-join-start', choices.length > 0); if (!choices.length) return;
+    const select = $('play-join-game'), key = JSON.stringify(choices.map(g => g.name)), chosen = select.value;
+    if (select.dataset.key !== key) {
+      const fragment = document.createDocumentFragment();
+      for (const g of choices) { const option = node('option', g.name); option.value = g.name; fragment.append(option); }
+      select.replaceChildren(fragment); select.dataset.key = key;
+      select.value = choices.some(g => g.name === chosen) ? chosen : choices[0].name;
+    }
+    const game = choices.find(g => g.name === select.value) || choices[0], problem = joinPlayProblem(joinOffer, joinSaved(joinOffer));
+    text('play-join-starts', problem || playStarts(game, joinOffer)); show('play-join-play', !problem);
+    // A page that opened the link may have put this tab in front of the mouse: Play waits a moment before it takes a click.
+    const wait = joinPlayWait(joinAt, Date.now()), button = $('play-join-play');
+    button.disabled = wait > 0; // action() itself ignores a click while another action runs
+    if (wait > 0) setTimeout(renderJoinPlay, wait);
   }
   async function removeGame(e) {
     if (!await confirm('Remove this game?', e.name + ' is removed from your list. Your saved servers and settings are not changed.', 'Remove')) return null;
@@ -1250,6 +1350,13 @@
   // Fill in Add server is the existing Add server step: it fills that form and the person presses Add server to save.
   $('play-join-add').addEventListener('click', () => { const fields = joinOffer && addOfferFields({server: joinOffer.server, name: ''}); if (fields) applyAddOffer(fields); });
   $('play-join-dismiss').addEventListener('click', dismissJoin);
+  $('play-join-game').addEventListener('change', renderJoinPlay);
+  $('play-join-play').addEventListener('click', () => action(() => {
+    if (joinPlayWait(joinAt, Date.now()) > 0) return null;
+    const game = joinOffer && joinPlayGames(joinOffer, savedGames().entries).find(g => g.name === $('play-join-game').value);
+    if (!game || joinPlayProblem(joinOffer, joinSaved(joinOffer))) throw new Error('Play cannot start a game for this link now.');
+    return playGame(game, {server: joinOffer.server, title: joinOffer.title, room: joinOffer.room}, true);
+  }, null));
   $('rooms-linked-clear').addEventListener('click', () => { clearLinkedRoom(); $('rooms-filter-text').focus(); });
   $('play-saved-manage').addEventListener('click', () => { const title = $('servers-title'); title.tabIndex = -1; title.focus(); });
   $('doctor-run').addEventListener('click', () => { if (doctorRunning || !state || !state.settings.server || playDirty) return; action(runDoctor, null).then(() => $('doctor-run').focus()); });
@@ -1351,8 +1458,17 @@
   submit('games-form', async () => {
     const entries = savedServers().entries || [], chosen = $('game-server').value, e = chosen === '' ? null : entries[Number(chosen)];
     if (!e) throw new Error('Choose one of your saved servers for this game.');
-    const next = await api.post('/api/games/add', {name: $('game-name').value.trim(), server: e.server, status_url: e.status_url || '', player_name: $('game-player').value.trim(), title_id: $('game-title-id').value.trim()});
-    for (const id of ['game-name', 'game-player', 'game-title-id']) $(id).value = ''; return next;
+    const body = gameFormBody({name: $('game-name').value, server: e.server, statusURL: e.status_url || '', player: $('game-player').value, title: $('game-title-id').value, program: $('game-program').value, args: argValues()}, editingGame);
+    const next = await api.post('/api/games/add', body);
+    const saved = ((next && next.games && next.games.entries) || []).find(g => g.name === body.name);
+    resetGameForm();
+    message(saved && saved.program ? 'Saved ' + saved.name + '. Play starts ' + saved.program + '.' : 'Saved ' + body.name + '.');
+    return next;
+  });
+  $('game-edit-cancel').addEventListener('click', () => { resetGameForm(); $('game-name').focus(); });
+  $('game-args-add').addEventListener('click', () => {
+    if (argValues().length >= MAX_GAME_ARGS) { message('A game\'s program takes at most ' + MAX_GAME_ARGS + ' arguments.', true); return; }
+    const box = argBox(''); $('game-args').append(box); show('game-args-none', false); box.focus();
   });
   $('games-line-copy').addEventListener('click', async () => {
     const field = $('games-line'), result = await copyText(field.value, navigator.clipboard);
