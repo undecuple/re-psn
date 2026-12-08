@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+- Docs: the README, `docker/README.md`, the roadmap and the protocol page name 0.14.0 as the newest release and its image;
+  the pages that said notices and display tags came "after 0.13.0" now say "from 0.14.0", and `app/README.md` and
+  `docs/client-ui.md` say an add link leaves the link's server uncontacted until you press Add server, rather than that
+  nothing is contacted (starting the app runs its usual refresh of the servers you chose to watch).
+
 ## [0.14.0] - 2026-12-08
 
 Summary: Hosts can warn players before a restart: the admin API sends a short notice, a clean stop sends "Server stopping", and only clients that ask receive notices, so older games are unaffected. The desktop app gets a connection doctor that checks a saved server step by step and gives a report to copy when asking for help, and opens re-psn://add and re-psn://join links from web pages: they fill in the Add server form or preselect a server, game and room, and no server or setting is saved and the link's server is not contacted until the player presses a button (the app does not start games). Room lists show a display tag after players who have not signed in and a mark after those who have, and the room and leaderboard views show names with PSN online ID characters only, so a name cannot fake the mark; other characters show as `?`.

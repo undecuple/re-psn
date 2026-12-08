@@ -82,7 +82,7 @@ server carries it only with `-relay` (see [Relay](#relay)).
 | 0x01 | HELLO | `comm_id [12]` `online_id [16]` `p2p_port u16` | HELLO_ACK |
 | 0x02 | HEARTBEAT | optional `rtt_ms u16` | none (ERROR 7 before HELLO) |
 | 0x03 | PEER_AUTH | none | OK |
-| 0x04 | GET_CAPS | none, or `want u32` (bit 0: send me NOTICE pushes; after 0.13.0) | CAPS (after 0.5.0; a server from 0.5.0 or before answers ERROR 1) |
+| 0x04 | GET_CAPS | none, or `want u32` (bit 0: send me NOTICE pushes; from 0.14.0) | CAPS (after 0.5.0; a server from 0.5.0 or before answers ERROR 1) |
 | 0x05 | AUTH | `version u8` (1) `pass blob` (at most 2048 bytes) | OK, or ERROR 10; ERROR 1 from a server with no pass settings (and from one before this) |
 | 0x06 | SET_COMPAT_KEY | `key blob` (1 to 64 bytes, 0x21 to 0x7E) | OK, or ERROR 1; a server from 0.12.0 or before answers ERROR 1. See [Compatibility keys](#compatibility-keys) |
 
@@ -143,11 +143,11 @@ client's `psnr_poll` sends a HEARTBEAT every 20 seconds.
 | 6 | discover | the server answers LAN discovery (`-discover`) |
 | 7 | pass for relay | `-relay` and `-require-pass relay` are on, the title is not in `-no-peer-titles` and its `-title-rules` entry sets neither `peer` nor `relay` false (before AUTH under `-require-pass connect` this is the only bit GET_CAPS shows, and its version text is empty): the relay needs a pass (see [Sign-in passes](#sign-in-passes)); bit 5 stays clear until one with the `relay` scope is accepted |
 | 8 | compatibility keys | always, from 0.13.0: SET_COMPAT_KEY is understood and rooms match only players with the same key (see [Compatibility keys](#compatibility-keys)) |
-| 9 | notice | always, after 0.13.0: the server sends NOTICE pushes to a client that asks (see "Notices" below) |
+| 9 | notice | always, from 0.14.0: the server sends NOTICE pushes to a client that asks (see "Notices" below) |
 
 A clear bit means the server does not offer the feature to this player. Ignore bits you do not know: later versions may add them. GET_CAPS before HELLO gets ERROR 7 (no hello). A server that predates GET_CAPS answers it with ERROR 1 (bad request); treat that as "nothing reported". The relay bit matches HELLO_ACK's bit 0, except under `-require-pass relay`, where it stays clear until a pass with the `relay` scope is accepted.
 
-**Notices (after 0.13.0).** The operator can send every player a short text, such as "Server restarting in 5 minutes for
+**Notices (from 0.14.0).** The operator can send every player a short text, such as "Server restarting in 5 minutes for
 an update", and the server sends "Server stopping" on a clean stop just before it closes the connection. Only a client that
 asks gets one: it sends GET_CAPS with a 4-byte `want` field after `req` and bit 0 set. Without the field nothing changes, a
 later GET_CAPS with the bit clear turns notices off, and a server from 0.13.0 or before ignores the field, so asking is safe
@@ -390,7 +390,7 @@ These are modelled on sceNpMatching2 rooms.
 | 0xA5 | KICKED | `room_id u64`, sent to the kicked member only; the rest get MEMBER_LEFT |
 | 0xA6 | STREAM_OFFER | `stream_id u32` `from_user u32` `vport u16`: a relayed stream is waiting for you (see "Relay") |
 | 0xA8 | PEER_KEY | `room_id u64` `user u32` `key [16]`: the key you share with that member in that room (see "Peer keys"); sent only to a member who sent PEER_AUTH, about a member who did too |
-| 0xA9 | NOTICE | `seconds u32` `text blob`: a short text from the operator (see "Notices" under Session); sent only to a client that asked with GET_CAPS `want` bit 0, after 0.13.0 |
+| 0xA9 | NOTICE | `seconds u32` `text blob`: a short text from the operator (see "Notices" under Session); sent only to a client that asked with GET_CAPS `want` bit 0, from 0.14.0 |
 | 0xA7 | ROUTE | `room_id u64` `user u32` `flags u8`: how to reach that member; bit 0 set = streams to it go through the relay (the server sets it for a player whose probe came from an address other than the `local_ip` it sent, and who is on another network, and for every player with `-relay-force`; never, even with `-relay-force`, when either player's title is in `-no-peer-titles` or has a `-title-rules` entry with `peer` or `relay` false). Sent to both sides when a member joins, only with `-relay` |
 
 ### Compatibility keys
@@ -666,7 +666,7 @@ N is above zero.
 
 ### Display tags
 
-After 0.13.0, each room in `/api/stats` and `/api/rooms` has two arrays parallel to `members`. Tags are for room members
+From 0.14.0, each room in `/api/stats` and `/api/rooms` has two arrays parallel to `members`. Tags are for room members
 only: leaderboards show names without them. `tags` holds a display tag for each member who has not signed in: 4 lowercase
 hex characters the server draws from a cryptographic random source when the connection becomes a player. `signed_in` is
 `true` for a member who holds an accepted [sign-in pass](#sign-in-passes) that still counts, and that member's tag is `""`.

@@ -117,8 +117,8 @@ See [Servers you can try](servers.md) for addresses you can copy and add by hand
 
 A website can also offer a `re-psn://add?server=...` link. Clicking it opens the app on Play with the **Add server** form
 filled in and a note saying so (in a Host only workspace, or on first run before you choose one, it only says where Saved
-servers are; choose Play or Both and open the link again). No server or setting is saved and nothing is contacted until
-you press **Add server**, and **Cancel** clears it.
+servers are; choose Play or Both and open the link again). No server or setting is saved and nothing contacts the link's server
+until you press **Add server**, and **Cancel** clears it.
 Links can only fill in this form. How they are checked, registered and turned off:
 [Add-server links](../app/README.md#add-server-links).
 
