@@ -6,6 +6,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+- Client: `psnr_env_server`, `psnr_env_title` and `psnr_env_room` read what the desktop app's Play gives a game:
+  `PSNR_SERVER` as `host[:port]` (port `PSNR_DEFAULT_PORT`, 36100, when none is given), `PSNR_TITLE` as a title ID such as
+  `NPWR00860_00`, and `PSNR_ROOM` as a room number from 1 to 4294967295. Each returns 1 when the variable is set and
+  valid, 0 when it is unset or empty, and -1 when it is set but invalid, and writes its outputs only on 1. They accept the
+  forms the app writes (a host name or dotted IPv4 address; no spaces, signs or leading zeros) and refuse the rest,
+  IPv6 included, since the client connects over IPv4 only. For a value typed by hand, a host name may be in any letter
+  case and is written out in lower case. `psnr_server_parse`, `psnr_title_parse` and
+  `psnr_room_parse` apply the same rules to a string. `client/test_env.c` (`TestCClientEnv`, required in CI) covers valid,
+  edge, invalid, empty and unset values. The runtime adapter example uses them instead of its own parser, connects with
+  `PSNR_TITLE` when set, and joins `PSNR_ROOM`'s room after connecting, staying in the lobby when that room is gone. The
+  SDK guide has a section "Started by the desktop app"; the runtime adapter page links it. The Python client has no
+  equivalent: its tests use `PSNR_SERVER` for the server binary to start. `docs/integrating.md` and the features list no
+  longer say the app starts no game.
+
 - Docs: `docs/runtime-adapter.md`, "Write your own runtime adapter", walks a developer whose port does not use ps3recomp's NP
   modules through an adapter around the C client: a worker thread that owns the connection, a request queue and a
   completion queue drained on the game thread, the threading and blocking rules the client really has, connecting from

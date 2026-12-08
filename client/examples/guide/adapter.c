@@ -11,7 +11,10 @@
  * is answered with GAME_ERR_CANCELLED.
  *
  * Build: cc -std=gnu11 -Wall -Wextra -pedantic -pthread -Iclient client/psnr.c client/examples/guide/adapter.c -o adapter
- * Run:   PSNR_SERVER=127.0.0.1:36100 ./adapter */
+ * Run:   PSNR_SERVER=127.0.0.1:36100 ./adapter
+ * It reads what the desktop app's Play sets: PSNR_SERVER (required to go online), PSNR_TITLE (the title ID to connect
+ * with, instead of COMM_ID) and PSNR_ROOM (a room to join once connected), with psnr_env_server, psnr_env_title and
+ * psnr_env_room. */
 #include "psnr.h"
 
 #include <arpa/inet.h>
@@ -26,7 +29,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define COMM_ID     "RE-PSN-DEMO"   /* a made-up title; a real adapter passes the title's own communication ID */
+#define COMM_ID     "RE-PSN-DEMO"   /* a made-up title, used when PSNR_TITLE is not set; a real adapter passes the title's own communication ID */
 #define COMPAT_KEY  "demo-build-1"  /* build it from the build id and mod list (docs/integrating.md) */
 #define BLOB_CAP    256             /* this example's own cap; the server takes up to 4096 bytes per blob */
 #define REQ_MAX     64              /* queued guest calls per adapter */
@@ -103,7 +106,7 @@ typedef void (*event_fn)(runtime* rt, const game_event* e);
 
 struct runtime {
     char      name[PSNR_ONLINE_ID_MAX + 8];
-    char      host[256];
+    char      host[PSNR_HOST_MAX + 1];
     uint16_t  port;
     pthread_t worker, game_thread;
     pthread_mutex_t lock;            /* guards everything below */
@@ -125,6 +128,9 @@ typedef struct {
 
 /* psnr_connect_error and the connect policy are process-wide: connect one client at a time. */
 static pthread_mutex_t connect_lock = PTHREAD_MUTEX_INITIALIZER;
+
+/* The title ID every connection sends: PSNR_TITLE, or COMM_ID. Set once in main before any worker starts. */
+static char comm_id[PSNR_COMM_ID_MAX + 1] = COMM_ID;
 
 static uint64_t now_ms(void)
 {
@@ -210,7 +216,7 @@ static psnr_client* connect_and_setup(runtime* rt)
 
     memset(&e, 0, sizeof e);
     pthread_mutex_lock(&connect_lock);
-    c = psnr_connect_timeout(rt->host, rt->port, COMM_ID, rt->name, 0, &user, ip, 3000);
+    c = psnr_connect_timeout(rt->host, rt->port, comm_id, rt->name, 0, &user, ip, 3000);
     e.value = c ? user : (uint32_t)psnr_connect_error();
     pthread_mutex_unlock(&connect_lock);
     if (!c) {
@@ -464,29 +470,6 @@ static int rt_dispatch(runtime* rt)
     }
 }
 
-/* PSNR_SERVER is host[:port], as the desktop app's game line and docs/connecting.md write it. 1 set, 0 unset, -1 bad. */
-static int server_from_env(char* host, size_t cap, uint16_t* port)
-{
-    const char* s = getenv("PSNR_SERVER");
-    const char* colon;
-    unsigned long p = 36100;
-    size_t n;
-    if (!s || !*s) return 0;
-    if (strchr(s, '[')) return -1;                     /* the client connects over IPv4 only */
-    colon = strrchr(s, ':');
-    n = colon ? (size_t)(colon - s) : strlen(s);
-    if (colon) {
-        char* end;
-        p = strtoul(colon + 1, &end, 10);
-        if (end == colon + 1 || *end || p == 0 || p > 65535) return -1;
-    }
-    if (n == 0 || n >= cap) return -1;
-    memcpy(host, s, n);
-    host[n] = '\0';
-    *port = (uint16_t)p;
-    return 1;
-}
-
 static int rt_start(runtime* rt, const char* host, uint16_t port, const char* name, event_fn fn, void* user)
 {
     memset(rt, 0, sizeof *rt);
@@ -574,8 +557,10 @@ static int call_and_wait(runtime* rt, int op, uint64_t room, const char* text, i
 
 int main(void)
 {
-    char host[256];
+    char host[PSNR_HOST_MAX + 1];
+    char title[PSNR_TITLE_ID_LEN + 1];
     uint16_t port = 0;
+    uint32_t env_room = 0;
     runtime a, b, b2, bad, slow;
     seen sa, sb, sb2, sbad, sslow;
     struct sockaddr_in la;
@@ -587,9 +572,13 @@ int main(void)
     int r;
 
     signal(SIGPIPE, SIG_IGN);   /* psnr.h: a write to a closed connection can raise SIGPIPE */
-    r = server_from_env(host, sizeof host, &port);
+    /* What the desktop app's Play sets. Each helper writes its output only when the value is set and valid. */
+    r = psnr_env_server(host, sizeof host, &port);
     if (r == 0) { printf("PSNR_SERVER is not set: staying offline\n"); return 0; }
     CHECK(r == 1, "PSNR_SERVER is not host[:port]");
+    r = psnr_env_title(title);
+    if (r == 1) snprintf(comm_id, sizeof comm_id, "%s", title);
+    else if (r < 0) printf("PSNR_TITLE is not a title ID: using %s\n", comm_id);
 
     memset(&sa, 0, sizeof sa); memset(&sb, 0, sizeof sb); memset(&sb2, 0, sizeof sb2); memset(&sbad, 0, sizeof sbad);
     memset(&sslow, 0, sizeof sslow);
@@ -598,6 +587,20 @@ int main(void)
     all[nall++] = &a; all[nall++] = &b;
     CHECK(pump_until(flag_set, &sa.connected) && pump_until(flag_set, &sb.connected), "connect");
     printf("connected\n");
+
+    /* PSNR_ROOM: join that room once connected. A room that closed since the link was made, or a value that is not a
+     * room number, leaves the player in the lobby without an error. */
+    r = psnr_env_room(&env_room);
+    if (r < 0) printf("PSNR_ROOM is not a room number: staying in the lobby\n");
+    if (r == 1) {
+        r = call_and_wait(&a, OP_JOIN, env_room, NULL, 0, &e);
+        if (r != GAME_OK) printf("PSNR_ROOM %" PRIu32 ": game error %d, staying in the lobby\n", env_room, r);
+        else {
+            printf("joined room %" PRIu32 " from PSNR_ROOM as member %u\n", env_room, e.member);
+            /* A game stays. This self-test leaves again, so the checks below see only the room they make. */
+            CHECK(call_and_wait(&a, OP_LEAVE, env_room, NULL, 0, &e) == GAME_OK, "leave the PSNR_ROOM room");
+        }
+    }
 
     CHECK(call_and_wait(&a, OP_CREATE, 0, "mode=1", 0, &e) == GAME_OK && e.member == 1, "create");
     room = e.room;

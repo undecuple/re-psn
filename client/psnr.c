@@ -1005,3 +1005,152 @@ int psnr_rank_next(psnr_cursor* c, psnr_rank* out)
     c->p += 36 + b; c->left -= 36 + b; c->count--;
     return 1;
 }
+
+/* ---- what the desktop app gives a game on Play: PSNR_SERVER, PSNR_TITLE, PSNR_ROOM ---- */
+
+static int env_digit(char c) { return c >= '0' && c <= '9'; }
+
+/* n decimal digits without a sign or leading zero, from 1 to limit. 1 and *out set, or 0. */
+static int env_number(const char* s, size_t n, uint64_t limit, uint64_t* out)
+{
+    uint64_t v = 0;
+    size_t i;
+    if (n == 0 || s[0] == '0') return 0;
+    for (i = 0; i < n; i++) {
+        uint64_t d = (uint64_t)(s[i] - '0');
+        if (!env_digit(s[i]) || v > (limit - d) / 10) return 0;
+        v = v * 10 + d;
+    }
+    *out = v;
+    return 1;
+}
+
+/* Plain dotted decimal: four numbers from 0 to 255, no leading zeros. */
+static int env_ipv4(const char* s, size_t n)
+{
+    size_t i = 0;
+    int part;
+    for (part = 0; part < 4; part++) {
+        size_t start = i;
+        uint64_t v;
+        if (part > 0) {
+            if (i >= n || s[i] != '.') return 0;
+            start = ++i;
+        }
+        while (i < n && env_digit(s[i])) i++;
+        if (i == start) return 0;
+        if (!(i - start == 1 && s[start] == '0') && !env_number(s + start, i - start, 255, &v)) return 0;
+    }
+    return i == n;
+}
+
+/* ASCII lower case; anything else unchanged (no locale). */
+static char env_lower(char c) { return (c >= 'A' && c <= 'Z') ? (char)(c - 'A' + 'a') : c; }
+
+static int env_all(const char* s, size_t n, const char* set)
+{
+    size_t i;
+    if (n == 0) return 0;
+    for (i = 0; i < n; i++) if (!strchr(set, env_lower(s[i]))) return 0;
+    return 1;
+}
+
+/* A label some resolvers read as a number, in either case: 0x.., 0o.., 0b.. or a leading 0 then octal digits (the
+ * app's numberInOtherForm, which it applies after folding the name to lower case, on labels of a-z, 0-9 and -). */
+static int env_number_label(const char* s, size_t n)
+{
+    char b;
+    if (n < 2 || s[0] != '0') return 0;
+    b = env_lower(s[1]);
+    if (b == 'x') return env_all(s + 2, n - 2, "0123456789abcdef");
+    if (b == 'o') return env_all(s + 2, n - 2, "01234567");
+    if (b == 'b') return env_all(s + 2, n - 2, "01");
+    return env_all(s + 1, n - 1, "01234567");
+}
+
+/* A host name as the app checks it, in either case: no trailing dot, at most PSNR_HOST_MAX bytes. */
+static int env_name(const char* s, size_t n)
+{
+    size_t i = 0;
+    if (n == 0 || n > PSNR_HOST_MAX) return 0;
+    while (i <= n) {
+        size_t start = i, len;
+        while (i < n && s[i] != '.') {
+            char c = env_lower(s[i]);
+            if (!((c >= 'a' && c <= 'z') || env_digit(c) || c == '-')) return 0;
+            i++;
+        }
+        len = i - start;
+        if (len == 0 || len > 63 || s[start] == '-' || s[i - 1] == '-' || env_number_label(s + start, len)) return 0;
+        if (i == n) {   /* the last label starts with a letter */
+            char c = env_lower(s[start]);
+            return c >= 'a' && c <= 'z';
+        }
+        i++;
+    }
+    return 0;
+}
+
+int psnr_server_parse(const char* s, char* host, size_t host_size, uint16_t* port)
+{
+    const char* colon;
+    size_t n, i;
+    uint64_t p = PSNR_DEFAULT_PORT;
+    if (!s || !*s) return 0;
+    colon = strchr(s, ':');
+    n = colon ? (size_t)(colon - s) : strlen(s);
+    if (colon && !env_number(colon + 1, strlen(colon + 1), 65535, &p)) return -1;   /* also a second ':' */
+    if (!env_ipv4(s, n) && !env_name(s, n)) return -1;
+    if (!host || !port || n >= host_size) return -1;
+    for (i = 0; i < n; i++) host[i] = env_lower(s[i]);   /* the app's form: a host name in lower case */
+    host[n] = '\0';
+    *port = (uint16_t)p;
+    return 1;
+}
+
+int psnr_title_parse(const char* s, char title[PSNR_TITLE_ID_LEN + 1])
+{
+    int i;
+    if (!s || !*s) return 0;
+    for (i = 0; i < PSNR_TITLE_ID_LEN; i++) {
+        char c = s[i];
+        int ok = i < 4 ? (c >= 'A' && c <= 'Z') : i == 9 ? c == '_' : env_digit(c);
+        if (!ok) return -1;   /* also the NUL of a value that is too short */
+    }
+    if (s[PSNR_TITLE_ID_LEN] != '\0' || !title) return -1;
+    memcpy(title, s, PSNR_TITLE_ID_LEN + 1);
+    return 1;
+}
+
+int psnr_room_parse(const char* s, uint32_t* room)
+{
+    uint64_t v;
+    if (!s || !*s) return 0;
+    if (!env_number(s, strlen(s), 0xFFFFFFFFu, &v) || !room) return -1;
+    *room = (uint32_t)v;
+    return 1;
+}
+
+/* getenv is deprecated in MSVC's CRT in favour of _dupenv_s; the value is copied out at once. */
+static const char* env_get(const char* name)
+{
+#ifdef _MSC_VER
+#  pragma warning(suppress: 4996)
+#endif
+    return getenv(name);
+}
+
+int psnr_env_server(char* host, size_t host_size, uint16_t* port)
+{
+    return psnr_server_parse(env_get("PSNR_SERVER"), host, host_size, port);
+}
+
+int psnr_env_title(char title[PSNR_TITLE_ID_LEN + 1])
+{
+    return psnr_title_parse(env_get("PSNR_TITLE"), title);
+}
+
+int psnr_env_room(uint32_t* room)
+{
+    return psnr_room_parse(env_get("PSNR_ROOM"), room);
+}

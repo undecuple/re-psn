@@ -271,6 +271,84 @@ typedef int (*psnr_connect_policy_fn)(void* user, int purpose, const char* host,
  */
 void psnr_set_connect_policy(psnr_connect_policy_fn fn, void* user);
 
+/**
+ * @name Started by the desktop app
+ * When the player presses Play, the desktop app starts the game's program with every PSNR_* variable removed from its
+ * environment and these set: PSNR_SERVER always, PSNR_TITLE when the game or join link has a title ID, and PSNR_ROOM only
+ * for Play from a join link that names a room. The client itself still reads no environment variable: a game calls these
+ * helpers once at startup if it wants them. Each psnr_env_* function reads one variable with getenv and passes its value to
+ * the matching psnr_*_parse function, which takes the string directly (so the rules can be tested without the
+ * environment). All of them return 1 when the value is set and valid, 0 when it is unset (NULL) or empty, and -1 when it
+ * is set but invalid; they write their outputs only when they return 1. They accept the forms the app writes, and refuse
+ * anything else rather than guess (no spaces, signs, leading zeros or trailing dots). The one allowance is for a
+ * PSNR_SERVER a player types by hand: a host name may be in any letter case, and may leave out the port.
+ * getenv is not thread-safe against a concurrent setenv: call the psnr_env_* functions before starting threads.
+ * @{
+ */
+#define PSNR_DEFAULT_PORT 36100 /**< the server port when PSNR_SERVER names none (TCP and UDP) */
+#define PSNR_HOST_MAX     253   /**< longest host PSNR_SERVER can name, in bytes; a buffer of PSNR_HOST_MAX + 1 always fits */
+#define PSNR_TITLE_ID_LEN 12    /**< length of a title ID such as NPWR00860_00, in bytes */
+/** @} */
+
+/**
+ * @brief Reads a PSNR_SERVER value: host[:port].
+ *
+ * host is a literal IPv4 address in plain dotted decimal (four numbers from 0 to 255, no leading zeros), or a host name
+ * of at most 253 bytes: labels of 1 to 63 of a-z, A-Z, 0-9 and -, not starting or ending with -, joined by single dots
+ * (no trailing dot), the last label starting with a letter, and no label that reads as a number in hex, octal or binary
+ * form in either case (0x1f, 0X1F, 0o7, 0b1, 010). A host name is written to host in lower case, as the app writes it.
+ * port is a decimal number from 1 to 65535 without a sign or leading zero; without ":port" the port is
+ * PSNR_DEFAULT_PORT. The app always writes the port and a lower-case name; players typing the value may not. A bracketed IPv6 address, which the app can save, gives -1:
+ * the client connects over IPv4 only.
+ *
+ * @param s         The value, or NULL.
+ * @param host      Receives the host, NUL-terminated, a name in lower case (on 1 only).
+ * @param host_size Size of host in bytes; a host that does not fit with its NUL gives -1.
+ * @param port      Receives the port (on 1 only).
+ * @return 1 set and valid, 0 NULL or empty, -1 invalid (also when host or port is NULL).
+ */
+int psnr_server_parse(const char* s, char* host, size_t host_size, uint16_t* port);
+
+/**
+ * @brief Reads a PSNR_TITLE value: 4 capital letters, 5 digits, _ and 2 digits, such as NPWR00860_00.
+ *
+ * @param s     The value, or NULL.
+ * @param title Receives the title ID, NUL-terminated (on 1 only). Pass it as comm_id to psnr_connect.
+ * @return 1 set and valid, 0 NULL or empty, -1 invalid (also when title is NULL).
+ */
+int psnr_title_parse(const char* s, char title[PSNR_TITLE_ID_LEN + 1]);
+
+/**
+ * @brief Reads a PSNR_ROOM value: a room number from 1 to 4294967295 in decimal, without a sign, leading zero or spaces.
+ *
+ * @param s    The value, or NULL.
+ * @param room Receives the room (on 1 only). Join it with JOIN_ROOM, whose room field is 64 bits.
+ * @return 1 set and valid, 0 NULL or empty, -1 invalid (also when room is NULL).
+ */
+int psnr_room_parse(const char* s, uint32_t* room);
+
+/**
+ * @brief psnr_server_parse(getenv("PSNR_SERVER"), ...): the server to connect to.
+ *
+ * On 0, stay offline quietly; on -1, tell the player the server setting is not host[:port].
+ */
+int psnr_env_server(char* host, size_t host_size, uint16_t* port);
+
+/**
+ * @brief psnr_title_parse(getenv("PSNR_TITLE"), ...): the title ID to connect with.
+ *
+ * On 0 or -1, use the title's own communication ID.
+ */
+int psnr_env_title(char title[PSNR_TITLE_ID_LEN + 1]);
+
+/**
+ * @brief psnr_room_parse(getenv("PSNR_ROOM"), ...): a room to join once connected.
+ *
+ * On 0 or -1, stay in the lobby. The room may have closed since the link was made: a join that fails with
+ * PSNR_E_NOT_FOUND is not an error for the player.
+ */
+int psnr_env_room(uint32_t* room);
+
 /** @} */
 
 /** @addtogroup psnr_relay

@@ -133,7 +133,11 @@ Who owns what:
 
 - **Server.** Read `PSNR_SERVER` as `host[:port]`, with port 36100 when none is given. That is the form
   [Connecting players](connecting.md) and the desktop app's line for a game use. The client connects over IPv4 only, so
-  refuse a bracketed IPv6 address. When `PSNR_SERVER` is not set, stay offline. `server_from_env` in `adapter.c` does this.
+  refuse a bracketed IPv6 address. When `PSNR_SERVER` is not set, stay offline. `psnr_env_server` in `psnr.h` does this.
+- **Started by the desktop app.** Play also sets `PSNR_TITLE` (the title ID, when known) and `PSNR_ROOM` (a room number,
+  only from a join link). Read them with `psnr_env_title` and `psnr_env_room`: connect with the title, join the room after
+  the setup below, and stay in the lobby quietly when the room is unset, invalid or gone. `adapter.c` does this; the
+  [SDK guide](sdk-guide.md#started-by-the-desktop-app) has the rules.
 - **Name.** The desktop app's line also sets `PS3_NET_ONLINE=1` and `PS3_NP_ONLINE_ID=name`. Those are the names
   ps3recomp's bridge reads. If you want that line to work unchanged, read the name from `PS3_NP_ONLINE_ID`; otherwise use
   your port's own setting. Never fall back to the OS user name: it can be the player's real name. For a name the player
@@ -322,7 +326,10 @@ It starts five adapters in one process. Three connect. Two of them create, searc
 record a score and get "not found" for a room that does not exist; the third connects with the second one's name and so
 takes over its connection. One fails to connect because its name is too long. The last connects to a listener that never
 answers HELLO; while its worker waits there, the game queues a call and stops the adapter, and the call is answered with
-the shutdown error. The last line is `adapter ok`. The repository's check runs the same program:
+the shutdown error. The last line is `adapter ok`. With `PSNR_ROOM` set, the first adapter joins that room right after
+connecting (and, being a self-test, leaves it again); a room that does not exist prints a line and changes nothing. The
+self-test expects a server with no other rooms of its title. The repository's check runs the same program, with
+`PSNR_TITLE` and a missing `PSNR_ROOM` set:
 
 ```sh
 go test -count=1 -run '^TestGuideExamplesMatchTheGuideAndBuild$' ./server

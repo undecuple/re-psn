@@ -549,7 +549,7 @@
    "status": "partial",
    "since": "0.5.0",
    "evidence": "app/cmd/re-psn-app/ui.go, app/internal/host, app/internal/appinstance, docs/client-ui.md",
-   "note": "No game launching or joining/configuration adapter: the Games list (v0.11.0) remembers a saved server and online ID per game and shows the line to give the game, but the app starts no game. Archives hold the app, re-psn-host and the re-psn-window native window; the window needs the system web view (WebKitGTK 4.1 on Linux, WebView2 on Windows), and the browser remains the fallback. Closing a tab keeps its controller/host alive; Stop app ends what it owns. Linux synthetic runtime and Windows PE/Wine controller evidence are distinct; Wine UDP setup fails and does not establish native Windows hosting.",
+   "note": "No joining/configuration adapter: the Games list (v0.11.0) remembers a saved server and online ID per game and shows the line to give the game; Play starts a game only when the player saved a program for it, passing `PSNR_SERVER`, `PSNR_TITLE` and `PSNR_ROOM` (docs/sdk-guide.md, Started by the desktop app). Archives hold the app, re-psn-host and the re-psn-window native window; the window needs the system web view (WebKitGTK 4.1 on Linux, WebView2 on Windows), and the browser remains the fallback. Closing a tab keeps its controller/host alive; Stop app ends what it owns. Linux synthetic runtime and Windows PE/Wine controller evidence are distinct; Wine UDP setup fails and does not establish native Windows hosting.",
    "status_label": "partial",
    "status_class": "warn"
   },
