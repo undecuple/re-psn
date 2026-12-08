@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+- Docs: the README's top row links DeepWiki's generated pages for this repository ("Ask DeepWiki"), a third-party site
+  not run by this project.
 - Docs: the README, `docker/README.md`, the roadmap and the protocol page name 0.15.0 as the newest release and its image
   (the README's "newest" line still named the 0.11.0 image); the roadmap and features list say the metrics endpoint,
   score-file backup steps and custom colours are first in 0.15.0 instead of on main. The add-link text in `app/README.md`
