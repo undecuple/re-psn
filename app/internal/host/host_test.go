@@ -82,27 +82,44 @@ func realServer(t *testing.T) string {
 	return serverBuild.path
 }
 
+// freeGameAddress finds a loopback port that is free for both TCP and UDP. It alternates which protocol picks the port:
+// Windows reserves port ranges per protocol (excluded port ranges), so a port the system hands out for TCP can keep
+// landing in a range that is reserved for UDP, and the other way round.
 func freeGameAddress(t *testing.T) string {
 	t.Helper()
-	for attempt := 0; attempt < 16; attempt++ {
-		ln, err := net.Listen("tcp4", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
-		address := ln.Addr().String()
-		udpAddress, err := net.ResolveUDPAddr("udp4", address)
-		if err != nil {
+	var last error
+	for attempt := 0; attempt < 64; attempt++ {
+		var address string
+		if attempt%2 == 0 {
+			ln, err := net.Listen("tcp4", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			address = ln.Addr().String()
+			udp, err := net.ListenPacket("udp4", address)
 			ln.Close()
-			t.Fatal(err)
-		}
-		udp, err := net.ListenUDP("udp4", udpAddress)
-		ln.Close()
-		if err == nil {
+			if err != nil {
+				last = err
+				continue
+			}
 			udp.Close()
-			return address
+		} else {
+			udp, err := net.ListenPacket("udp4", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			address = udp.LocalAddr().String()
+			ln, err := net.Listen("tcp4", address)
+			udp.Close()
+			if err != nil {
+				last = err
+				continue
+			}
+			ln.Close()
 		}
+		return address
 	}
-	t.Fatal("could not reserve a free TCP/UDP game address")
+	t.Fatalf("could not reserve a free TCP/UDP game address in 64 tries; last error: %v", last)
 	return ""
 }
 func startManager(t *testing.T, m *Manager, address string, relay bool) {
