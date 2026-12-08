@@ -419,7 +419,13 @@ func TestManagerParentDeathClosesLinuxChild(t *testing.T) {
 		m := New(binary)
 		startManager(t, m, os.Getenv("RE_PSN_HOST_TEST_ADDRESS"), false)
 		_, tokenPath := m.StatusSource()
-		if err := os.WriteFile(os.Getenv("RE_PSN_HOST_TEST_READY"), []byte(tokenPath), 0600); err != nil {
+		// Write beside the ready file and rename it into place, so the test never reads a file that exists but is
+		// still empty or half written.
+		ready := os.Getenv("RE_PSN_HOST_TEST_READY")
+		if err := os.WriteFile(ready+".tmp", []byte(tokenPath), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(ready+".tmp", ready); err != nil {
 			t.Fatal(err)
 		}
 		select {}
