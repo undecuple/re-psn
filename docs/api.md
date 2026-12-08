@@ -142,7 +142,7 @@ client's `psnr_poll` sends a HEARTBEAT every 20 seconds.
 | 5 | relay | the server relays streams and datagrams for this player: `-relay` is on, the title is not in `-no-peer-titles` and its `-title-rules` entry sets neither `peer` nor `relay` false |
 | 6 | discover | the server answers LAN discovery (`-discover`) |
 | 7 | pass for relay | `-relay` and `-require-pass relay` are on, the title is not in `-no-peer-titles` and its `-title-rules` entry sets neither `peer` nor `relay` false (before AUTH under `-require-pass connect` this is the only bit GET_CAPS shows, and its version text is empty): the relay needs a pass (see [Sign-in passes](#sign-in-passes)); bit 5 stays clear until one with the `relay` scope is accepted |
-| 8 | compatibility keys | always, after 0.12.0: SET_COMPAT_KEY is understood and rooms match only players with the same key (see [Compatibility keys](#compatibility-keys)) |
+| 8 | compatibility keys | always, from 0.13.0: SET_COMPAT_KEY is understood and rooms match only players with the same key (see [Compatibility keys](#compatibility-keys)) |
 
 A clear bit means the server does not offer the feature to this player. Ignore bits you do not know: later versions may add them. GET_CAPS before HELLO gets ERROR 7 (no hello). A server that predates GET_CAPS answers it with ERROR 1 (bad request); treat that as "nothing reported". The relay bit matches HELLO_ACK's bit 0, except under `-require-pass relay`, where it stays clear until a pass with the `relay` scope is accepted.
 
@@ -160,7 +160,7 @@ A clear bit means the server does not offer the feature to this player. Ignore b
 | 8 | name taken (HELLO; under `-require-pass connect`, AUTH): another player on this server has it |
 | 9 | no relay (STREAM_*): the server runs without `-relay`, or the relay is off for either player's title (`-no-peer-titles`, or a `-title-rules` entry with `peer` or `relay` false) |
 | 10 | pass refused (AUTH), or a pass is needed (STREAM_*): the pass is malformed, expired, for another server, signed by an unknown key, revoked or not allowed here; nothing changed. Under `-require-pass connect`, also any request but HELLO, AUTH, HEARTBEAT and GET_CAPS before AUTH is accepted (see [Connect mode](#connect-mode)) |
-| 11 | incompatible (JOIN_ROOM, JOIN_BY_CODE, after 0.12.0): the room's compatibility key is not the player's, so the room needs a different version or mods (see [Compatibility keys](#compatibility-keys)) |
+| 11 | incompatible (JOIN_ROOM, JOIN_BY_CODE, from 0.13.0): the room's compatibility key is not the player's, so the room needs a different version or mods (see [Compatibility keys](#compatibility-keys)) |
 
 ## Sign-in passes
 
@@ -378,7 +378,7 @@ These are modelled on sceNpMatching2 rooms.
 
 ### Compatibility keys
 
-After 0.12.0. Players of one title can run different builds and mod sets, and joining a room with another build or mod set
+From 0.13.0. Players of one title can run different builds and mod sets, and joining a room with another build or mod set
 desyncs. A title that cares sends a compatibility key once per connection, after HELLO (after AUTH under
 `-require-pass connect`) and before its first room request: SET_COMPAT_KEY (0x06), `key blob`, answered OK. The key is
 1 to 64 bytes of printable ASCII without the space (0x21 to 0x7E), for example a hex hash of the build id and the sorted
@@ -610,7 +610,7 @@ after the usual token check.
 The JSON object contains exactly `version` (server version string), `clients` (the same connected-client count as
 `/api/stats`) and `rooms` (an array). Each room contains exactly `id`, `title` (communication ID), `label`, `max`
 (capacity), `members` (online IDs), `age` (a duration string) and `compat_key` (the room's
-[compatibility key](#compatibility-keys), `""` for none; after 0.12.0, so a reader treats a missing field as none). Rooms in
+[compatibility key](#compatibility-keys), `""` for none; from 0.13.0, so a reader treats a missing field as none). Rooms in
 `/api/stats` have `compat_key` too. Room and member order and field values come from the
 same one-second snapshot as `/api/stats`. Invite-only rooms are excluded.
 
