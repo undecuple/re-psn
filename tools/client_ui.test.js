@@ -79,11 +79,11 @@ test('the saved-server checkbox starts unchecked and Edit restores the saved cho
 });
 test('game routes are fixed local POSTs and nothing else under that prefix is reachable', async () => {
   const calls = [], api = ui.makeAPI(token, async (url, options) => {calls.push([url, options]); return json({settings: {mode: 'play'}});});
-  for (const route of ['add', 'remove', 'use']) await api.post('/api/games/' + route, {name: 'g'});
-  assert.deepEqual(calls.map(c => c[0]), ['add', 'remove', 'use'].map(r => '/api/games/' + r));
+  for (const route of ['add', 'remove', 'use', 'play']) await api.post('/api/games/' + route, {name: 'g'});
+  assert.deepEqual(calls.map(c => c[0]), ['add', 'remove', 'use', 'play'].map(r => '/api/games/' + r));
   assert.ok(calls.every(c => c[1].method === 'POST' && c[1].redirect === 'error' && c[1].credentials === 'omit' && c[1].headers.Authorization === 'Bearer ' + token));
-  for (const other of ['/api/games', '/api/games/', '/api/games/use/', '/api/games/../settings', '/api/games/add?x=1', '/api/games/export']) await assert.rejects(api.post(other, {}), /Unsupported/);
-  assert.equal(calls.length, 3);
+  for (const other of ['/api/games', '/api/games/', '/api/games/use/', '/api/games/../settings', '/api/games/add?x=1', '/api/games/export', '/api/games/play/', '/api/games/start']) await assert.rejects(api.post(other, {}), /Unsupported/);
+  assert.equal(calls.length, 4);
 });
 test('the line for a game holds only a plain address and name, and is empty otherwise', () => {
   assert.equal(ui.gameLine('play.example.org:36100', 'Gamer_9'), 'PS3_NET_ONLINE=1 PSNR_SERVER=play.example.org:36100 PS3_NP_ONLINE_ID=Gamer_9');
@@ -93,10 +93,10 @@ test('the line for a game holds only a plain address and name, and is empty othe
 });
 test('the games panel has the ids the script uses, sits after the saved servers, and runs nothing', () => {
   const html = fs.readFileSync(path.join(__dirname, '../app/internal/webui/assets/index.html'), 'utf8'), js = fs.readFileSync(path.join(__dirname, '../app/internal/webui/assets/app.js'), 'utf8');
-  for (const id of ['games-panel', 'games-title', 'games-count', 'games-error', 'games-form', 'game-name', 'game-server', 'game-player', 'game-title-id', 'games-line-box', 'games-line', 'games-line-copy', 'games-line-note', 'games-body']) assert.match(html, new RegExp('id="' + id + '"'));
+  for (const id of ['games-panel', 'games-title', 'games-count', 'games-error', 'games-form', 'game-name', 'game-server', 'game-player', 'game-title-id', 'game-program', 'game-args', 'game-args-add', 'game-args-none', 'game-save', 'game-edit-cancel', 'play-join-start', 'play-join-game', 'play-join-play', 'play-join-starts', 'games-line-box', 'games-line', 'games-line-copy', 'games-line-note', 'games-body']) assert.match(html, new RegExp('id="' + id + '"'));
   assert.ok(html.indexOf('id="servers-panel"') < html.indexOf('id="games-panel"'));
   assert.match(html, /<input id="games-line" readonly>/); assert.match(js, /renderGames\(\); renderGameServers\(\);/);
-  // The page only shows the line: it never spawns, fetches or opens anything for a game.
+  // The page never spawns, fetches or opens anything for a game: Play only asks the app, through its fixed local route.
   const games = js.slice(js.indexOf('// Games: a name'), js.indexOf('async function checkServer'));
   assert.doesNotMatch(games, /window\.open|location\.|fetch\(|spawn|exec/);
 });
@@ -1141,8 +1141,9 @@ test('joinOfferFields takes the largest room ID and the notes say nothing was sa
   assert.doesNotMatch(ui.joinOfferNote(fields, {name: 'Friends'}, true), /No server or setting was saved/);
   assert.match(ui.joinOfferNote(fields, {name: 'Friends'}, true, true), /It is your Play target now/);
   assert.doesNotMatch(ui.joinOfferNote(fields, {name: 'Friends'}), /Add server/);
-  assert.match(ui.joinLaunchNote(fields, null), /does not start games.*Start the game for NPWR00860_00 yourself.*room 42/);
+  assert.match(ui.joinLaunchNote(fields, null), /starts a game only when you press Play.*Start the game for NPWR00860_00 yourself.*room 42/);
   assert.match(ui.joinLaunchNote(fields, {name: 'Racer'}), /Your game Racer.*press Use on it under Games.*room 42/);
+  assert.match(ui.joinLaunchNote(fields, {name: 'Racer'}, true), /Press Play to start the chosen game.*PSNR_ROOM joins room 42/);
   assert.match(ui.joinOfferElsewhere(fields), /room 42.*Play page.*No server or setting was saved, and nothing (?:has )?contacted the link's server/);
 });
 // applyJoinOffer and renderJoin run after app.js's browser-only early return, so the test cuts their block out and runs it
@@ -1161,9 +1162,9 @@ function joinOfferHarness(mode, servers = [], gamesList = []) {
   const body = 'let setupLeft = false, playDirty = false;\n' + src.slice(start, end) + check[0] + '\nreturn {applyJoinOffer, renderJoin, clearLinkedRoom, dismissJoin, playCheck, setupLeft: () => setupLeft, playDirty: () => playDirty, setDirty: v => { playDirty = v; }, joinOffer: () => joinOffer, linkedRoom: () => linkedRoom};';
   const sent = [];
   const saveSettings = async next => { sent.push(['settings', {server: next.server, status_url: next.status_url}]); return null; };
-  const run = new Function('$', 'text', 'show', 'state', 'personal', 'joinOfferNote', 'joinLaunchNote', 'joinOfferElsewhere', 'savedServers', 'syncPicked', 'renderRooms', 'renderPartners', 'controls', 'render', 'navigate', 'message', 'api', 'fetch', 'saveSettings', body)(
+  const run = new Function('$', 'text', 'show', 'state', 'personal', 'joinOfferNote', 'joinLaunchNote', 'joinOfferElsewhere', 'savedServers', 'syncPicked', 'renderRooms', 'renderPartners', 'controls', 'render', 'navigate', 'message', 'api', 'fetch', 'saveSettings', 'joinPlayGames', 'renderJoinPlay', body)(
     $, text, show, state, ui.personal, ui.joinOfferNote, ui.joinLaunchNote, ui.joinOfferElsewhere, () => state.servers, () => calls.push('sync'), () => calls.push('rooms'), () => calls.push('partners'), () => calls.push('controls'),
-    () => calls.push('render'), (page, focus) => calls.push('navigate:' + page + ':' + focus), value => calls.push('message:' + value), trap, () => calls.push('fetch'), saveSettings);
+    () => calls.push('render'), (page, focus) => calls.push('navigate:' + page + ':' + focus), value => calls.push('message:' + value), trap, () => calls.push('fetch'), saveSettings, ui.joinPlayGames, () => {});
   return {els, calls, run, $, state, sent};
 }
 const joinFields = {server: 'play.example.org:36100', title: 'NPWR00860_00', room: '42'};
@@ -1175,7 +1176,7 @@ test('a join link for an unsaved server preselects Play, offers Add server, and 
   assert.equal(h.$('rooms-filter-text').value, 'typed', 'the typed rooms filter is left alone'); assert.equal(h.run.linkedRoom(), '42');
   assert.equal(h.$('play-join-room').value, '42'); assert.equal(h.$('play-join').hidden, false); assert.equal(h.$('play-join-add').hidden, false);
   assert.match(h.$('play-join-note').textContent, /not in your saved servers.*No server or setting was saved, and nothing (?:has )?contacted the link's server/);
-  assert.match(h.$('play-join-launch').textContent, /does not start games/);
+  assert.match(h.$('play-join-launch').textContent, /starts a game only when you press Play/);
   assert.equal(h.run.playDirty(), true, 'the filled-in boxes must count as unsaved edits'); assert.equal(h.run.setupLeft(), true);
   assert.deepEqual(h.run.joinOffer(), joinFields);
   assert.deepEqual(h.calls, ['render', 'navigate:play:false', 'sync', 'rooms', 'partners', 'controls', 'focus:play-join-title']);
@@ -1366,4 +1367,55 @@ test('the colours route is a fixed local POST', async () => {
   await api.post('/api/colours', {dark: {}, light: {}});
   assert.equal(calls[0][0], '/api/colours'); assert.equal(calls[0][1].method, 'POST');
   for (const other of ['/api/colours/', '/api/colours/import', '/api/colors']) await assert.rejects(api.post(other, {}), /Unsupported/);
+});
+
+test('Play sends the saved game by name with what the page shows, and checks what it can pass to a game', () => {
+  const game = {name: 'Racer', program: '/games/racer', args: ['--fullscreen', 'a b'], launch_key: 'k1', title_id: 'NPWR00860_00', server: 'play.example.org:36100'};
+  assert.deepEqual(ui.playBody(game, {server: 'play.example.org:36100', title: 'NPWR00860_00', room: ''}, false),
+    {name: 'Racer', program: '/games/racer', launch_key: 'k1', server: 'play.example.org:36100', title: 'NPWR00860_00', room: '', link: false, confirm: ''});
+  assert.deepEqual(ui.playBody(game, {server: 'f.example:1', title: 'NPWR00860_00', room: '42'}, true, '7-8'),
+    {name: 'Racer', program: '/games/racer', launch_key: 'k1', server: 'f.example:1', title: 'NPWR00860_00', room: '42', link: true, confirm: '7-8'});
+  assert.equal(ui.playStarts(game, {server: 'f.example:1', title: 'NPWR00860_00', room: '42'}),
+    'Play starts /games/racer with the arguments [--fullscreen] [a b] and gives it PSNR_SERVER=f.example:1, PSNR_TITLE=NPWR00860_00, PSNR_ROOM=42.');
+  assert.equal(ui.playStarts({program: '/g'}, {server: 'h:1', title: '', room: ''}), 'Play starts /g and gives it PSNR_SERVER=h:1.');
+  for (const ok of ['1', '42', '4294967295']) assert.ok(ui.playRoom(ok), ok);
+  for (const bad of ['0', '042', '4294967296', '-1', '1 ', '', undefined]) assert.equal(ui.playRoom(bad), false, String(bad));
+  assert.ok(ui.playTitle('NPWR00860_00'));
+  for (const bad of ['SYNTH', 'npwr00860_00', 'NPWR00860_000', '']) assert.equal(ui.playTitle(bad), false, bad);
+  const fields = {server: 'f.example:1', title: 'NPWR00860_00', room: '42'};
+  assert.deepEqual(ui.joinPlayGames(fields, [game, {...game, name: 'NoProgram', program: ''}, {...game, name: 'Other', title_id: 'NPWR11111_00'}, {...game, name: 'Second'}]).map(g => g.name), ['Racer', 'Second']);
+  assert.match(ui.joinPlayProblem(fields, null), /only once you saved it/);
+  assert.equal(ui.joinPlayProblem(fields, {name: 'Friend'}), '');
+  assert.match(ui.joinPlayProblem({...fields, room: '4294967296'}, {name: 'Friend'}), /too large/);
+  assert.match(ui.joinPlayProblem({...fields, title: 'SYNTH'}, {name: 'Friend'}), /not in the form/);
+});
+test('the game form keeps arguments exactly as typed, drops empty boxes, and never sends a confirmation', () => {
+  const body = ui.gameFormBody({name: ' G ', server: 'h:1', statusURL: '', player: '', title: 'npwr00860_00 ', program: ' /games/g ', args: [' spaced ', '', '$(x)']}, 'Old');
+  assert.deepEqual(body, {name: 'G', server: 'h:1', status_url: '', player_name: '', title_id: 'npwr00860_00', program: '/games/g', args: [' spaced ', '$(x)'], replace: 'Old'});
+  assert.equal('replace' in ui.gameFormBody({name: 'G', server: 'h:1', player: '', title: '', program: '', args: []}, null), false);
+  const js = fs.readFileSync(path.join(__dirname, '../app/internal/webui/assets/app.js'), 'utf8');
+  assert.doesNotMatch(js, /program_confirmed/);
+});
+test('the join panel Play waits about a second after a link is shown, and its click handler checks the wait too', () => {
+  assert.equal(ui.joinPlayWait(1000, 1000), 1000);
+  assert.equal(ui.joinPlayWait(1000, 1500), 500);
+  assert.equal(ui.joinPlayWait(1000, 2000), 0);
+  assert.equal(ui.joinPlayWait(1000, 5000), 0);
+  assert.equal(ui.joinPlayWait(5000, 1000), 1000, 'a clock that went back still waits at most a second');
+  const root = path.join(__dirname, '../app/internal/webui/assets'), html = fs.readFileSync(path.join(root, 'index.html'), 'utf8'), js = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
+  assert.match(html, /<button class="primary" type="button" id="play-join-play">Play<\/button>/);
+  const handler = js.slice(js.indexOf("$('play-join-play').addEventListener"), js.indexOf("$('play-join-play').addEventListener") + 300);
+  assert.match(handler, /if \(joinPlayWait\(joinAt, Date\.now\(\)\) > 0\) return null;/);
+  assert.match(js, /button\.disabled = wait > 0;/);
+});
+test('the Play confirmation shows the full program path and every argument on its own line, as entered', () => {
+  const text = ui.playConfirmText('Racer', '/games/racer', ['--fullscreen', 'a b', '$(id)', ' spaced ']);
+  assert.match(text, /^Play starts \/games\/racer for Racer with these arguments, one per line, as entered:\n--fullscreen\na b\n\$\(id\)\n spaced \n\n/);
+  assert.match(text, /asks again if the program path or the arguments change, or if the file at that path is replaced or written to/);
+  assert.match(text, /no protection against someone who holds this app's session token/);
+  assert.match(ui.playConfirmText('Racer', '/games/racer', []), /^Play starts \/games\/racer for Racer with no arguments\./);
+  assert.match(ui.playConfirmText('Racer', '/games/racer', undefined), /with no arguments\./);
+  assert.doesNotMatch(ui.playConfirmText('R‮acer', '/g\u0007', ['a‮b']), /[\u0007‮]/);
+  const js = fs.readFileSync(path.join(__dirname, '../app/internal/webui/assets/app.js'), 'utf8');
+  assert.match(js, /confirm\('Start this program\?', playConfirmText\(e\.name, next\.program, next\.args\), 'Start it'\)/);
 });

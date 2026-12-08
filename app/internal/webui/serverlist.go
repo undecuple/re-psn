@@ -293,6 +293,18 @@ func (st *serverStore) find(key string) (servers.Entry, bool) {
 	return servers.Entry{}, false
 }
 
+// hasAddress reports whether a saved server has this game server address, with or without a status URL.
+func (st *serverStore) hasAddress(server string) bool {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	for _, e := range st.list.Entries {
+		if e.Server == server {
+			return true
+		}
+	}
+	return false
+}
+
 func (st *serverStore) record(key string, c Check) {
 	st.mu.Lock()
 	defer st.mu.Unlock()

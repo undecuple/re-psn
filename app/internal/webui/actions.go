@@ -280,6 +280,9 @@ func (s *Server) actionRequest(w http.ResponseWriter, r *http.Request) error {
 		if err := s.gameAction(w, r); err != nil {
 			return err
 		}
+	case "/api/games/play":
+		// The one action that starts a program: the saved game's own, after the player pressed Play. It writes its own answer.
+		return s.playGame(w, r)
 	default:
 		if err := s.role(false); err != nil {
 			return err

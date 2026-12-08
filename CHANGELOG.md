@@ -44,6 +44,23 @@ All notable changes to this project are documented here. The format follows
   section of `re-psn.ini`; the app checks them too, and a missing or bad value uses the default for that slot. Nothing is
   fetched. The terminal UI does not use them.
 
+- App: Play can start a saved game. A game in the Games panel can have a program (a full path, saved with links
+  resolved and checked on this computer when you save and at every Play: an existing regular file; on Linux and macOS
+  executable, not writable by group or others, owned by you or root, in folders up to `/` that only you or root can
+  change unless they have the sticky bit; an `.exe` on Windows) and arguments, one per box. Play starts it directly
+  (no shell, no `PATH` search, no input, output discarded; on Linux no descriptors beyond 0 to 2 and on Windows only the
+  standard handles, while other Unix systems are not covered), with `PSNR_SERVER`, `PSNR_TITLE` and, from a join
+  link's panel, `PSNR_ROOM` in its environment and every other `PSNR_*` variable removed. "No shell" is only about how
+  Play starts the program: a shell or interpreter (`cmd.exe`, `powershell.exe`, `wsl.exe`, `/bin/sh`) can still be
+  chosen as the program, and its arguments then do what they say. The first Play after the program or its arguments
+  are set or changed shows the full path and each argument and asks to confirm, and asks again if either changes or
+  the file is replaced or written to. The confirmation is no protection against someone who holds the app's session
+  token, who can now run a program as you; the token's own protections (the one-use launch link, the Host, Origin
+  and Sec-Fetch checks and the page's Content Security Policy) are what stop that. A link can never set a program or
+  start anything, Play uses a link's server only once you saved it, and Play is refused when what the page showed no
+  longer matches. Without a program a game works as before. `games.json` is version 3 while any game has a program.
+  See `app/README.md` (Play).
+
 - Docs: the README says re-psn is not RePSN (repsn.org), a separate project with a similar name, its own accounts,
   emulator build and servers, so that people looking for one do not ask the other for help.
 

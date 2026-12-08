@@ -108,7 +108,9 @@ go build -o re-psn-host ./server
 For a Windows browser build, use `re-psn-host.exe` beside `re-psn-app.exe`; the release builder applies
 `-ldflags "-H=windowsgui"` to the app so normal launch does not open a console. A console build is useful for
 interactive terminal development. `ui --server-binary PATH` can explicitly select a trusted compatible component;
-the browser cannot choose an executable, shell command or arbitrary child arguments.
+the page cannot choose the owned server's program or its arguments. The only program the page can have the app start
+is a saved game's, and that program and its arguments are set only by you in the Games panel; a link, a server, a
+status page or a watched feed cannot set them (see [Play](#play)).
 
 ```sh
 cd app
@@ -223,7 +225,7 @@ the app with a note that a link was refused; the note never shows the link's tex
 reason is written to standard error for a terminal. These are the rules:
 
 - `add` and `join` ([Join links](#join-links)) are the only actions. There is no link that connects, checks a server,
-  starts a game or changes a setting.
+  starts a game, sets a game's program or arguments, or changes a setting.
 - `server` (required) is a host name of letters, digits, dots and hyphens (at most 253 characters, 63 per label) whose
   last label starts with a letter, or an IPv4 or IPv6 address. No user name, path, port inside it, odd address forms such
   as `127.1` or `0x7f000001`, labels in hex or octal form. Percent-encoding is decoded first and the decoded value must follow the same rules.
@@ -281,11 +283,14 @@ does its usual refresh of the servers you chose to watch. **Save & check server*
 the existing Play button: it saves the address as your Play target and asks the server for its rooms for that title. The
 panel follows what you do: once the server is in your saved servers it drops **Fill in Add server**, and once you have
 saved or checked it no longer says that nothing was saved. While the Play boxes hold unsaved edits, such as the ones a link
-fills in, **Run connection doctor** waits, because it checks the saved game server. The app has no way to start a game
-or to join a room for it, so the link stops at this preselection and the panel says so: start the game yourself with this
-server in its connection settings (if a game in your [Games](#games-file) list has this title on this server, the panel
-says to press **Use** on it for the line to give the game), then choose the room in the game's online lobby. Game ports
-never register a link handler; the app stays the only one.
+fills in, **Run connection doctor** waits, because it checks the saved game server. A link never starts anything.
+When a game in your [Games](#games-file) list has the link's title ID and a program, the panel shows **Play** with that game
+(a list to choose from when several have it) and says in full what Play starts: the program path, its arguments and the
+values it is given (see [Play](#play)). Play uses the link's server only once you saved it with **Fill in Add server** and
+**Add server**; until then the panel says so. Without such a game the link stops at this preselection and the panel says
+so: start the game yourself with this server in its connection settings (if a game in your list has this title on this
+server, the panel says to press **Use** on it for the line to give the game), then choose the room in the game's online
+lobby. Game ports never register a link handler; the app stays the only one.
 
 A join link is read as strictly as an add link, with all three settings required, each once:
 
@@ -366,16 +371,71 @@ Check or list change writes the file again.
 ## Games file
 
 `games.json` sits beside `re-psn.ini` and holds the Play screen's games list:
-`{"version": 1, "games": [{"name": "...", "server": "host:port", "status_url": "...", "player_name": "..."}]}`, or version 2 with a
-`"title_id": "..."` on some entries. At most 64
+`{"version": 1, "games": [{"name": "...", "server": "host:port", "status_url": "...", "player_name": "..."}]}`, version 2 with a
+`"title_id": "..."` on some entries, or version 3 with a `"program"` and `"args"` on some entries. At most 64
 entries and no two with the same name; a name of 1 to 64 characters without control or text-direction characters; `server` and `status_url` the
 address pair of a saved server, valid as in the saved-servers file, with `server` made only of letters, digits, dots, dashes, underscores, colons and square brackets; an optional `player_name` that the settings file would accept
 as an online ID (3 to 16 letters, digits, `-` or `_`), and an optional `title_id`, a title communication ID of up to 12 letters,
 digits, `-` or `_`, for matching watched rooms; letters are stored in upper case. While any game has a title ID the file is version 2, which needs this app
 version or newer: older builds refuse it whole and report it as unreadable. With no title IDs the app still writes version 1,
-and a version 1 file with `title_id` is refused. The file is at most 64 KiB, mode 0600, written by atomic replacement,
+and a version 1 file with `title_id` is refused. `program` is the full path of the program **Play** starts for that game
+(on Windows a drive-letter path to an `.exe`), and `args` its arguments, 1 to 1024 bytes each, at most 32, without
+control characters. `program_confirmed` (the program's resolved path, size, modification time and an identity of the
+file: device, inode and change time on Linux, volume serial number, file index and change time on Windows) is written
+by the app after you confirm a program at Play. While any game has a program the file is version 3, which needs this app
+version or newer; without one the app writes version 2 or 1 as before, and an older version with these fields is refused.
+The file is at most 64 KiB, mode 0600, written by atomic replacement,
 and read strictly (unknown fields, a different version or trailing data are refused). An unreadable file is reported and never
-overwritten. It holds no keys or tokens, and the app starts no game and runs nothing from it. See [Games](../docs/client-ui.md#games).
+overwritten. It holds no keys or tokens. The app starts a program from it only when you press Play (below). See
+[Games](../docs/client-ui.md#games).
+
+### Play
+
+**Play** starts a saved game's program, and only when you press it in the app window. The program is set only by you, in
+the Games panel (**Add game** or **Edit**); no link, server, status page, watched feed or import can set or change it or
+its arguments.
+
+- Saving a program checks it on this computer. Links in the path are resolved, and the resolved path is what is saved,
+  shown, checked, confirmed and started. It must be a full path to an existing regular file (not a directory or
+  device). On Linux and macOS the file must be executable, not writable by group or others, and owned by you or by root,
+  and so must every folder above it up to `/`: each must belong to you or to root and be writable by no one else,
+  unless it has the sticky bit (as `/tmp` does). Someone who can change such a folder could put another file in the
+  program's place.
+  On Windows only an `.exe` is accepted (a `.bat` or `.cmd` file would run through `cmd.exe`, a shell), with a drive
+  letter, no `:` after the drive, no device name such as `CON` or `COM1` as any part, and no part ending in `.` or a
+  space. For a launcher script on Windows, use an `.exe` that runs it. Proton or Wine games use a launcher program you
+  pick, such as a script on Linux. The check runs again at every Play; if the saved path has since become a link, Play
+  refuses until you save the program again.
+- The first Play after a program or its arguments are set or changed shows the full resolved path and each argument on
+  its own line, as entered, and asks you to confirm. The answer is remembered for that game until the resolved path or
+  any argument changes, or the file there is replaced or written to: the app compares its size and modification time
+  and, on Linux, its device, inode and change time, on Windows its volume serial number, file index and change time. It
+  does not check what the program itself runs or reads. The confirmation guards against a program you did not mean to
+  run, set by mistake or changed on disk; it is not a protection against someone who holds the session token (see the
+  last point), who can confirm as well as you can.
+- The app starts the program directly with its own path: no shell, no search of `PATH`. That is only about how Play
+  starts it. You can choose a shell or interpreter as the program (`cmd.exe`, `powershell.exe`, `wsl.exe`, `/bin/sh`,
+  `python3`), and its arguments then do what they say, such as running a command or a script; choose one only when
+  that is what you want. Its arguments are the saved ones, one per box, exactly as typed. Its working folder is the
+  program's folder, it gets no input, its output is discarded, and it runs on its own: the app does not wait for it or
+  read anything from it. On Linux no open file of the app other than standard input, output and error (descriptors 0
+  to 2) reaches it, and on Windows only the standard handles are passed; other Unix systems are not covered by this.
+- Its environment is the app's own with every `PSNR_*` variable removed, plus `PSNR_SERVER=host:port` (the game's saved
+  server, or a join link's server once you saved it), `PSNR_TITLE` (the title ID, 4 capital letters, 5 digits, `_` and 2
+  digits) when the game or link has one, and `PSNR_ROOM` (a room number from 1 to 4294967295) only for Play from a join
+  link's panel. Each value is checked first; a value that fails its check is not sent, nothing starts, and Play says why.
+- The request names the saved game and carries what the page showed (program, a key for the program and its arguments,
+  server, title, room). The app refuses it when that no longer matches: after an edit in another tab, or when a newer
+  join link has arrived since the page showed the room (then open the newest link). In a join link's panel, Play takes
+  no click for about a second after the link is shown.
+- Session token: anyone holding the app's session token can set a program and confirm it, and so run a program as you;
+  the app cannot tell a click from a request made with the token, so the confirmation above does not stop them. What
+  stops that is how the token is kept: it is handed only to the page through a one-use launch link, every request must
+  come from the app's own loopback origin (Host, Origin and Sec-Fetch checks), and the page's Content Security Policy
+  allows no outside script.
+
+Without a program, a game works as before: **Use** shows the line to give it. A game that does not read `PSNR_ROOM`
+still lands on the right server; choose the room in its lobby.
 
 ## Settings file
 
@@ -424,7 +484,7 @@ also has modules that only their tests or their own dependencies' tests use (`ay
 
 ## What the client does not do yet
 
-The app does not launch/join a recomp game, implement its trophy/HLE semantics, verify earned trophies, award platinum,
+The app starts a game only through [Play](#play) and does not join rooms itself; it does not implement a recomp's trophy/HLE semantics, verify earned trophies, award platinum,
 upload trophies or provide live friend presence/invitations. It does not authenticate legacy gameplay names or create
 GitHub/Discord verification badges. Extra theme presets remain a separate feature, and the terminal UI does not use
 the browser's custom colours.

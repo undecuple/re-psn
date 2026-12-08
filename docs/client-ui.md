@@ -23,7 +23,8 @@ component. Games still connect directly to the standalone server without this ap
 
 Selecting a workspace or saving settings starts no host, trophy broker or registration. Local-only trophy setup does
 not need a remote server. Role-appropriate controls stay separate; a successful check is labeled reachability, not a
-live game session. The app does not change a recomp's networking files or launch/join a game for you.
+live game session. The app does not change a recomp's networking files. It starts a game only when you press **Play** on a
+saved game that has a program (see [Games](#games)), and it does not join rooms itself.
 
 After you choose a workspace for the first time, a short **Getting started** checklist lists what is set (server, name,
 whether the server was checked; for a host, its listen address and whether it is running). It only reads your saved
@@ -51,7 +52,7 @@ as if the server were empty. A status page also reports how many unlisted rooms 
 copies the game server address you saved; if the browser blocks copying, the address is selected and you copy it with
 Ctrl+C. When a check fails, the page lists a few things that may be the cause (the port, a firewall or router that
 does not forward it, a server that is not running, a status page that needs a token). They are places to look, not a
-diagnosis. The app still does not join rooms or launch games.
+diagnosis. Checking a server does not join rooms or start games.
 
 The Play page also has a **Find on your network** panel. **Find on my network (broadcasts to this subnet)** first asks
 one question in the page; if you press **Send the broadcast**, the app sends one small discovery message to the
@@ -132,8 +133,11 @@ server step if not). The panel shows the room ID with **Copy room ID** and follo
 closes it, clears the room and puts the Play boxes back to your saved settings. No server or setting is saved, and nothing
 contacts the link's server, until you press **Save & check server** or another button; starting the app still does its usual
 refresh of the servers you chose to watch. In a Host only workspace, or on first run before you choose one, the app only
-shows a message: choose Play or Both, then open the link again. The app does not start the game or join the room: start the
-game yourself and choose that room in its online lobby. A join link the app refuses opens it with the same note as a refused
+shows a message: choose Play or Both, then open the link again. A link never starts anything. When a saved game has the
+link's title ID and a program, the panel shows **Play** with that game (choose one when several have it) and says what Play
+starts: the program path, its arguments, and `PSNR_SERVER`, `PSNR_TITLE` and `PSNR_ROOM`. Play uses the link's server only
+once you saved it with **Add server**. Otherwise start the game yourself and choose that room in its online lobby. A join
+link the app refuses opens it with the same note as a refused
 add link, never the link's text. Details: [Join links](../app/README.md#join-links).
 
 ![Saved servers: two loopback test servers, each checked three times (ping 18 ms, Fast; Reachable 3 of last 3), with Edit on each row; above, the watched Bob test server shows its one room, 1 of 2 players](img/app-servers.png)
@@ -235,9 +239,33 @@ server and status URL into the Play target and, when the game has an online ID, 
 saved online ID alone. Like **Use** for a server it forgets the status-reader token file when the status URL changes, asks first
 if you have unsaved edits, and contacts nothing: you still press **Save & check server** when you are ready. Then the page shows
 the line to give your game, such as `PS3_NET_ONLINE=1 PSNR_SERVER=play.example.org:36100 PS3_NP_ONLINE_ID=Gamer_9`, with a
-**Copy line** button. The app starts no game and runs nothing from this list: the line is text for you to use. It is built only
+**Copy line** button. The line is text for you to use. It is built only
 for a plain address (letters, digits, dots, dashes, underscores, colons and square brackets); a saved server with other
 characters in its address cannot be given a game, and if one arrives some other way the page shows no line.
+
+**Optional program Play starts** is the full path of the game, or of a launcher you trust, and **Add an argument** adds a box
+for each argument, passed exactly as typed. Only you set these, here; **Edit** on a game fills the form to change them. Saving
+checks the path on this computer and saves it with any links resolved: it must exist and be a regular file; on Linux and
+macOS executable, not writable by group or others and owned by you or root, in folders up to `/` that belong to you or
+root and that no one else can write to (a folder with the sticky bit, such as `/tmp`, may be); on Windows an `.exe` (a
+`.bat` or `.cmd` file would run through a shell). A game with a program gets a **Play** button. The first Play after the
+program or its arguments are set or changed shows the full resolved path and each argument on its own line, and asks you
+to confirm; the answer is kept until the path or an argument changes, or the file there is replaced or written to (the
+app compares its size and modification time and, on Linux, its device, inode and change time, on Windows its volume
+serial number, file index and change time). Play starts the program directly, without a shell, with no input and its
+output discarded (on Linux with no open file of the app beyond descriptors 0 to 2, on Windows with only the standard
+handles; other Unix systems are not covered), and gives it
+`PSNR_SERVER` (the game's saved server) and `PSNR_TITLE` (its title ID, when it has one in the `NPWR00860_00` form), with
+any other `PSNR_*` variable removed. "Without a shell" is only about how Play starts the program: you can choose a shell or
+interpreter as the program (`cmd.exe`, `powershell.exe`, `wsl.exe`, `/bin/sh`), and its arguments then do what they say.
+While any game has a program, `games.json` is version 3, which needs this app version or newer. Details:
+[Play](../app/README.md#play).
+
+Session token: since Play can start programs, anyone holding the app's session token can run a program as you; the app
+cannot tell a click from a request made with the token, and such a holder can confirm a program as well as you can, so
+the confirmation is no protection against them. What stops that is the token's protection: it reaches only the
+page, through a one-use launch link (the bootstrap), every request must come from the app's own loopback origin (Host,
+Origin and Sec-Fetch checks), and the page's Content Security Policy allows no outside script.
 
 A game points at a saved server by its address and status URL, not by a copy. If you remove that server, the game stays in the
 list marked "Server removed from your saved servers" and **Use** is refused until you add the server again or remove the game.
@@ -272,8 +300,10 @@ is shown as "not reported", a limit of 0 as "no limit", and a host that does not
 are dropped when the host stops or restarts.
 
 The controller starts its trusted component with bounded, fixed settings and checks its private authenticated status
-source. Port conflicts and startup failures are errors, not permission to replace another server. The browser cannot
-select arbitrary executables/arguments or control a remote server. Advanced source setups can explicitly select a
+source. Port conflicts and startup failures are errors, not permission to replace another server. The page cannot choose
+the owned server's program or its arguments, or control a remote server. The only program the page can have the app
+start is a saved game's, which you set in the Games panel; no link, server, status page or watched feed can set it or
+its arguments (see [Games](#games)). Advanced source setups can explicitly select a
 trusted compatible component through `ui --server-binary PATH`.
 
 **Stop owned host** disconnects its players and ends that child only. Its current rooms/scores use memory storage and
