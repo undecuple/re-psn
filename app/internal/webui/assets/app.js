@@ -48,9 +48,59 @@
     return {server: add.server, name: add.name.trim() || host.slice(0, 64)};
   }
   function addOfferNote(fields) { return 'A link filled in ' + fields.server + ' below. Nothing was saved or contacted. Check the address, then press Add server to save it, or Cancel.'; }
-  const LINK_REFUSED = 'A re-psn link was refused: it was not a valid re-psn://add link, so the app opened without it. Nothing was saved or contacted.';
+  const LINK_REFUSED = 'A re-psn link was refused: it was not a valid re-psn:// link, so the app opened without it. Nothing was saved or contacted.';
   function addOfferElsewhere(fields) { return 'A link asked to add ' + fields.server + ' to Saved servers, which are on the Play page. Choose the Play or Both workspace, then open the link again. Nothing was saved or contacted.'; }
-  async function openSession(capture, storage, fetcher, onAdd) {
+  // A join link (re-psn://join?server=...&title=...&room=...) reaches the page the same way, already checked by the app. It is
+  // checked again here and only preselects Play: the person still presses Save & check server, and the app starts no game.
+  // The server is checked like the app's Go check for host names and IPv4: a host name whose labels are 1 to 63 letters,
+  // digits and inner hyphens, the last starting with a letter and none in hex, octal or binary form or with a leading zero;
+  // or a dotted IPv4 address without leading zeros; then a port from 1 to 65535. An IPv6 address only has to be in
+  // brackets and use hex digits, colons and dots: this is looser than Go, which writes it in its one normal form.
+  const MAX_ROOM = '18446744073709551615';
+  function joinHost(host) {
+    if (/^\[[0-9a-f:.]{2,45}\]$/.test(host)) return host.includes(':');
+    const octets = host.split('.');
+    if (octets.length === 4 && octets.every(o => /^(0|[1-9][0-9]{0,2})$/.test(o))) return octets.every(o => Number(o) <= 255);
+    if (host.length > 253) return false;
+    const labels = host.split('.');
+    if (!labels.every(l => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(l))) return false;
+    if (!/^[a-z]/.test(labels[labels.length - 1])) return false;
+    return !labels.some(l => /^0x[0-9a-f]+$|^0o?[0-7]+$|^0b[01]+$/.test(l));
+  }
+  function joinOfferFields(join) {
+    if (!join || typeof join !== 'object' || typeof join.server !== 'string' || typeof join.title !== 'string' || typeof join.room !== 'string') return null;
+    const match = /^([a-z0-9.-]{1,253}|\[[0-9a-f:.]{2,45}\]):([1-9][0-9]{0,4})$/.exec(join.server);
+    if (!match || !joinHost(match[1]) || Number(match[2]) > 65535 || !/^[A-Z0-9_-]{1,12}$/.test(join.title) || !/^[1-9][0-9]{0,19}$/.test(join.room)) return null;
+    if (join.room.length === MAX_ROOM.length && join.room > MAX_ROOM) return null;
+    return {server: join.server, title: join.title, room: join.room};
+  }
+  // saved is the saved server with this address now, or null when it is not in the list. acted is true once the person has
+  // saved something since the link (this server became the Play target, or was added to Saved servers); target is true
+  // when the saved Play target is this server and the Play boxes hold no unsaved edits.
+  function joinOfferNote(fields, saved, acted = false, target = false) {
+    const where = saved ? 'your saved server ' + saved.name + ' (' + fields.server + ')' : fields.server + ', which is not in your saved servers';
+    const asks = 'A link asks you to join room ' + fields.room + ' of title ' + fields.title + ' on ' + where + '.';
+    if (target) return asks + ' It is your Play target now. Press Save & check server to check it again and list its rooms for this title.';
+    if (acted) return asks + ' Press Save & check server to make it your Play target and list its rooms.';
+    return asks + ' It filled in the Game server, the title communication ID and the room to show. No server or setting was saved, and nothing has contacted the link\'s server. Press Save & check server to make it your Play target and list its rooms' + (saved ? '.' : ', or Fill in Add server to keep it in your list.');
+  }
+  function linkedRoomWords(room) { return 'Showing room ' + room + ' from a link.'; }
+  function linkedRoomPendingWords(room) { return 'Room ' + room + ' will be shown after Save & check server.'; }
+  // Whether the room a link set can be shown: 'none' without one; 'ready' once the last check was of the link's server and
+  // finished after the link arrived (since, in ms); 'pending' before that, so an earlier check of another server is never
+  // filtered and shown as if it were the link's room.
+  function linkedRoomState(play, offer, room, since) {
+    if (!room || !offer) return 'none';
+    return play && play.address === offer.server && Number(play.checked_at) >= since ? 'ready' : 'pending';
+  }
+  // The connection doctor checks the saved game server, so it waits while the Play boxes hold unsaved edits.
+  function doctorGate(dirty) { return dirty ? 'Save & check the server first; the doctor checks the saved game server.' : ''; }
+  // The app has no way to start a game, so the note says what the person does next. game is a Games entry with this title on this server, or null.
+  function joinLaunchNote(fields, game) {
+    return 'The app does not start games or join rooms itself. ' + (game ? 'Your game ' + game.name + ' uses this title on this server: press Use on it under Games for the line to give it, start it yourself' : 'Start the game for ' + fields.title + ' yourself with this server in its connection settings') + ', and choose room ' + fields.room + ' in the game\'s online lobby. Copy room ID puts the number on your clipboard.';
+  }
+  function joinOfferElsewhere(fields) { return 'A link asked to join room ' + fields.room + ' on ' + fields.server + ', which is done from the Play page. Choose the Play or Both workspace, then open the link again. No server or setting was saved, and nothing contacted the link\'s server.'; }
+  async function openSession(capture, storage, fetcher, onAdd, onJoin) {
     if (!capture.bootstrap) return capture.token;
     const controller = new AbortController(), deadline = setTimeout(() => controller.abort(), 10000);
     try {
@@ -62,6 +112,8 @@
       try { storageHandle(storage).setItem(SESSION_KEY, result.token); } catch {} // Current tab can work without storage.
       const offer = result.link_refused === true ? {refused: true} : addOfferFields(result.add);
       if (offer && onAdd) onAdd(offer);
+      const join = offer ? null : joinOfferFields(result.join);
+      if (join && onJoin) onJoin(join);
       return result.token;
     } finally { clearTimeout(deadline); }
   }
@@ -305,7 +357,7 @@
   }
   // Home's Check never reads the Play page's unsaved boxes: with unsaved or invalid edits it sends the person to Play instead.
   const homeCheckGate = (dirty, valid) => dirty || !valid ? 'go-play' : 'check';
-  const exported = {homeCheckGate, noticeLine, filterRooms, buildWords, nowPlaying, nowPlayingWords, nowPlayingLine, copyAddressNote, copyAddressLabel, statusWord, hostWord, statusTone, pingWord, pingTone, gameLine, MAX_ARCHIVE, SESSION_KEY, personal, hosting, ageWords, historyLine, historySpark, historySparkLabel, historyAge, historyClearWords, setupSteps, roomsNote, failureHints, copyText, lanPortFrom, lanRows, lanNote, inviteKind, inviteLoopbackOnly, inviteWanted, statusUptime, statusSummary, statusRows, statusKey, readGuard, clean, fragmentToken, takeToken, openSession, catalogBody, base64, clientAddress, localBind, selectedRelay, responseBytes, makeAPI, serverFormBody, doctorWord, doctorSteps, doctorNote, addOfferFields, addOfferNote, addOfferElsewhere, LINK_REFUSED};
+  const exported = {homeCheckGate, noticeLine, filterRooms, buildWords, nowPlaying, nowPlayingWords, nowPlayingLine, copyAddressNote, copyAddressLabel, statusWord, hostWord, statusTone, pingWord, pingTone, gameLine, MAX_ARCHIVE, SESSION_KEY, personal, hosting, ageWords, historyLine, historySpark, historySparkLabel, historyAge, historyClearWords, setupSteps, roomsNote, failureHints, copyText, lanPortFrom, lanRows, lanNote, inviteKind, inviteLoopbackOnly, inviteWanted, statusUptime, statusSummary, statusRows, statusKey, readGuard, clean, fragmentToken, takeToken, openSession, catalogBody, base64, clientAddress, localBind, selectedRelay, responseBytes, makeAPI, serverFormBody, doctorWord, doctorSteps, doctorNote, addOfferFields, addOfferNote, addOfferElsewhere, LINK_REFUSED, joinOfferFields, joinOfferNote, joinLaunchNote, joinOfferElsewhere, linkedRoomWords, linkedRoomPendingWords, linkedRoomState, doctorGate};
   if (typeof module !== 'undefined' && module.exports) module.exports = exported;
   if (typeof document === 'undefined') return;
 
@@ -347,7 +399,8 @@
     $('host-stop').disabled = blocked || !state.host.running;
     $('overview-host-stop').hidden = !state.host.running; $('overview-host-stop').disabled = blocked || !state.host.running;
     $('overview-check').disabled = blocked;
-    $('doctor-run').disabled = blocked || !state.settings.server;
+    $('doctor-run').disabled = blocked || !state.settings.server || playDirty;
+    text('doctor-dirty', doctorGate(playDirty)); show('doctor-dirty', playDirty);
     $('use-host').disabled = blocked || state.settings.mode !== 'both' || !state.host.running;
   }
   async function action(fn, success) {
@@ -435,9 +488,10 @@
     return 'manual';
   }
   // Client-side only: narrows the rooms already fetched by Check. Nothing is contacted, saved or marked as an edit.
-  function filterRooms(rooms, text, freeOnly) {
+  // linkedRoom is a room ID a join link set: only the room with exactly that ID is kept. The typed filter is separate.
+  function filterRooms(rooms, text, freeOnly, linkedRoom) {
     const q = String(text || '').trim().toLowerCase();
-    return (rooms || []).filter(r => (!q || String(r.title || '').toLowerCase().includes(q) || String(r.id || '').toLowerCase().includes(q)) && (!freeOnly || r.current < r.max));
+    return (rooms || []).filter(r => (!linkedRoom || String(r.id) === linkedRoom) && (!q || String(r.title || '').toLowerCase().includes(q) || String(r.id || '').toLowerCase().includes(q)) && (!freeOnly || r.current < r.max));
   }
   // Players across the public rooms of the last Check; null when there is no snapshot.
   function nowPlaying(rooms) {
@@ -474,9 +528,12 @@
   function buildWords(key) { const k = typeof key === 'string' ? key.slice(0, 8) : ''; return k ? ' · build ' + k : ''; }
   function renderRooms() {
     const all = state.play.rooms || [], text_ = $('rooms-filter-text').value, free = $('rooms-filter-free').checked;
-    const shown = filterRooms(all, text_, free), filtering = !!text_.trim() || free;
-    tableRows('rooms-body', shown, 4, all.length && filtering ? 'No rooms match this filter.' : 'No room snapshot. Check a server to load its public rooms.', r => [r.id, r.title + buildWords(r.compat_key), r.current + '/' + r.max, (r.members || []).join(', ')]);
-    text('rooms-filter-note', filtering && all.length ? 'Showing ' + shown.length + ' of ' + all.length : '');
+    // Until the link's server has been checked the table is left empty with a line saying so, never the previous server's rooms.
+    const linked = linkedRoomState(state.play, joinOffer, linkedRoom, joinAt), pending = linked === 'pending';
+    const shown = pending ? [] : filterRooms(all, text_, free, linkedRoom), filtering = !!text_.trim() || free || !!linkedRoom;
+    text('rooms-linked-note', pending ? linkedRoomPendingWords(linkedRoom) : linked === 'ready' ? linkedRoomWords(linkedRoom) : ''); show('rooms-linked', linked !== 'none');
+    tableRows('rooms-body', shown, 4, pending ? linkedRoomPendingWords(linkedRoom) : all.length && filtering ? 'No rooms match this filter.' : 'No room snapshot. Check a server to load its public rooms.', r => [r.id, r.title + buildWords(r.compat_key), r.current + '/' + r.max, (r.members || []).join(', ')]);
+    text('rooms-filter-note', filtering && all.length && !pending ? 'Showing ' + shown.length + ' of ' + all.length : '');
   }
   // The watched servers list is rebuilt when a feed changes (a room's age changes on every poll), so open Members and the
   // focused control are carried over by key: a keyboard or screen-reader user keeps their place.
@@ -752,6 +809,43 @@
     text('servers-link-note', addOfferNote(fields)); show('servers-link-note', true);
     $('server-name').focus();
   }
+  // Preselects Play from a checked join link: the Game server box (with the saved server's status URL when the address is
+  // saved), the title communication ID and the rooms filter. It saves, checks and contacts nothing, and starts no game; the
+  // person presses Save & check server. An address that is not saved is offered to the Add server form, never saved here.
+  // The room to show is kept apart from the typed filter, as linkedRoom, and matches one room ID exactly.
+  let joinOffer = null, joinSavedAtLink = false, linkedRoom = '', joinAt = 0, joinTitleBefore = '';
+  const joinSaved = fields => (savedServers().entries || []).find(e => e.server === fields.server) || null;
+  function applyJoinOffer(fields) {
+    if (!state) return;
+    if (!personal(state.settings.mode)) { message(joinOfferElsewhere(fields)); return; }
+    setupLeft = true; render(state); navigate('play', false);
+    const saved = joinSaved(fields);
+    $('play-server').value = fields.server; $('play-status-url').value = saved ? saved.status_url || '' : ''; playDirty = true; syncPicked();
+    if (!joinOffer) joinTitleBefore = $('play-title-id').value;
+    $('play-title-id').value = fields.title; $('play-filters').open = true;
+    joinOffer = fields; joinSavedAtLink = !!saved; linkedRoom = fields.room; joinAt = Date.now();
+    renderRooms(); renderPartners(); controls();
+    $('play-join-room').value = fields.room; text('play-join-copy-note', '');
+    renderJoin();
+    $('play-join-title').focus();
+  }
+  // Rewritten from the current state on every refresh, so the panel follows a Save & check or an Add server.
+  function renderJoin() {
+    show('play-join', !!joinOffer); if (!joinOffer) return;
+    const saved = joinSaved(joinOffer), target = !playDirty && state.settings.server === joinOffer.server;
+    const game = ((state.games && state.games.entries) || []).find(g => g.title_id === joinOffer.title && g.server === joinOffer.server) || null;
+    text('play-join-note', joinOfferNote(joinOffer, saved, target || (!!saved && !joinSavedAtLink), target)); text('play-join-launch', joinLaunchNote(joinOffer, game));
+    show('play-join-add', !saved);
+  }
+  function clearLinkedRoom() { linkedRoom = ''; renderRooms(); }
+  // Dismiss puts the Play boxes back to the saved server and status URL, and the title box back to what it held before the
+  // link, so no press of Enter afterwards saves or contacts the link's server once its panel is gone.
+  function dismissJoin() {
+    joinOffer = null; linkedRoom = '';
+    $('play-server').value = state.settings.server || ''; $('play-status-url').value = state.settings.status_url || ''; $('play-title-id').value = joinTitleBefore;
+    playDirty = false; syncPicked(); renderRooms(); renderPartners(); renderJoin(); controls();
+    const title = $('play-title'); title.tabIndex = -1; title.focus();
+  }
   function serverStatus(c) { return node('span', statusWord(c.status), statusTone(c.status)); }
   function serverPing(c) { const word = c.status === 'reachable' ? pingWord(c.round_trip_ms) : ''; return word ? node('span', word, pingTone(c.round_trip_ms)) : '—'; }
   // The words shown after Copy address: what was copied, or how to copy by hand when the browser refused.
@@ -955,7 +1049,7 @@
     text('profile-label', profile ? profile.label : 'Local profile'); $('profile-id').value = profile ? profile.account_id : '';
     text('profile-error', state.profile_error || ''); text('restore-note', profile ? 'A profile already exists here. Restore into a new private profile location using the CLI; this interface never replaces it.' : 'Restore into this new, empty profile. Remote registration and friendships are fetched from each relay after authentication.');
     text('grant-message', state.grant.message || (state.grant.active ? 'Game reporting is enabled. Keep this app running; revoke it when finished.' : 'Local game reporting is off.')); show('grant-path', state.grant.active && !!state.grant.path); text('grant-path', state.grant.active ? 'Private descriptor: ' + state.grant.path : '');
-    fillSettings(); renderPlay(); renderAge(); renderPartners(); renderServers(); renderPicker(); renderHistoryAges(); renderHistoryConfirm(); renderGames(); renderGameServers(); renderLan(); renderDoctor(); renderTrophies(); renderFriends(); navigate(currentPage, false); controls();
+    fillSettings(); renderPlay(); renderAge(); renderPartners(); renderServers(); renderPicker(); renderHistoryAges(); renderHistoryConfirm(); renderGames(); renderGameServers(); renderLan(); renderDoctor(); renderJoin(); renderTrophies(); renderFriends(); navigate(currentPage, false); controls();
     text('bridge-state', 'Private app session · local state updated'); text('bridge-time', new Date().toLocaleTimeString());
   }
   async function readState(initial = false) {
@@ -983,7 +1077,7 @@
   $('rooms-filter').addEventListener('input', renderRooms);
   $('play-title-id').addEventListener('input', () => { renderPartners(); controls(); });
   // The picker's own input event fires before its change event, while the fields still hold the old text, so it must not resync here.
-  $('play-form').addEventListener('input', event => { playDirty = true; if (event.target.id !== 'play-saved-select') syncPicked(); });
+  $('play-form').addEventListener('input', event => { playDirty = true; if (event.target.id !== 'play-saved-select') syncPicked(); controls(); });
   $('play-saved-select').addEventListener('change', async () => {
     const select = $('play-saved-select'), e = select.value === '' ? null : pickerEntries[Number(select.value)];
     if (!e) { text('play-saved-note', ''); return; }
@@ -995,8 +1089,17 @@
     $('play-server').value = e.server; $('play-status-url').value = e.status_url || ''; playDirty = true;
     text('play-saved-note', 'Filled in ' + e.name + (e.status_url ? ' with its status URL' : ', and cleared the status URL') + '. Nothing was contacted. Press Save & check server when you are ready.');
   });
+  $('play-join-copy').addEventListener('click', async () => {
+    const field = $('play-join-room'), result = await copyText(field.value, navigator.clipboard);
+    if (result === 'copied') { text('play-join-copy-note', 'Room ID ' + field.value + ' copied.'); return; }
+    field.focus(); field.select(); text('play-join-copy-note', 'Copying was blocked here. The room ID is selected: press Ctrl+C (Cmd+C on a Mac) to copy it.');
+  });
+  // Fill in Add server is the existing Add server step: it fills that form and the person presses Add server to save.
+  $('play-join-add').addEventListener('click', () => { const fields = joinOffer && addOfferFields({server: joinOffer.server, name: ''}); if (fields) applyAddOffer(fields); });
+  $('play-join-dismiss').addEventListener('click', dismissJoin);
+  $('rooms-linked-clear').addEventListener('click', () => { clearLinkedRoom(); $('rooms-filter-text').focus(); });
   $('play-saved-manage').addEventListener('click', () => { const title = $('servers-title'); title.tabIndex = -1; title.focus(); });
-  $('doctor-run').addEventListener('click', () => { if (doctorRunning || !state || !state.settings.server) return; action(runDoctor, null).then(() => $('doctor-run').focus()); });
+  $('doctor-run').addEventListener('click', () => { if (doctorRunning || !state || !state.settings.server || playDirty) return; action(runDoctor, null).then(() => $('doctor-run').focus()); });
   $('doctor-copy').addEventListener('click', async () => {
     const field = $('doctor-report'), result = await copyText(field.value, navigator.clipboard);
     if (result === 'copied') { text('doctor-copy-note', 'Report copied.'); return; }
@@ -1091,8 +1194,8 @@
   $('shutdown').addEventListener('click', () => action(async () => { if (!await confirm('Stop the local app?', state.host.running ? 'This also stops the server owned by this app and revokes game reporting. Close this tab instead to leave them running.' : 'This revokes any local game grant. Ordinary game networking and separately hosted servers are unaffected.', 'Stop app')) return null; await api.post('/api/shutdown'); stopped = true; authenticated = false; try { sessionStorage.removeItem(SESSION_KEY); } catch {} message('The app has stopped. You can close this tab.'); text('bridge-state', 'App stopped'); return null; }));
   controls();
   (async () => {
-    let offer = null;
-    try { const capture = takeToken(location, history, () => sessionStorage); const token = await openSession(capture, () => sessionStorage, fetch.bind(window), fields => { offer = fields; }); api = makeAPI(token, fetch.bind(window)); authenticated = true; controls(); await readState(true); if (offer) applyAddOffer(offer); }
+    let offer = null, join = null;
+    try { const capture = takeToken(location, history, () => sessionStorage); const token = await openSession(capture, () => sessionStorage, fetch.bind(window), fields => { offer = fields; }, fields => { join = fields; }); api = makeAPI(token, fetch.bind(window)); authenticated = true; controls(); await readState(true); if (offer) applyAddOffer(offer); else if (join) applyJoinOffer(join); }
     catch (error) { fail(error); text('bridge-state', 'Private session unavailable'); controls(); }
   })();
   const poll = setInterval(() => { if (!document.hidden) readState(); }, 4000);

@@ -68,7 +68,8 @@ The Play page has a **Connection doctor** panel for a game that cannot connect. 
 saved game server (not the unsaved box, and never the status URL) and shows a checklist. Each line has a word and a
 sign, not only a colour: OK, Check, Problem, Could not tell or Not tried. A line that fails or looks risky says what to
 try. A run takes up to about 15 seconds; it is never repeated on its own, and the answer is kept only in the page and
-dropped when the saved server changes.
+dropped when the saved server changes. While the Play boxes hold unsaved edits the button waits and says to press Save &
+check server first.
 
 A server can have its own rules for each game, such as whether it relays. So the doctor says hello under a title
 communication ID: the one under **Protocol filters** on the Play page (as **Check** does), else the one your saved games
@@ -120,6 +121,19 @@ servers are; choose Play or Both and open the link again). No server or setting 
 you press **Add server**, and **Cancel** clears it.
 Links can only fill in this form. How they are checked, registered and turned off:
 [Add-server links](../app/README.md#add-server-links).
+
+A room list can offer a `re-psn://join?server=...&title=...&room=...` link. It opens Play with the Game server box and the
+title communication ID preselected, the Public rooms table set to show only that room ID once a check of the link's server
+has listed rooms ("Room N will be shown after Save & check server" until then, with no rows; "Showing room N from a link",
+with **Show all rooms**, after; the typed filter is left alone), and a **Join a room from a link** panel that says what the
+link asks for and from which server (and whether that server is in your saved servers; **Fill in Add server** offers the Add
+server step if not). The panel shows the room ID with **Copy room ID** and follows what you save or check. **Dismiss**
+closes it, clears the room and puts the Play boxes back to your saved settings. No server or setting is saved, and nothing
+contacts the link's server, until you press **Save & check server** or another button; starting the app still does its usual
+refresh of the servers you chose to watch. In a Host only workspace, or on first run before you choose one, the app only
+shows a message: choose Play or Both, then open the link again. The app does not start the game or join the room: start the
+game yourself and choose that room in its online lobby. A join link the app refuses opens it with the same note as a refused
+add link, never the link's text. Details: [Join links](../app/README.md#join-links).
 
 ![Saved servers: two loopback test servers, each checked three times (ping 18 ms, Fast; Reachable 3 of last 3), with Edit on each row; above, the watched Bob test server shows its one room, 1 of 2 players](img/app-servers.png)
 

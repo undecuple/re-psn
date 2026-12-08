@@ -1,7 +1,8 @@
-// Package addlink reads "add this server" links: re-psn://add?server=HOST[&port=PORT][&name=LABEL]. A web page can
-// offer such a link, so its text is untrusted. Parse accepts only the add action with a plain host name or IP address,
-// a port from 1 to 65535 and a short printable label, and refuses everything else. A link only fills in the app's
-// Add server form; nothing in this package saves, contacts or changes anything.
+// Package addlink reads the app's re-psn:// links. re-psn://add?server=HOST[&port=PORT][&name=LABEL] fills in the Add
+// server form; re-psn://join?server=HOST[:PORT]&title=TITLEID&room=ROOMID preselects a server, game and room on Play. A
+// web page can offer such a link, so its text is untrusted. The parsers accept only these two actions with a plain host
+// name or IP address, a port from 1 to 65535, a short printable label, a title ID and a room ID, and refuse everything
+// else. A link only fills in the app's forms; nothing in this package saves, contacts, launches or changes anything.
 package addlink
 
 import (
@@ -41,42 +42,84 @@ func IsLink(s string) bool {
 	return len(s) > len(Scheme) && strings.EqualFold(s[:len(Scheme)+1], Scheme+":")
 }
 
-// Parse reads one link and returns its offer, or a plain error saying why it was refused.
-func Parse(raw string) (Offer, error) {
+// Action returns the action a link names in lower case ("add" or "join"), or "" when the text is not a link that passes
+// the checks every action shares. It says nothing about whether the link's settings are valid.
+func Action(raw string) string {
+	u, err := parseURL(raw)
+	if err != nil {
+		return ""
+	}
+	switch action := strings.ToLower(u.Host); action {
+	case "add", "join":
+		return action
+	}
+	return ""
+}
+
+// parseURL makes the checks every action shares: the scheme, the length, plain printable ASCII, and no user, port, path
+// or fragment beside the action.
+func parseURL(raw string) (*url.URL, error) {
 	if !IsLink(raw) {
-		return Offer{}, ErrNotLink
+		return nil, ErrNotLink
 	}
 	if len(raw) > MaxLinkBytes {
-		return Offer{}, errors.New("the link is too long")
+		return nil, errors.New("the link is too long")
 	}
 	for i := 0; i < len(raw); i++ {
 		if c := raw[i]; c <= ' ' || c >= 0x7f || c == '#' {
-			return Offer{}, errors.New("the link has a space or a character that must be encoded")
+			return nil, errors.New("the link has a space or a character that must be encoded")
 		}
 	}
 	u, err := url.Parse(raw)
 	if err != nil || u.Scheme != Scheme {
-		return Offer{}, errors.New("the link could not be read")
+		return nil, errors.New("the link could not be read")
 	}
 	if u.Opaque != "" || u.User != nil || u.Port() != "" || u.Fragment != "" || u.RawFragment != "" || u.RawPath != "" || (u.Path != "" && u.Path != "/") {
-		return Offer{}, errors.New("the link is not in the form re-psn://add?server=HOST")
+		return nil, errors.New("the link is not in the form re-psn://add?server=HOST or re-psn://join?server=HOST")
 	}
-	if !strings.EqualFold(u.Host, "add") {
-		return Offer{}, errors.New("the link asks for something other than adding a server; only add is supported")
+	return u, nil
+}
+
+// read checks a link for one action and returns its settings: only the keys named, each at most once.
+func read(raw, action string, keys ...string) (url.Values, error) {
+	u, err := parseURL(raw)
+	if err != nil {
+		return nil, err
+	}
+	switch strings.ToLower(u.Host) {
+	case action:
+	case "add":
+		return nil, errors.New("the link is an add link; it does not join a room")
+	case "join":
+		return nil, errors.New("the link is a join link; it does not add a server")
+	default:
+		return nil, errors.New("the link asks for something other than adding a server or joining a room; only add and join are supported")
 	}
 	q, err := url.ParseQuery(u.RawQuery)
 	if err != nil {
-		return Offer{}, errors.New("the link's settings could not be read")
+		return nil, errors.New("the link's settings could not be read")
 	}
 	for key, values := range q {
-		switch key {
-		case "server", "port", "name":
-		default:
-			return Offer{}, errors.New("the link has a setting other than server, port and name")
+		known := false
+		for _, k := range keys {
+			known = known || key == k
+		}
+		if !known {
+			return nil, errors.New("the link has a setting other than " + strings.Join(keys[:len(keys)-1], ", ") + " and " + keys[len(keys)-1])
 		}
 		if len(values) != 1 {
-			return Offer{}, errors.New("the link repeats a setting")
+			return nil, errors.New("the link repeats a setting")
 		}
+	}
+	return q, nil
+}
+
+// Parse reads one add link and returns its offer, or a plain error saying why it was refused. A join link is refused
+// here; ParseJoin reads those.
+func Parse(raw string) (Offer, error) {
+	q, err := read(raw, "add", "server", "port", "name")
+	if err != nil {
+		return Offer{}, err
 	}
 	host, err := Host(q.Get("server"))
 	if err != nil {

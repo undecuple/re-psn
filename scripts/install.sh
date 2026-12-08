@@ -23,8 +23,8 @@
 #      App updates stage both executables and attempt rollback on a reported move failure. Stop the app/host first;
 #      two flat files are not a crash-atomic update. Archives without re-psn-host are refused.
 #      With --app it also writes the desktop entry ${XDG_DATA_HOME:-~/.local/share}/applications/re-psn.desktop: a menu
-#      item that also opens re-psn://add?server=... links in the app (MimeType=x-scheme-handler/re-psn, Exec passes %u).
-#      --no-links leaves the MimeType line out. A link only fills in the app's Add server form.
+#      item that also opens re-psn://add and re-psn://join links in the app (MimeType=x-scheme-handler/re-psn, Exec passes
+#      %u). --no-links leaves the MimeType line out. A link only fills in the app's Add server form or preselects Play.
 #   6. Says what it did, how to start the server (or the app), and the line to add to your shell profile when DIR is not on
 #      PATH. It never edits a profile and never uses sudo.
 #
@@ -51,7 +51,7 @@ Installs the re-psn server for the current user from a GitHub release (Linux amd
   --dir DIR         install into DIR (or set RE_PSN_INSTALL_DIR); default: ~/.local/bin
   --appimage        install re-psn.AppImage instead of the archive's binary (x86_64 only)
   --app             install re-psn-app and its matching re-psn-host component; keeps standalone re-psn.
-                    Also writes a desktop entry that opens re-psn://add links in the app
+                    Also writes a desktop entry that opens re-psn://add and re-psn://join links in the app
   --no-links        with --app: the desktop entry does not open re-psn:// links
   --dry-run         print the steps and stop; download and write nothing
   --allow-root      run even as root (not recommended)
@@ -164,7 +164,7 @@ if [ "$dry" = 1 ]; then
     say "  update:   stop the app and its host first; staged pair replacement is not crash-atomic"
   fi
   if [ "$app" = 1 ] && [ -n "$data" ]; then
-    if [ "$links" = 1 ]; then say "  desktop:  $data/applications/re-psn.desktop (menu entry; opens re-psn://add links)"
+    if [ "$links" = 1 ]; then say "  desktop:  $data/applications/re-psn.desktop (menu entry; opens re-psn://add and re-psn://join links)"
     else say "  desktop:  $data/applications/re-psn.desktop (menu entry only; --no-links)"; fi
   fi
   if [ "$appimage" = 0 ] && [ -n "$data" ]; then
@@ -354,7 +354,7 @@ if [ -n "$extras" ] && [ -n "$data" ]; then
   fi
 fi
 
-# The desktop entry for the app: a menu item and, unless --no-links, the handler for re-psn://add links. Exec quotes
+# The desktop entry for the app: a menu item and, unless --no-links, the handler for re-psn:// links. Exec quotes
 # the path; a path with a character that would need escaping inside those quotes gets no entry instead.
 desktop=''
 if [ "$app" = 1 ] && [ -n "$data" ]; then
@@ -398,7 +398,7 @@ if [ "$app" = 1 ]; then
   fi
   say "Its matching host component is $dir/re-psn-host; standalone re-psn was not changed."
   if [ -n "$desktop" ] && [ "$links" = 1 ]; then
-    say "Links:                  re-psn://add?server=HOST links fill in the app's Add server form; nothing is saved until you press Add server."
+    say "Links:                  re-psn://add links fill in the app's Add server form and re-psn://join links preselect Play; nothing is saved or contacted until you press a button."
     say "If a link does not open the app, run once: xdg-mime default re-psn.desktop x-scheme-handler/re-psn"
   elif [ -n "$desktop" ]; then
     say "Links:                  off (--no-links); the desktop entry is a menu item only and passes no link to the app."

@@ -170,7 +170,7 @@ try {
     Check '-App: says how to start it, no server hints' ((@($out) -join "`n") -like '*Start the app:*' -and (@($out) -join "`n") -notlike '*status page*')
     $appExe = Join-Path $bin 're-psn-app.exe'
     Check '-App: registers re-psn links with the quoted app, open-url and the quoted link' (($script:links -join '|') -eq "set `"$appExe`" open-url `"%1`"")
-    Check '-App: says links only fill in the form' ((@($out) -join "`n") -like '*Registered re-psn://add links*Add server form*')
+    Check '-App: says links only fill in the form' ((@($out) -join "`n") -like '*Registered re-psn://add and re-psn://join links*Add server form or preselects Play*')
     $script:links = @()
     $out = Install-RePsn -Version 'v0.8.0' -Dir '' -AddToPath $false -DryRun $false -App $true -NoLinks $true
     Check '-App -NoLinks: removes the registration instead' (($script:links -join '|') -eq 'remove')

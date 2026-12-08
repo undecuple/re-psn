@@ -103,7 +103,7 @@ sits behind one mutex (`Server.mu`, `server/server.go:80`); the score store has 
 | Game-protocol client | `app/internal/client/` (`Dial`, `Hello`, `SearchRooms`, `Ranking`, LAN discovery) |
 | Owned server child | `app/internal/host/host.go` (`Manager.Start` runs the sibling `re-psn-host` with fixed hardening flags) |
 | Single instance | `app/internal/appinstance/instance.go` (`Acquire`, `Reopen`, `ReopenWith`) |
-| Add-server links | `app/internal/addlink/addlink.go` (`Parse`, `Check`); `open-url` in `app/cmd/re-psn-app/main.go`; `--add-link` in `ui.go`; `OfferAdd` and the `/api/open` offer in `app/internal/webui/server.go`; `addOfferFields` and `applyAddOffer` in `app.js` |
+| Add-server and join links | `app/internal/addlink/addlink.go` (`Parse`, `Check`, `Action`) and `join.go` (`ParseJoin`, `CheckJoin`); `open-url` in `app/cmd/re-psn-app/main.go`; `--add-link` and `--join-link` in `ui.go`; `OfferAdd`, `OfferJoin` and the `/api/open` offer in `app/internal/webui/server.go`; `addOfferFields`, `applyAddOffer`, `joinOfferFields` and `applyJoinOffer` in `app.js` |
 | Settings, server list | `app/internal/config/` (`re-psn.ini`), `app/internal/servers/` (`servers.json`), `app/internal/games/` (`games.json`) |
 | Browser fallback | `app/internal/desktop/browser.go` (`OpenBrowser`) |
 | Framework | `app/framework/`: `store.go` (profiles, trophies), `broker.go` (loopback `RPT1` broker), `archive.go` (encrypted export), `social_client.go` and `social.go` (HTTPS mutual-TLS friends) |

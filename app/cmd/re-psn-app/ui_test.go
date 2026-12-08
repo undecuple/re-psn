@@ -191,3 +191,27 @@ func TestUIRefusesAHostileAddLinkBeforeStarting(t *testing.T) {
 		}
 	}
 }
+
+func TestUIRefusesAHostileJoinLinkBeforeStarting(t *testing.T) {
+	root := t.TempDir()
+	cfg := filepath.Join(root, "private", "re-psn.ini")
+	link := filepath.Join(root, "link.txt")
+	for _, args := range [][]string{
+		{"--join-link", "re-psn://join?server=play.example.org&title=T&room=01"},
+		{"--join-link", "re-psn://add?server=play.example.org"},
+		{"--join-link", "re-psn://join?server=play.example.org&title=T&room=1&name=x"},
+		{"--add-link", "re-psn://add?server=play.example.org", "--join-link", "re-psn://join?server=play.example.org&title=T&room=1"},
+		{"--link-refused", "--join-link", "re-psn://join?server=play.example.org&title=T&room=1"},
+	} {
+		var out, errs bytes.Buffer
+		if code := runUI(append([]string{"--config", cfg, "--no-open", "--url-file", link}, args...), &out, &errs); code != 2 || errs.Len() == 0 {
+			t.Fatalf("args %q code%d stderr%q", args, code, errs.String())
+		}
+		if _, err := os.Stat(cfg); !os.IsNotExist(err) {
+			t.Fatal("a refused link created settings")
+		}
+		if _, err := os.Stat(link); !os.IsNotExist(err) {
+			t.Fatal("a refused link wrote a launch link")
+		}
+	}
+}

@@ -21,6 +21,7 @@ host component. See the [client guide](../docs/client-ui.md) for normal operatio
 - [Optional native HTTP status](#optional-native-http-status)
 - [Starting from the desktop](#starting-from-the-desktop)
 - [Add-server links](#add-server-links)
+- [Join links](#join-links)
 - [The check command](#the-check-command)
 - [Saved servers file](#saved-servers-file)
 - [Games file](#games-file)
@@ -38,7 +39,7 @@ The app is its own Go 1.26 module, `github.com/undecuple/re-psn/app`. The game s
 | `internal/desktop/` | Browser dispatch through a private temporary HTML launch file; advanced Linux terminal launch |
 | `internal/host/` | Explicit lifecycle control of this app's own server child |
 | `internal/appinstance/` | Per-settings ownership and authenticated reopening of a running UI |
-| `internal/addlink/` | Checks `re-psn://add` links before they fill in the Add server form |
+| `internal/addlink/` | Checks `re-psn://add` and `re-psn://join` links before they fill in the Add server form or preselect Play |
 | `internal/client/` | The game protocol client and real-server conformance tests |
 | `internal/config/` | Per-user INI settings that preserve unknown keys/comments |
 | `internal/tui/` | Bubble Tea terminal views and shared profile session |
@@ -220,7 +221,8 @@ A link is untrusted text from any web page, so the app reads it strictly and ref
 the app with a note that a link was refused; the note never shows the link's text, nothing is saved or contacted, and the
 reason is written to standard error for a terminal. These are the rules:
 
-- `add` is the only action. There is no link that connects, joins a room, checks a server or changes a setting.
+- `add` and `join` ([Join links](#join-links)) are the only actions. There is no link that connects, checks a server,
+  starts a game or changes a setting.
 - `server` (required) is a host name of letters, digits, dots and hyphens (at most 253 characters, 63 per label) whose
   last label starts with a letter, or an IPv4 or IPv6 address. No user name, path, port inside it, odd address forms such
   as `127.1` or `0x7f000001`, labels in hex or octal form. Percent-encoding is decoded first and the decoded value must follow the same rules.
@@ -247,7 +249,61 @@ xdg-mime default re-psn.desktop x-scheme-handler/re-psn
 **Turning links off.** On Linux, install with `--no-links` (the desktop entry then has no `MimeType` line and passes no link to the app), or delete
 `~/.local/share/applications/re-psn.desktop`, and remove any `x-scheme-handler/re-psn` line from
 `~/.config/mimeapps.list`. On Windows, install with `-NoLinks`, which removes the key, or run
-`Remove-Item -Recurse HKCU:\Software\Classes\re-psn`.
+`Remove-Item -Recurse HKCU:\Software\Classes\re-psn`. The handler is the same for join links; game ports never register
+one of their own.
+
+## Join links
+
+A website that lists rooms can offer a link per room that opens the app ready to join it:
+
+```text
+re-psn://join?server=play.example.org:36100&title=NPWR00860_00&room=42
+```
+
+Clicking it starts the app, or the one already running, on Play with:
+
+- the **Game server** box set to that address. If it is one of your saved servers, its status URL is filled in too and the
+  note names it; if not, the note says it is not in your saved servers and **Fill in Add server** fills in the Add server
+  form (the same step as an [add link](#add-server-links)), which you then save with **Add server**;
+- **Title communication ID** (under Protocol filters, opened) set to the title;
+- the Public rooms table set to show only the room with exactly that ID, once a check of the link's server that finished
+  after the link has listed rooms. Until then the table shows no rows and says "Room N will be shown after Save & check
+  server", so the previous server's rooms are never shown as the link's. Then a "Showing room N from a link" line has
+  **Show all rooms** to go back to every room. The typed **Filter by game or room** box is left as it was;
+- a **Join a room from a link** panel that says what the link asks for and from which server, shows the room ID with
+  **Copy room ID**, and **Dismiss**. Dismiss closes the panel, clears the room and puts the Game server, status URL and
+  title boxes back to your saved settings (the title to what it held before the link), so a later Enter cannot save or
+  check the link's server. A new link replaces the room and the panel.
+
+No server or setting is saved, and nothing contacts the link's server, until you press a button. Starting the app still
+does its usual refresh of the servers you chose to watch. **Save & check server** is
+the existing Play button: it saves the address as your Play target and asks the server for its rooms for that title. The
+panel follows what you do: once the server is in your saved servers it drops **Fill in Add server**, and once you have
+saved or checked it no longer says that nothing was saved. While the Play boxes hold unsaved edits, such as the ones a link
+fills in, **Run connection doctor** waits, because it checks the saved game server. The app has no way to start a game
+or to join a room for it, so the link stops at this preselection and the panel says so: start the game yourself with this
+server in its connection settings (if a game in your [Games](#games-file) list has this title on this server, the panel
+says to press **Use** on it for the line to give the game), then choose the room in the game's online lobby. Game ports
+never register a link handler; the app stays the only one.
+
+A join link is read as strictly as an add link, with all three settings required, each once:
+
+- `server` is `HOST` or `HOST:PORT`, with the same host and port rules as an add link; an IPv6 address with a port goes in
+  brackets (`[2001:db8::1]:36100`), and no port means 36100.
+- `title` is 1 to 12 letters, digits, `-` or `_`, as a game's title communication ID; it is shown in upper case.
+- `room` is a room number as the server gives it: decimal digits without a sign or leading zero, from 1 to
+  18446744073709551615.
+
+No other settings (not even `port` or `name`), fragments or paths are accepted and the whole link is at most 2048 bytes.
+A refused join link is handled like a refused add link: the app opens with the same note, never the link's text, no
+server or setting is saved, nothing contacts any server named in the link, and the reason goes to standard error. A valid link reaches a running
+app over the same authenticated reopen exchange as an add link (in its own signed `join` field), and only the page opened
+by that new launch link gets it. In a Host only workspace, or on first run before you choose a workspace, the app only
+shows a message that joining is done from the Play page: choose Play or Both, then open the link again.
+
+```sh
+re-psn-app open-url 're-psn://join?server=play.example.org&title=NPWR00860_00&room=42'
+```
 
 ## The check command
 

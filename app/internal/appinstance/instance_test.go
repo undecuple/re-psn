@@ -429,3 +429,52 @@ func TestInstanceReopenWithSignsTheAddLink(t *testing.T) {
 		t.Fatalf("requests carried %q", seen)
 	}
 }
+
+func TestInstanceReopenWithSendsAJoinLinkInItsOwnSignedField(t *testing.T) {
+	owner, peer := instancePair(t)
+	key := strings.Repeat("d", 64)
+	const join = "re-psn://join?server=play.example.org%3A36100&title=SYNTHETIC&room=7"
+	var seen [][2]string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var request struct {
+			Challenge string `json:"challenge"`
+			Proof     string `json:"proof"`
+			Add       string `json:"add"`
+			Join      string `json:"join"`
+		}
+		d := json.NewDecoder(io.LimitReader(r.Body, 4096))
+		d.DisallowUnknownFields()
+		if d.Decode(&request) != nil {
+			http.Error(w, "bad request", 400)
+			return
+		}
+		if !Equal(request.Proof, fixtureMAC(key, "request", request.Challenge+"\n"+request.Add+request.Join)) {
+			t.Error("request proof does not cover the join link")
+			http.Error(w, "unauthorized", 401)
+			return
+		}
+		seen = append(seen, [2]string{request.Add, request.Join})
+		link := "http://" + r.Host + "/#token=" + strings.Repeat("e", 64)
+		_ = json.NewEncoder(w).Encode(map[string]string{"url": link, "proof": fixtureMAC(key, "response", request.Challenge+"\n"+link)})
+	}))
+	defer server.Close()
+	if err := owner.Publish(Locator{Origin: server.URL, Key: key, Profile: "p", Binary: "b"}); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if _, err := peer.ReopenWith(ctx, "p", "b", join); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{"re-psn://join?server=a\nb", "re-psn://join?x=\x00", "re-psn://launch?server=a", "https://join?x", "re-psn://join?" + strings.Repeat("a", MaxAddLink)} {
+		if _, err := peer.ReopenWith(ctx, "p", "b", bad); err == nil {
+			t.Fatalf("ReopenWith sent %q", bad)
+		}
+	}
+	if _, err := peer.ReopenWith(ctx, "p", "b", RefusedLink); err != nil {
+		t.Fatal(err)
+	}
+	if len(seen) != 2 || seen[0] != [2]string{"", join} || seen[1] != [2]string{RefusedLink, ""} {
+		t.Fatalf("requests carried %q", seen)
+	}
+}

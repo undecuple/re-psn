@@ -282,7 +282,7 @@ check "--app dry run: app asset URL" has "re-psn-app-v0.8.0-linux-amd64.tar.gz"
 check "--app dry run: install path" has "$bin/re-psn-app"
 check "--app dry run: host path and honest update qualification" has "$bin/re-psn-host"
 check "--app dry run: pair is not crash-atomic" has "not crash-atomic"
-check "--app dry run: names the desktop entry" has "applications/re-psn.desktop (menu entry; opens re-psn://add links)"
+check "--app dry run: names the desktop entry" has "applications/re-psn.desktop (menu entry; opens re-psn://add and re-psn://join links)"
 
 # A release with the window program (v0.10.0): installed with the app and host, and rolled back with them.
 WINDOW=1

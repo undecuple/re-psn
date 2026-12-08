@@ -135,8 +135,9 @@ It installs the app *instead of* the server (run it twice for both), and cannot 
 replacement fails, together; an older release without it leaves an installed `re-psn-window` alone and the script says so. Start the app
 with `re-psn-app`: it opens in the window when `re-psn-window` is beside it (needs WebKitGTK 4.1 on Linux, see
 [client-ui.md](client-ui.md#the-native-window)), and in your browser otherwise (`re-psn-app --browser` forces a browser tab). If the release has no app archive the download fails and the script says so, and an archive without `re-psn-host` stops with "the app archive has no matching re-psn-host component"; nothing is installed. `--app` installs `re-psn-app` and `re-psn-host` (and `re-psn-window` when present) together. It also writes the desktop entry
-`~/.local/share/applications/re-psn.desktop`, which opens `re-psn://add` links in the app (they only fill in its Add server form);
-`--no-links` leaves that handler out. See [Add-server links](../app/README.md#add-server-links).
+`~/.local/share/applications/re-psn.desktop`, which opens `re-psn://add` and `re-psn://join` links in the app (they only fill in its Add server form or
+preselect Play); `--no-links` leaves that handler out. See [Add-server links](../app/README.md#add-server-links) and
+[Join links](../app/README.md#join-links).
 
 ## Windows
 
@@ -160,7 +161,7 @@ and copies `LICENSE`, `NOTICE.md` and `README.md` to `%LOCALAPPDATA%\re-psn-app\
 needs v0.7.0 or later. If the zip also holds `re-psn-window.exe` (v0.8.0 and later do), it is installed beside the app and its host and
 the three files are replaced, and restored if a replacement fails, together; an older release without it leaves an installed one alone and the
 script says so. Run `re-psn-app.exe`: it opens in the window when `re-psn-window.exe` is beside it, and in your browser otherwise
-(`re-psn-app --browser` forces a browser tab). `-App` also registers `re-psn://add` links for the current user under
+(`re-psn-app --browser` forces a browser tab). `-App` also registers `re-psn://add` and `re-psn://join` links for the current user under
 `HKCU\Software\Classes\re-psn`; `-NoLinks` removes that key instead. The app is not code-signed,
 so Windows SmartScreen may warn about a downloaded `.exe`; the script checks the zip against `SHA256SUMS` first.
 

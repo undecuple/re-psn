@@ -37,6 +37,26 @@ fragment, and opens with a note that the link was refused. The link fills in the
 URL is never taken from a link: players add one by hand if you give it to them. Players need the app installed with its link
 handler ([Add-server links](../app/README.md#add-server-links)); give the plain address too for everyone else.
 
+## A link that opens a room
+
+A room list on your website can give each room a Join link:
+
+```text
+re-psn://join?server=play.example.org:36100&title=NPWR00860_00&room=42
+```
+
+| Setting | Meaning |
+|---|---|
+| `server` | Required. `HOST` or `HOST:PORT`, with the host rules above; an IPv6 address with a port goes in brackets. No port means 36100. |
+| `title` | Required. The room's title communication ID: 1 to 12 letters, digits, `-` or `_`. |
+| `room` | Required. The room ID as your status page lists it: 1 to 18446744073709551615, no leading zero. |
+
+The app opens Play with that server, title and room preselected and says so; the player presses **Save & check server** to
+see the room. The app does not start the game or join the room: the player starts the game with your server in its
+connection settings and picks the room there. The same strict rules apply (no other settings, each once, at most 2048
+bytes), and a link that breaks them opens the app with a note that it was refused. Details:
+[Join links](../app/README.md#join-links).
+
 ## Add or update a listing
 
 Use one block per server with these fields.

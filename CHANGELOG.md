@@ -30,6 +30,14 @@ All notable changes to this project are documented here. The format follows
   or setting is saved and nothing is contacted until you press Add server. The installers register the link for the current user (`--no-links` or
   `-NoLinks` to leave it out), and `re-psn-app open-url LINK` does the same from a terminal. A link the app refuses opens it with a note saying so, never
   the link's text.
+- App: `re-psn://join?server=HOST[:PORT]&title=TITLEID&room=ROOMID` links open Play with that server and title ID
+  preselected, the Public rooms table showing only the room with that exact ID once a check of the link's server has
+  listed rooms (**Show all rooms** goes back), and a panel that says what the link asks for, with **Copy room ID**,
+  **Dismiss** (which puts the Play boxes back to your saved settings) and, for a server not in your list, **Fill in Add
+  server**. No server or setting is saved and nothing contacts the link's server until you press a button, and the app
+  does not start the game or join the room: you start the game and choose the room in it. A refused join link opens the
+  app with the same note as a refused add link. The same link handler opens them; game ports register none. While the
+  Play boxes hold unsaved edits, **Run connection doctor** waits, since it checks the saved game server.
 
 ## [0.13.0] - 2026-12-08
 

@@ -124,3 +124,40 @@ func TestOpenURLPassesOnlyACheckedAddLink(t *testing.T) {
 		t.Fatalf("unknown action message %q", errs.String())
 	}
 }
+
+func TestOpenURLPassesOnlyACheckedJoinLink(t *testing.T) {
+	restoreStartupHooks(t)
+	var got [][]string
+	startUI = func(args []string, _ io.Writer, _ io.Writer) int { got = append(got, args); return 0 }
+	want := []string{"--join-link", "re-psn://join?server=play.example.org%3A36100&title=NPWR00860_00&room=7"}
+	for _, args := range [][]string{
+		{"open-url", "re-psn://join?server=play.example.org&title=npwr00860_00&room=7"},
+		{"re-psn://join?server=Play.Example.org:36100&title=NPWR00860_00&room=7"},
+		{"RE-PSN://JOIN?room=7&title=NPWR00860_00&server=play.example.org."},
+	} {
+		got = nil
+		if code := run(args, io.Discard, io.Discard); code != 0 || len(got) != 1 || strings.Join(got[0], " ") != strings.Join(want, " ") {
+			t.Fatalf("run%q code%d startUI%q", args, code, got)
+		}
+	}
+	// A refused join link opens the app with only the refused note, like a refused add link; its text is not passed on.
+	for _, args := range [][]string{
+		{"re-psn://join?server=play.example.org&title=T"},
+		{"re-psn://join?server=play.example.org&title=T&room=0"},
+		{"re-psn://join?server=play.example.org&title=T&room=1&exec=x"},
+		{"re-psn://join?server=play.example.org:0&title=T&room=1"},
+		{"open-url", "re-psn://join?server=play.example.org&title=%3Cb%3E&room=1"},
+	} {
+		got = nil
+		var errs bytes.Buffer
+		if code := run(args, io.Discard, &errs); code != 2 || len(got) != 1 || strings.Join(got[0], " ") != "--link-refused" || !strings.Contains(errs.String(), "ignored") {
+			t.Fatalf("run%q code%d startUI%q stderr%q", args, code, got, errs.String())
+		}
+	}
+	// Wrong use of the command line opens nothing.
+	got = nil
+	var errs bytes.Buffer
+	if code := run([]string{"open-url", "re-psn://join?server=play.example.org&title=T&room=1", "--browser"}, io.Discard, &errs); code != 2 || got != nil || errs.Len() == 0 {
+		t.Fatalf("open-url with an extra argument code%d startUI%q", code, got)
+	}
+}
