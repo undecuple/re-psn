@@ -37,6 +37,13 @@ All notable changes to this project are documented here. The format follows
   released in 0.13.0 and 0.14.0 name that release instead of main, the admin API row lists notices, and the remaining
   UDP guardrails and per-game launch line say what already exists.
 
+- App: custom colours in the browser interface. Settings has a Colours section with eight named colours (background,
+  surface, text, muted, accent, good, warn, bad) for Dark and for Light, as `#rrggbb` boxes with a live preview. A
+  contrast check lists in words every text colour below 4.5:1 on the background or the surface; Reset to defaults fills in
+  the preset, and export and import are a short JSON text to copy and paste. The colours are saved in the `[colours]`
+  section of `re-psn.ini`; the app checks them too, and a missing or bad value uses the default for that slot. Nothing is
+  fetched. The terminal UI does not use them.
+
 - Docs: the README says re-psn is not RePSN (repsn.org), a separate project with a similar name, its own accounts,
   emulator build and servers, so that people looking for one do not ask the other for help.
 

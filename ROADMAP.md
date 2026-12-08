@@ -145,6 +145,8 @@ These have shipped (v0.3.0 to v0.8.0) and work in synthetic local checks:
   undecuple/me colors/fonts/framing need no frontend dependencies. Browser close and explicit app shutdown have
   different outcomes; see [client operation](docs/client-ui.md).
 - [app-appearance] Browser Dark/Light/System, advanced terminal dark/light. Extra presets and terminal system-following remain.
+- [app-colours] Browser custom colours: eight #rrggbb slots for Dark and for Light, a written contrast warning below
+  4.5:1, Reset, and export/import as text to paste; saved in the settings file. Not in the terminal UI. Not released yet.
 - [app-framework] Working app-managed offline store, private title-scoped C/C++ trophy reporting and encrypted recovery.
   Real-title adapters, Sony trophy-save parsing, automatic platinum, trophy verification and remote sync are not supplied.
 - [players-accounts] Portable re-psn identities and explicit authenticated per-host registration. These authenticate key
@@ -185,7 +187,6 @@ In about this order.
 - Per-game launch profiles beyond the Games list, which remembers a server and online ID per game and shows the line
   to give the game but starts nothing, and native platform/runtime qualification beyond synthetic Linux/Wine checks.
 - [app-themes] Colour presets in the apps, each shipped only once its licence is credited.
-- [app-colours] Custom colours with a contrast warning.
 
 ### Players and rooms
 - [rooms-private] Room passwords, private slots and join by room ID.

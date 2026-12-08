@@ -4,11 +4,11 @@
  "repository": "https://github.com/undecuple/re-psn",
  "go": "1.22",
  "status_counts": {
-  "available": 51,
+  "available": 52,
   "unverified": 3,
   "partial": 17,
   "in-progress": 0,
-  "planned": 9,
+  "planned": 8,
   "later": 7,
   "declined": 1
  },
@@ -597,7 +597,7 @@
    "status": "partial",
    "since": "0.3.0",
    "evidence": "app/internal/webui/assets/app.css, app/internal/webui/assets/app.js, app/internal/config/config.go, docs/client-ui.md",
-   "note": "The read-only server status page has its own System/Light/Dark and browser-local controls. The static project website has one dark theme. Presets and custom app colors remain separate planned features.",
+   "note": "The read-only server status page has its own System/Light/Dark and browser-local controls. The static project website has one dark theme. Colour presets remain a separate planned feature (app-themes); custom colours for the browser interface are app-colours.",
    "status_label": "partial",
    "status_class": "warn"
   },
@@ -606,12 +606,12 @@
    "area": "Client",
    "feature": "Custom colours",
    "detail": "Edit named colour slots (background, surface, text, muted, accent, good, warn, bad) as hex values, with a contrast warning below 4.5:1, import and export, saved per user and per mode.",
-   "status": "planned",
-   "since": "",
-   "evidence": "",
-   "note": "Not implemented in the client. The read-only server status page has separate browser-local custom colors. A bad value must fall back to the default preset when this app feature is added.",
-   "status_label": "planned",
-   "status_class": "plan"
+   "status": "available",
+   "since": "main",
+   "evidence": "app/internal/config/colours.go, app/internal/webui/colours.go, TestColoursFallBackToDefaults, TestColoursInFile, TestContrast, TestDefaultColoursPassContrast, TestUIColoursRoundTrip, tools/client_ui.test.js",
+   "note": "In the browser interface (Settings, Colours): one #rrggbb box per slot for Dark and for Light, a preview of each mode, and a written warning for every text colour below 4.5:1 on the background or the surface. Saved in the [colours] section of re-psn.ini; a missing or bad value uses the default for that slot. Export and import are a short JSON text to copy and paste; nothing is fetched. The advanced terminal UI does not use them. The read-only server status page keeps its own browser-local custom colours.",
+   "status_label": "available",
+   "status_class": "ok"
   },
   {
    "id": "test-fuzz",
@@ -1107,6 +1107,7 @@
    "client-gui",
    "app-lan-discover",
    "app-appearance",
+   "app-colours",
    "test-fuzz",
    "ci-checks",
    "release-archives",
@@ -1153,7 +1154,6 @@
    "medius-lobby",
    "medius-data",
    "app-themes",
-   "app-colours",
    "ci-more"
   ],
   "Later": [

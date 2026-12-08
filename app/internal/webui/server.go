@@ -122,6 +122,7 @@ type Grant struct {
 type State struct {
 	Version      string          `json:"version"`
 	Settings     Settings        `json:"settings"`
+	Colours      ColourView      `json:"colours"`
 	Play         Play            `json:"play"`
 	Host         host.View       `json:"host"`
 	Profile      *framework.View `json:"profile"`
@@ -273,9 +274,9 @@ func failureKind(err error, server string) string {
 }
 func (s *Server) state() State {
 	s.mu.Lock()
-	settings, play, lan := s.settings(), s.play, append([]LANServer{}, s.lan...)
+	settings, play, lan, colours := s.settings(), s.play, append([]LANServer{}, s.lan...), s.file.Colours
 	s.mu.Unlock()
-	out := State{Version: s.opts.Version, Settings: settings, Play: play, Host: s.host.View(), Servers: s.servers.view(), Partners: s.servers.partners.view(), Games: s.games.view(s.servers), LAN: lan}
+	out := State{Version: s.opts.Version, Settings: settings, Colours: colourView(colours), Play: play, Host: s.host.View(), Servers: s.servers.view(), Partners: s.servers.partners.view(), Games: s.games.view(s.servers), LAN: lan}
 	if v, err := s.profile.Read(); err == nil {
 		out.Profile = &v
 	} else if !errors.Is(err, framework.ErrNotFound) && !os.IsNotExist(err) {
