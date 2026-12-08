@@ -42,7 +42,7 @@ and still unknown.
 
 ## Done
 
-Merged into main. Releases v0.2.0 to v0.14.0 are tagged. Some lines name the release they first appear in; a line that says it is on main only is not in a tagged release.
+Merged into main. Releases v0.2.0 to v0.15.0 are tagged. Some lines name the release they first appear in; a line that says it is on main only is not in a tagged release.
 
 [Rooms and matchmaking](docs/features.md#rooms-and-matchmaking)
 - [rooms-basic] Create, search, join and leave rooms, with room messages, owner kicks and owner handoff.
@@ -54,7 +54,7 @@ Merged into main. Releases v0.2.0 to v0.14.0 are tagged. Some lines name the rel
 - [scores-boards] Leaderboards with a best score per player, kept in memory, or in a file with [store-file].
 - [store-interface] A storage layer with an in-memory backend and a `-db` setting, changing nothing by default.
 - [store-file] Leaderboards kept in a file across restarts with `-db file:PATH`, off by default, first in v0.13.0.
-- [store-backup] Partial: backup and restore steps for the score file in docs/running.md, on main only; there are no
+- [store-backup] Partial: backup and restore steps for the score file in docs/running.md, first in v0.15.0; there are no
   other databases to back up yet.
 - [players-names] One player per name on a server; a second player cannot take a name in use.
 
@@ -62,7 +62,7 @@ Merged into main. Releases v0.2.0 to v0.14.0 are tagged. Some lines name the rel
 - [limits-requests] Limits on rooms, connections, request rate and room data size, each refusal logged.
 - [logs-levels] Log levels, text or JSON output, and an optional log file.
 - [status-page] A terminal-style status page and `/api/stats`, off unless `-http` is set, with an optional token. Main adds Rooms/Leaderboards tabs, System/Light/Dark and browser-local text size, spacing and custom colours; see docs/running.md.
-- [metrics-endpoint] `/metrics` for Prometheus with `-metrics`, off by default, behind the status token, with aggregate counts only and no personal data. On main only.
+- [metrics-endpoint] `/metrics` for Prometheus with `-metrics`, off by default, behind the status token, with aggregate counts only and no personal data. First in v0.15.0.
 - [status-games] `/api/stats` and the status page label rooms and leaderboards with the game's name and serials, from a small table embedded in the server; a game the table does not know keeps its communication ID. In v0.5.0.
 - [status-verified] Each public room reports how many members have a verified UDP probe, shown as `(N verified)`; this counts accepted probes, not who the players are. In v0.5.0.
 - [status-server-state] `/api/stats` reports the version, relay state, relay payload carried, limits in force and refused TCP connections, as aggregate counts with no address or player. In v0.5.0.
@@ -146,7 +146,7 @@ These have shipped (v0.3.0 to v0.8.0) and work in synthetic local checks:
   different outcomes; see [client operation](docs/client-ui.md).
 - [app-appearance] Browser Dark/Light/System, advanced terminal dark/light. Extra presets and terminal system-following remain.
 - [app-colours] Browser custom colours: eight #rrggbb slots for Dark and for Light, a written contrast warning below
-  4.5:1, Reset, and export/import as text to paste; saved in the settings file. Not in the terminal UI. Not released yet.
+  4.5:1, Reset, and export/import as text to paste; saved in the settings file. Not in the terminal UI. First in v0.15.0.
 - [app-framework] Working app-managed offline store, private title-scoped C/C++ trophy reporting and encrypted recovery.
   Real-title adapters, Sony trophy-save parsing, automatic platinum, trophy verification and remote sync are not supplied.
 - [players-accounts] Portable re-psn identities and explicit authenticated per-host registration. These authenticate key

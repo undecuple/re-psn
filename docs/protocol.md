@@ -30,7 +30,7 @@ here is a Sony protocol, and the protocol is not related to any title's own onli
 
 ## 1. Status and scope
 
-This page describes the server in this repository's current source, version 0.14.0 (`VERSION`, `server/main.go`). It
+This page describes the server in this repository's current source, version 0.15.0 (`VERSION`, `server/main.go`). It
 covers the game protocol: TCP frames, the UDP control packets that share the game port, and the relay. It does not cover
 the HTTP status page, `/api/stats` or the [admin API](admin-api.md), the PROXY protocol header, the desktop app's local
 broker ([app-framework-api.md](app-framework-api.md)), or the command-line flags except where a flag changes what is on
@@ -268,7 +268,7 @@ Before HELLO, HEARTBEAT gets ERROR 7 like any other request (in connect mode too
 ### 6.3 GET_CAPS (0x04)
 
 Allowed after HELLO, and in connect mode before AUTH. Request after `req`: nothing, or `want u32`. Reply CAPS: `bits u32`,
-`version blob`. `version` is the server's software version text (here `0.14.0`).
+`version blob`. `version` is the server's software version text (here `0.15.0`).
 
 `want` says which optional pushes the client can read. Bit 0 (0x01) asks for NOTICE pushes ([6.6](#66-notice-0xa9)); the
 other bits are reserved, a client MUST send them clear and a server MUST ignore them. A GET_CAPS with `want` sets the
