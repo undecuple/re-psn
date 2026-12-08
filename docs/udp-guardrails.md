@@ -60,6 +60,7 @@ The rest of the status response still contains the usual room/player data and ne
 | `relay_no_pass` | `-require-pass relay` is on and the sender or the target of a RELAY datagram has no accepted, unexpired pass with the `relay` scope. A sender that has not completed AUTH under `-require-pass connect` is counted as `unauthorized`, not here. |
 | `unauthorized` | A missing client, bad token, unready target endpoint or missing shared room prevents acceptance. Also a player that has not completed AUTH under `-require-pass connect` (PROBE or RELAY with its id): it is not in the client list yet. |
 | `source_mismatch` | An otherwise authorized packet's source differs from the player's TCP source and `-udp-any-source` is off. |
+| `relay_rate` | An otherwise accepted RELAY datagram's payload is over `-relay-rate` for its sender or over `-relay-rate-total`. Its payload bytes are also added to `relay_dropped_bytes`. |
 | `discover_refused` | A LAN DISCOVER arrived from a source that is not private, carrier-grade NAT, link-local or loopback while `-discover` is on (never answered). |
 | `write_error` | Writing an otherwise accepted probe reply, DISCOVER reply or relay forward fails or is short. |
 
@@ -79,7 +80,8 @@ Existing native C-client and Go app-client conformance remain required. No game 
 claimed; only loopback was exercised.
 
 The broader roadmap item is partial. TCP relay streams now close after `-relay-idle` seconds without traffic (600 by
-default) or a 30 s write stall. The 65490-byte relay payload ceiling is checked only by the C client's
-`psnr_relay_wrap`; the server has no payload limit of its own. Per-player relay byte/datagram budgets, a server-side
-relay payload limit, repeated-failed-token blocking and a UDP fuzz target remain planned. A larger token would change
+default) or a 30 s write stall. Relay bytes are capped by `-relay-rate` (per stream direction and per player's relayed
+datagrams, 1 MiB/s by default) and `-relay-rate-total` (all relay traffic, off by default); a datagram over a cap is
+dropped, never queued, so the UDP loop does not wait. The 65490-byte relay payload ceiling is checked only by the C client's
+`psnr_relay_wrap`; the server has no payload limit of its own. A server-side relay payload limit, repeated-failed-token blocking and a UDP fuzz target remain planned. A larger token would change
 the protocol and needs its own versioned change. This work introduces no protocol change or new dependency.

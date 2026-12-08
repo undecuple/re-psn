@@ -9,10 +9,13 @@
     const limit = value => value === 0 ? 'Unlimited' : count(value);
     const limits = data.limits || {}, refusals = data.tcp_refusals || {};
     const payload = count(data.relay_bytes);
+    const bytes = value => { const n = count(value); return n === 'Not reported' ? n : n + ' bytes'; };
     return [
       ['Version', typeof data.version === 'string' ? data.version : 'Not reported'],
       ['Relay', data.relay === true ? 'Enabled' : data.relay === false ? 'Disabled' : 'Not reported'],
       ['Relay payload', payload === 'Not reported' ? payload : payload + ' bytes'],
+      ['Relay slowed by cap', bytes(data.relay_throttled_bytes)],
+      ['Relay dropped by cap', bytes(data.relay_dropped_bytes)],
       ['Connection limit', limit(limits.max_conns)],
       ['Rooms per player', limit(limits.max_player_rooms)],
       ['Requests / second', limit(limits.max_req_rate)],

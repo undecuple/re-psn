@@ -111,7 +111,7 @@
       <dt>Members</dt><dd>The players in the room, out of its maximum. "(1 verified)" counts members whose network test the server has accepted. A number in ms is the delay the player reported for themselves; the server did not measure it.</dd>
       <dt>Age</dt><dd>How long ago the room was created.</dd>
       <dt>Leaderboard</dt><dd>Scores players have recorded for a game. Board is the leaderboard's number within the game, Entries is how many scores it holds, and Leader is the player with the best score, shown with that score.</dd>
-      <dt>Relay</dt><dd>An optional mode where the server passes game traffic between players who cannot reach each other directly. Relay payload is the amount it has carried since the server started, not the network traffic of the machine.</dd>
+      <dt>Relay</dt><dd>An optional mode where the server passes game traffic between players who cannot reach each other directly. Relay payload is the amount it has carried since the server started, not the network traffic of the machine. The two cap rows count stream bytes the relay rate caps slowed and datagram bytes they dropped.</dd>
       <dt>Connection limit</dt><dd>The most connections the server allows open at once. "Unlimited" means no limit is set.</dd>
       <dt>Refused connections</dt><dd>Connections the server turned away because too many were already open in total.</dd>
       <dt>Per-address refusals</dt><dd>Connections the server turned away because one address already had too many open.</dd>

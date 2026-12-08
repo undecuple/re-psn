@@ -79,8 +79,9 @@ Merged into main. Releases v0.2.0 to v0.12.0 are tagged. Some lines name the rel
 - [net-punch] Address discovery and hole punching over UDP, reproduced in the NAT lab.
 - [net-relay] An optional relay for players who cannot reach each other directly.
 - [net-udp-guard] UDP packets accepted only from the address of the player's TCP connection.
-- [net-guardrails] Partial: bounded per-source UDP rate limits and aggregate drop counters, in v0.4.0. Per-player relay byte/stream budgets, failed-token blocking and UDP fuzz coverage remain planned.
+- [net-guardrails] Partial: bounded per-source UDP rate limits and aggregate drop counters, in v0.4.0. Failed-token blocking and UDP fuzz coverage remain planned; relay byte caps are [net-relay-rate].
 - [net-relay-force] `-relay-force`, off by default and needing `-relay`, sends every stream through the relay for testing from one network, using the host's bandwidth. In v0.5.0.
+- [net-relay-rate] `-relay-rate` (1 MiB/s by default, per stream direction and per player's relayed datagrams) and `-relay-rate-total` (off by default) cap relay bandwidth. Not yet released.
 - [net-no-peer-titles] `-no-peer-titles` lists titles that use no peer traffic: their players get no UDP probe reply or relay but still use rooms and scores. In v0.6.0.
 - [net-caps] `GET_CAPS` after HELLO returns a bit set of what the server offers that player, plus the server version; the C client can parse it. In v0.6.0.
 - [net-peer-keys] Partial: opt-in `PEER_AUTH` gives each pair of members who asked a random key in a `PEER_KEY` push; no client uses the keys yet and they travel over plain TCP, so they give no confidentiality. In v0.5.0.

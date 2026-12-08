@@ -80,6 +80,7 @@ type udpDropCounters struct {
 	writeError      atomic.Uint64
 	discoverRefused atomic.Uint64
 	relayNoPass     atomic.Uint64
+	relayRate       atomic.Uint64
 }
 
 type udpDropStats struct {
@@ -92,9 +93,10 @@ type udpDropStats struct {
 	WriteError      uint64 `json:"write_error"`
 	DiscoverRefused uint64 `json:"discover_refused"`
 	RelayNoPass     uint64 `json:"relay_no_pass"`
+	RelayRate       uint64 `json:"relay_rate"` // relayed datagrams dropped by -relay-rate or -relay-rate-total
 }
 
 func (c *udpDropCounters) snapshot() udpDropStats {
 	return udpDropStats{c.rateLimit.Load(), c.sourceCapacity.Load(), c.malformed.Load(),
-		c.unauthorized.Load(), c.sourceMismatch.Load(), c.relayDisabled.Load(), c.writeError.Load(), c.discoverRefused.Load(), c.relayNoPass.Load()}
+		c.unauthorized.Load(), c.sourceMismatch.Load(), c.relayDisabled.Load(), c.writeError.Load(), c.discoverRefused.Load(), c.relayNoPass.Load(), c.relayRate.Load()}
 }

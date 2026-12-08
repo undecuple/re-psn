@@ -57,7 +57,9 @@ RE_PSN_LOG_FILE=/var/lib/psnr/re-psn.log
 | `-max-udp-rate` | keep `1000`, never `0` | Per source address, shared by probes and relayed datagrams, with a one-second burst. Raise it only if the drop counters show real players being limited behind one NAT. |
 | `-max-rooms`, `-max-player-rooms` | keep `1000` and `8`, or lower `-max-rooms` | Memory grows with rooms. Lower `-max-rooms` if you want a smaller server. |
 | `-relay` | off unless you can give the bandwidth | See below. |
-| `-relay-idle` | keep `600` | Closes a relay stream with no bytes either way. A stream that keeps moving has no byte cap. |
+| `-relay-idle` | keep `600` | Closes a relay stream with no bytes either way. |
+| `-relay-rate` | keep `1048576` | Bytes per second each way per relay stream, and per player's relayed datagrams. |
+| `-relay-rate-total` | below your uplink, if you turn the relay on | Bytes per second through the relay in total. Off (0) by default. |
 | `-relay-force` | off | A test setting. |
 | `-no-peer-titles` | list titles that use no peer traffic | Those titles get no UDP probe and no relay, so nobody can use your server to carry their traffic. A `-title-rules` file does the same per title with `peer: false`, or turns off only the relay with `relay: false`. |
 | `-udp-any-source` | off | It turns off the check that a UDP probe or relayed datagram comes from the player's own address, and weakens spoof protection. Turn it on only for a known multi-WAN or carrier NAT problem. |
@@ -73,9 +75,11 @@ RE_PSN_LOG_FILE=/var/lib/psnr/re-psn.log
 `-relay` carries traffic between players who cannot reach each other directly. It is off by default and costs the host's
 bandwidth. On a public server, think before you turn it on:
 
-- **No flag limits relay bandwidth.** The packet limit counts datagrams, not bytes, and a TCP stream that keeps moving has no
-  cap. Limit it outside the process (your provider's bandwidth cap, or traffic shaping on the host) and watch `relay_bytes`
-  in `/api/stats`.
+- **Cap its bandwidth.** `-relay-rate` (1 MiB/s by default) bounds each stream in each direction and each player's relayed
+  datagrams; `-relay-rate-total` (off by default) bounds the relay as a whole. Set the total below your uplink, or below what
+  your monthly transfer allowance can carry, before you turn the relay on. A stream over a cap is slowed and a datagram over
+  it is dropped. A rate cap does not bound the monthly total: watch `relay_bytes`, `relay_throttled_bytes` and
+  `relay_dropped_bytes` in `/api/stats`.
 - **Anyone who joins a room can use it** with the other room members.
 - **Titles that do not need it** can be excluded with `-no-peer-titles`, or with `relay: false` in `-title-rules`.
 - It carries any payload that fits one UDP datagram; see [Real-time titles such as rollback](api.md#real-time-titles-such-as-rollback).
@@ -111,8 +115,8 @@ for a server you cannot afford to carry traffic for.
 
 ## Watch it
 
-- `/api/stats` (needs `-http` and the token) reports the version, the limits in force, `relay_bytes`, TCP refusals and the
-  `udp_drops` counters (`rate_limit`, `source_capacity`, `malformed`, `unauthorized`, `source_mismatch`, `relay_disabled`, `write_error`, `discover_refused`, `relay_no_pass`; see [udp-guardrails.md](udp-guardrails.md#drop-counters)). A steady rise in
+- `/api/stats` (needs `-http` and the token) reports the version, the limits in force, `relay_bytes` (and what the relay caps held back or dropped), TCP refusals and the
+  `udp_drops` counters (`rate_limit`, `source_capacity`, `malformed`, `unauthorized`, `source_mismatch`, `relay_disabled`, `write_error`, `discover_refused`, `relay_no_pass`, `relay_rate`; see [udp-guardrails.md](udp-guardrails.md#drop-counters)). A steady rise in
   `rate_limit` from real players behind one NAT means the UDP allowance is too low; a spike of `malformed` or `unauthorized`
   from nowhere you know is scanning.
 - `GET /healthz` on the status listener, with the token, reports whether both serving loops are active; use it with a

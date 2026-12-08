@@ -8,9 +8,9 @@ test('status view intent is only a bounded browser preference', () => {
   for (const value of [null, undefined, '', 'admin', '<script>', {role: 'host'}, ['host']]) assert.equal(statusRole(value), 'play');
 });
 test('host observation projects existing counters without inventing missing values or losing integers', () => {
-  const missing = new Map(hostRows({})); assert.equal(missing.get('Relay'), 'Not reported'); assert.equal(missing.get('Connection limit'), 'Not reported'); assert.equal(missing.get('Relay payload'), 'Not reported');
-  const value = parseStats('{"version":"synthetic","relay":true,"relay_bytes":18446744073709551615,"limits":{"max_conns":0,"max_req_rate":200},"tcp_refusals":{"conns":9007199254740993}}');
-  const rows = new Map(hostRows(value)); assert.equal(rows.get('Relay'), 'Enabled'); assert.equal(rows.get('Relay payload'), '18446744073709551615 bytes'); assert.equal(rows.get('Connection limit'), 'Unlimited'); assert.equal(rows.get('Refused connections'), '9007199254740993');
+  const missing = new Map(hostRows({})); assert.equal(missing.get('Relay'), 'Not reported'); assert.equal(missing.get('Connection limit'), 'Not reported'); assert.equal(missing.get('Relay payload'), 'Not reported'); assert.equal(missing.get('Relay slowed by cap'), 'Not reported');
+  const value = parseStats('{"version":"synthetic","relay":true,"relay_bytes":18446744073709551615,"relay_throttled_bytes":0,"relay_dropped_bytes":42,"limits":{"max_conns":0,"max_req_rate":200},"tcp_refusals":{"conns":9007199254740993}}');
+  const rows = new Map(hostRows(value)); assert.equal(rows.get('Relay'), 'Enabled'); assert.equal(rows.get('Relay payload'), '18446744073709551615 bytes'); assert.equal(rows.get('Relay slowed by cap'), '0 bytes'); assert.equal(rows.get('Relay dropped by cap'), '42 bytes'); assert.equal(rows.get('Connection limit'), 'Unlimited'); assert.equal(rows.get('Refused connections'), '9007199254740993');
   assert.equal(new Map(hostRows({relay: false})).get('Relay'), 'Disabled');
 });
 test('status role UI preserves original tables, tab controls, appearance and no-JavaScript fallback', () => {

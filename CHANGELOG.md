@@ -18,6 +18,7 @@ All notable changes to this project are documented here. The format follows
   one: a hash of its build id and sorted mod ids, never file paths or anything about the player.
 - Docs: the README links the project's own public test server, re:psn official, and the pages that said there is no
   public instance now say that each server is run by its own host.
+- Server: `-relay-rate` (default 1 MiB/s each way per relay stream and per player's relayed datagrams) and `-relay-rate-total` (off by default) cap relay bandwidth; `/api/stats` reports the caps and the bytes they held back or dropped.
 - App: on Windows a check that the server refused now shows the "refused" hints; it fell to the general hints because
   the app looked only for the error code other systems use.
 - Docs: the app screenshots and `docs/status.png` are retaken from the current interface, with a new one of Saved servers

@@ -40,7 +40,7 @@ func spliced(t *testing.T, idle time.Duration) (*Server, net.Conn, net.Conn, cha
 	s := NewServer(10, false)
 	s.relayIdle = idle
 	done := make(chan struct{})
-	go func() { s.splice(sa, sb); close(done) }()
+	go func() { s.splice(sa, sb, nil); close(done) }()
 	return s, ca, cb, done
 }
 

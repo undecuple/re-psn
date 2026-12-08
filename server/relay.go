@@ -16,11 +16,14 @@ package main
 // target's router already has a mapping (its probes go there), with the
 // sender's id in front. Clients switch to it for a peer they punched but
 // never heard from directly: a symmetric NAT on either side.
+//
+// Both are held to -relay-rate and -relay-rate-total (relay_rate.go).
 
 import (
 	"encoding/binary"
 	"errors"
 	"net"
+	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -63,8 +66,9 @@ type liveStream struct {
 	ends  [2]streamEnd
 	a, b  net.Conn // the connecting leg, and the accepting leg once it has arrived
 	timer *time.Timer
-	cut   bool // closed by cutStream: a leg that arrives later is closed too
-	done  bool // the splice ended
+	cut   bool          // closed by cutStream: a leg that arrives later is closed too
+	done  bool          // the splice ended
+	quit  chan struct{} // closed by cutStream, so a splice held back by a rate cap stops waiting
 }
 
 // streamCutReason says why ls must end under p at now, or "" if it may go on; next is when the first pass at an end lapses
@@ -133,6 +137,7 @@ func (s *Server) cutStream(ls *liveStream) []net.Conn {
 		return nil
 	}
 	ls.cut = true
+	close(ls.quit)
 	if _, waiting := s.streams[ls.id]; waiting { // no target can accept it any more, and the wait for one is over
 		delete(s.streams, ls.id)
 		ls.st.accept <- nil // nobody else has sent on it: the leg that takes a stream out of the table is the one that sends
@@ -284,7 +289,7 @@ func (s *Server) streamLeg(conn net.Conn, t byte, p []byte) (handedOff bool) {
 	var ls *liveStream
 	if ok && !off && !noPass {
 		// registered here, under the lock that offers it: a reload either sees it or has already changed what this checks
-		ls = &liveStream{ends: [2]streamEnd{{c: from, sub: from.sub, kid: from.passKid, exp: from.passExp}, {c: to, sub: to.sub, kid: to.passKid, exp: to.passExp}}, a: conn}
+		ls = &liveStream{ends: [2]streamEnd{{c: from, sub: from.sub, kid: from.passKid, exp: from.passExp}, {c: to, sub: to.sub, kid: to.passKid, exp: to.passExp}}, a: conn, quit: make(chan struct{})}
 		var next time.Time
 		if reason, n := s.streamCutReason(ls, s.pass.Load(), time.Now()); reason != "" {
 			noPass, ls = true, nil
@@ -348,7 +353,7 @@ func (s *Server) streamLeg(conn net.Conn, t byte, p []byte) (handedOff bool) {
 	}
 	conn.SetDeadline(time.Time{})
 	other.SetDeadline(time.Time{})
-	s.splice(conn, other)
+	s.splice(conn, other, ls.quit)
 	return false
 }
 
@@ -378,21 +383,30 @@ func (s *Server) awaitAccept(st *stream, d time.Duration) net.Conn {
 const relayWriteTimeout = 30 * time.Second
 
 // splice copies both ways between the two legs of a relay stream until either end closes, the stream has been idle for
-// s.relayIdle, or a write stalls; it then closes both. Idle means no byte in either direction: traffic one way keeps the
-// stream alive. s.relayIdle 0 leaves the stream without an idle limit.
-func (s *Server) splice(a, b net.Conn) {
+// s.relayIdle, a write stalls, or quit is closed; it then closes both, and a direction held back by a cap stops waiting.
+// Idle means no byte in either direction: traffic one way keeps the stream alive. s.relayIdle 0 leaves the stream
+// without an idle limit. Each direction is held to -relay-rate and all relay traffic to -relay-rate-total
+// (relay_rate.go): bytes over a cap wait, so TCP slows the sender.
+func (s *Server) splice(a, b net.Conn, quit <-chan struct{}) {
 	var last atomic.Int64
 	last.Store(time.Now().UnixNano())
 	idle := s.relayIdle
+	ended := make(chan struct{}) // closed when either direction stops, so the other stops waiting on a cap
+	var endOnce sync.Once
 	copyOne := func(dst, src net.Conn) {
-		defer func() { dst.Close(); src.Close() }()
-		buf := make([]byte, 32*1024)
+		defer func() { dst.Close(); src.Close(); endOnce.Do(func() { close(ended) }) }()
+		buf := make([]byte, s.relayChunk(32*1024))
+		dir := newByteBucket(s.relayRate)
 		for {
 			if idle > 0 {
 				src.SetReadDeadline(time.Now().Add(idle))
 			}
 			n, err := src.Read(buf)
 			if n > 0 {
+				last.Store(time.Now().UnixNano())
+				if !s.relayWait(dir, n, quit, ended) {
+					return
+				}
 				last.Store(time.Now().UnixNano())
 				dst.SetWriteDeadline(time.Now().Add(relayWriteTimeout))
 				w, werr := dst.Write(buf[:n])
@@ -441,8 +455,13 @@ func (s *Server) relayUDP(pc net.PacketConn, pkt []byte, sender *net.UDPAddr) {
 		mismatch = ip == nil || src.ip != [4]byte(ip) // the sender's own address, as for a probe
 	}
 	var to *net.UDPAddr
+	var bucket *byteBucket
 	if ok && !mismatch {
 		to = &net.UDPAddr{IP: net.IP(append([]byte(nil), dst.udpIP[:]...)), Port: int(dst.udpPort)}
+		if src.relayBucket == nil {
+			src.relayBucket = newByteBucket(s.relayRate)
+		}
+		bucket = src.relayBucket
 	}
 	s.mu.Unlock()
 	if off {
@@ -459,6 +478,11 @@ func (s *Server) relayUDP(pc net.PacketConn, pkt []byte, sender *net.UDPAddr) {
 	}
 	if mismatch {
 		s.udpDrops.sourceMismatch.Add(1)
+		return
+	}
+	if size := len(pkt) - 17; !s.relayAllowDatagram(bucket, size) { // over a relay rate cap: dropped, never waited for
+		s.udpDrops.relayRate.Add(1)
+		atomic.AddUint64(&s.relayDropped, uint64(size))
 		return
 	}
 	out := make([]byte, 0, len(pkt)-8)

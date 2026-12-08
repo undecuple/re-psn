@@ -145,6 +145,22 @@ func TestNewOnlyEnv(t *testing.T) {
 	}
 }
 
+// TestRelayRateNoOldName: -relay-rate and -relay-rate-total came after the rename, so a PSNR_ variable for either is
+// ignored, with a notice, and the default stays.
+func TestRelayRateNoOldName(t *testing.T) {
+	for _, flag := range []string{"relay-rate", "relay-rate-total"} {
+		envNotices = nil
+		t.Cleanup(func() { envNotices = nil })
+		t.Setenv(oldEnvName(flag), "5")
+		if got, err := envInt(flag, 77); err != nil || got != 77 {
+			t.Fatalf("%s: got %d, %v from %s; want the default 77", flag, got, err, oldEnvName(flag))
+		}
+		if len(envNotices) != 1 || !strings.Contains(envNotices[0].msg, "no old variable name") {
+			t.Fatalf("%s: notices %+v", flag, envNotices)
+		}
+	}
+}
+
 // TestNewOnlyEnvLists: scripts/check-deploy.sh leaves the same flags out of the
 // example's deprecated names as newOnlyEnv leaves out of lookupEnv.
 func TestNewOnlyEnvLists(t *testing.T) {

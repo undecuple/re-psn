@@ -40,7 +40,9 @@ services:
       RE_PSN_HTTP: "0.0.0.0:36101"   # inside the container only; published to localhost below
       RE_PSN_LOG_FORMAT: "json"
       RE_PSN_LOG_LEVEL: "info"
-      RE_PSN_RELAY: "false"          # no flag caps relay bandwidth
+      RE_PSN_RELAY: "false"          # uses this host's bandwidth; to turn it on, also cap it:
+      # RE_PSN_RELAY_RATE: "1048576"       # bytes/s each way per stream and per player's datagrams (the default)
+      # RE_PSN_RELAY_RATE_TOTAL: "2000000" # bytes/s for the whole relay; set below your uplink (0: no limit)
       RE_PSN_DISCOVER: "false"       # LAN only
       RE_PSN_MEDIUS: "false"         # nothing implemented
       # Limits: the defaults, written out so a change is visible.
