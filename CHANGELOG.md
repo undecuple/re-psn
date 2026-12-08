@@ -6,6 +6,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+- Docs: the README, `docker/README.md`, the roadmap and the protocol page name 0.13.0 as the newest release and its image; the
+  pages that said compatibility keys came "after 0.12.0" now say "from 0.13.0", and `docs/running.md` no longer claims the
+  1 MiB/s relay default is far above what games need: no game has been measured against it.
 ## [0.13.0] - 2026-12-08
 
 Summary: Games can now keep players of different builds or mods apart: a game sends a compatibility key, and rooms match only players with the same key (older clients keep working, in rooms without a key). Two new server settings: `-relay-rate` caps relay bandwidth per stream and per player (1 MiB/s by default, a generous bound chosen without measuring any game) and `-relay-rate-total` caps all relay traffic together (off by default), and `-db file:PATH` keeps the leaderboards in a file across restarts (the default stays in memory). Two things to know about the score file: it holds the online IDs players chose, their score comments and times, so keep it as private as your logs; and on Windows a save fails while another program, such as a backup tool or virus scanner, holds the file open, so the server may log repeated save warnings (each failed save keeps the old file and is retried 30 seconds later). There is a new guide for adding re-psn to a ps3recomp port, and the README links the project's public test server, re:psn official.

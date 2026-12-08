@@ -1278,7 +1278,7 @@ the server answers `CAPS`, a `u32` of bits and a blob with its version text. The
 | `PSNR_CAP_RELAY` | 5 | `-relay` is on, the title is not in `-no-peer-titles` and has no `-title-rules` entry with `peer` or `relay` false; with `-require-pass relay`, only after a pass with relay scope is accepted |
 | `PSNR_CAP_DISCOVER` | 6 | the server answers LAN discovery (`-discover`) |
 | `PSNR_CAP_PASS_RELAY` | 7 | `-relay` plus `-require-pass relay`, and the title is not in `-no-peer-titles` and has no `-title-rules` entry with `peer` or `relay` false: the relay needs a pass; a hint |
-| `PSNR_CAP_COMPAT_KEY` | 8 | always, after 0.12.0: `psnr_set_compat_key` is understood and rooms match only players with the same key ([integrating.md](integrating.md#compatibility-keys)) |
+| `PSNR_CAP_COMPAT_KEY` | 8 | always, from 0.13.0: `psnr_set_compat_key` is understood and rooms match only players with the same key ([integrating.md](integrating.md#compatibility-keys)) |
 
 Bits 9 and up are reserved. A clear bit means "not offered to this player". `GET_CAPS` before HELLO gets `ERROR 7`. Under
 `-require-pass connect`, before `AUTH` is accepted `GET_CAPS` shows only bit 7 (or 0) and an empty version. A plain 0.9.0 server

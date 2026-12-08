@@ -30,7 +30,7 @@ here is a Sony protocol, and the protocol is not related to any title's own onli
 
 ## 1. Status and scope
 
-This page describes the server in this repository's current source, version 0.12.0 (`VERSION`, `server/main.go`). It
+This page describes the server in this repository's current source, version 0.13.0 (`VERSION`, `server/main.go`). It
 covers the game protocol: TCP frames, the UDP control packets that share the game port, and the relay. It does not cover
 the HTTP status page, `/api/stats` or the [admin API](admin-api.md), the PROXY protocol header, the desktop app's local
 broker ([app-framework-api.md](app-framework-api.md)), or the command-line flags except where a flag changes what is on
@@ -266,7 +266,7 @@ Before HELLO, HEARTBEAT gets ERROR 7 like any other request (in connect mode too
 ### 6.3 GET_CAPS (0x04)
 
 Allowed after HELLO, and in connect mode before AUTH. Reply CAPS: `bits u32`, `version blob`. `version` is the server's
-software version text (here `0.12.0`).
+software version text (here `0.13.0`).
 
 | Bit | Value | Name | Set when |
 |---|---|---|---|
@@ -278,7 +278,7 @@ software version text (here `0.12.0`).
 | 5 | 0x20 | relay | `-relay`, the title is not in `-no-peer-titles`, its `-title-rules` entry sets neither `peer` nor `relay` false, and, under `-require-pass relay`, this player's pass has the `relay` scope and has not lapsed |
 | 6 | 0x40 | discover | `-discover` |
 | 7 | 0x80 | pass needed for relay | `-relay`, `-require-pass relay`, the title is not in `-no-peer-titles` and its `-title-rules` entry sets neither `peer` nor `relay` false |
-| 8 | 0x100 | compatibility keys | always (after 0.12.0): SET_COMPAT_KEY is understood and rooms are matched by key, see [7.5](#75-compatibility-keys) |
+| 8 | 0x100 | compatibility keys | always (from 0.13.0): SET_COMPAT_KEY is understood and rooms are matched by key, see [7.5](#75-compatibility-keys) |
 
 Bit 7 needs `-relay` as well as `-require-pass relay`. Under connect mode, before AUTH, `bits` is 0x80 or 0 and the
 version blob is empty; the whole set is returned after AUTH. A server with no optional settings answers 0x11F.
@@ -681,7 +681,7 @@ being exactly these.
    those replies without a capability bit a client has to ask for. This was read from `client/psnr.c`, not run
    (untested).
 6. **Flags and bits.** Ignore the ones you do not know. HELLO_ACK bits 4 to 7, ROUTE bits 1 to 7 and CAPS bits 9 and up
-   are reserved. CAPS bit 8 and SET_COMPAT_KEY came after 0.12.0, without a version change, as point 3 allows.
+   are reserved. CAPS bit 8 and SET_COMPAT_KEY came in 0.13.0, without a protocol version change, as point 3 allows.
 7. **Names are title-scoped.** Two titles never see each other's rooms or boards.
 8. The release marks in api.md ("0.3 on", "after 0.4") name released versions of this server, not protocol numbers.
 

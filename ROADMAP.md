@@ -42,18 +42,18 @@ and still unknown.
 
 ## Done
 
-Merged into main. Releases v0.2.0 to v0.12.0 are tagged. Some lines name the release they first appear in; a line that says it is on main only is not in a tagged release.
+Merged into main. Releases v0.2.0 to v0.13.0 are tagged. Some lines name the release they first appear in; a line that says it is on main only is not in a tagged release.
 
 [Rooms and matchmaking](docs/features.md#rooms-and-matchmaking)
 - [rooms-basic] Create, search, join and leave rooms, with room messages, owner kicks and owner handoff.
 - [rooms-data] Room and member data, and room flags that searchers see.
 - [rooms-codes] Invite-only rooms with an 8-character code, hidden from search and the status page.
-- [rooms-compat] Compatibility keys: rooms match only players of the same build and mods (on main only).
+- [rooms-compat] Compatibility keys: rooms match only players of the same build and mods, first in v0.13.0.
 
 [Leaderboards](docs/features.md#leaderboards) and [players](docs/features.md#players)
 - [scores-boards] Leaderboards with a best score per player, kept in memory.
 - [store-interface] A storage layer with an in-memory backend and a `-db` setting, changing nothing by default.
-- [store-file] Leaderboards kept in a file across restarts with `-db file:PATH`, off by default.
+- [store-file] Leaderboards kept in a file across restarts with `-db file:PATH`, off by default, first in v0.13.0.
 - [players-names] One player per name on a server; a second player cannot take a name in use.
 
 [Limits](docs/features.md#limits), [logging](docs/features.md#logging) and the [status page](docs/features.md#status-page)
@@ -82,7 +82,7 @@ Merged into main. Releases v0.2.0 to v0.12.0 are tagged. Some lines name the rel
 - [net-udp-guard] UDP packets accepted only from the address of the player's TCP connection.
 - [net-guardrails] Partial: bounded per-source UDP rate limits and aggregate drop counters, in v0.4.0. Failed-token blocking and UDP fuzz coverage remain planned; relay byte caps are [net-relay-rate].
 - [net-relay-force] `-relay-force`, off by default and needing `-relay`, sends every stream through the relay for testing from one network, using the host's bandwidth. In v0.5.0.
-- [net-relay-rate] `-relay-rate` (1 MiB/s by default, per stream direction and per player's relayed datagrams) and `-relay-rate-total` (off by default) cap relay bandwidth. Not yet released.
+- [net-relay-rate] `-relay-rate` (1 MiB/s by default, per stream direction and per player's relayed datagrams) and `-relay-rate-total` (off by default) cap relay bandwidth, first in v0.13.0.
 - [net-no-peer-titles] `-no-peer-titles` lists titles that use no peer traffic: their players get no UDP probe reply or relay but still use rooms and scores. In v0.6.0.
 - [net-caps] `GET_CAPS` after HELLO returns a bit set of what the server offers that player, plus the server version; the C client can parse it. In v0.6.0.
 - [net-peer-keys] Partial: opt-in `PEER_AUTH` gives each pair of members who asked a random key in a `PEER_KEY` push; no client uses the keys yet and they travel over plain TCP, so they give no confidentiality. In v0.5.0.

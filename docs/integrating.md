@@ -180,7 +180,7 @@ or a publisher's backend merely because rooms work.
 
 Players of one game can run different builds and different mod sets, and a room that mixes them desyncs. If your game can
 tell builds or mod sets apart, give the server a compatibility key: the server then lists and lets players join only rooms
-made by players with the same key (after 0.12.0; [api.md](api.md#compatibility-keys) has the rules,
+made by players with the same key (from 0.13.0; [api.md](api.md#compatibility-keys) has the rules,
 [protocol.md](protocol.md#75-compatibility-keys) the bytes).
 
 1. After `psnr_connect` (and `psnr_auth`, when the server wants a pass), send GET_CAPS and check `PSNR_CAP_COMPAT_KEY`.
