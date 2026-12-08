@@ -83,6 +83,11 @@
           <div class="page-heading"><div><p class="eyebrow">Player workspace</p><h1 id="play-title">Choose your connection.</h1></div><span class="badge" id="play-badge">Not checked</span></div>
           <p class="lede">Check a remote server and browse its public snapshot. Your game uses its own connection settings.</p>
           <p class="callout server-notice" id="play-server-notice" role="status" hidden></p>
+          <div class="panel" id="play-join" aria-labelledby="play-join-title" hidden><h2 id="play-join-title" tabindex="-1">Join a room from a link</h2>
+            <p class="callout" id="play-join-note" role="status" aria-live="polite"></p>
+            <p class="muted" id="play-join-launch"></p>
+            <div class="actions"><label>Room ID<input id="play-join-room" readonly maxlength="20" autocomplete="off"></label><button type="button" id="play-join-copy">Copy room ID</button><button type="button" id="play-join-add" hidden>Fill in Add server</button><button type="button" id="play-join-dismiss">Dismiss</button><span class="muted" id="play-join-copy-note" role="status"></span></div>
+          </div>
           <form id="play-form" class="panel"><h2>Game server</h2>
             <div class="saved-pick" id="play-saved">
               <div id="play-saved-pick"><label>Fill from a saved server<select id="play-saved-select"><option value="">Choose a saved server</option></select></label><p class="muted" id="play-saved-note" role="status"></p></div>
@@ -90,7 +95,7 @@
               <button type="button" id="play-saved-manage">Manage saved servers</button>
             </div>
             <div class="form-grid"><label>Game server<input id="play-server" name="server" placeholder="play.example.org:36100" maxlength="255" autocomplete="off"></label><label>Optional status URL<input id="play-status-url" name="status_url" type="url" placeholder="https://relay.example.org/status" maxlength="2048" autocomplete="off"></label></div>
-            <details><summary>Protocol filters</summary><div class="form-grid"><label>Title communication ID<input id="play-title-id" maxlength="12" autocomplete="off" placeholder="SYNTHETIC"></label><label>Board ID<input id="play-board-id" type="number" min="0" max="4294967295" step="1" value="0"></label><label class="checkbox"><input id="play-boards" type="checkbox">Include leaderboard request</label></div></details>
+            <details id="play-filters"><summary>Protocol filters</summary><div class="form-grid"><label>Title communication ID<input id="play-title-id" maxlength="12" autocomplete="off" placeholder="SYNTHETIC"></label><label>Board ID<input id="play-board-id" type="number" min="0" max="4294967295" step="1" value="0"></label><label class="checkbox"><input id="play-boards" type="checkbox">Include leaderboard request</label></div></details>
             <div class="actions"><button class="primary" type="submit" data-mutates>Save &amp; check server</button><span class="muted" id="play-check-time">Nothing contacted yet.</span></div>
             <p class="muted" id="play-age">Not checked yet</p><p class="muted" id="play-next"></p><p class="muted" id="play-rooms-note" hidden></p>
           </form>
@@ -99,6 +104,7 @@
           <div class="panel" id="doctor-panel" aria-labelledby="doctor-title"><h2 id="doctor-title">Connection doctor</h2>
             <p class="muted">If your game cannot connect, this checks the saved game server step by step and says what to try. It contacts only that server: one name lookup, one game connection and a few small UDP messages. Many servers run with their relay off, so players must reach each other directly; the doctor shows what may stop that. It checks for the title communication ID under Protocol filters, or for your saved game on this server; without one it checks the server's default rules, and a game may have its own.</p>
             <div class="actions"><button type="button" id="doctor-run" data-mutates>Run connection doctor</button></div>
+            <p class="muted" id="doctor-dirty" hidden></p>
             <p class="muted" id="doctor-status" role="status" aria-live="polite"></p>
             <ol class="doctor-list" id="doctor-list" aria-label="Connection doctor results"></ol>
             <div id="doctor-report-box" hidden><label>Report to copy when asking for help<textarea id="doctor-report" readonly rows="10" spellcheck="false"></textarea></label><div class="actions"><button type="button" id="doctor-copy">Copy report</button><span class="muted" id="doctor-copy-note" role="status"></span></div><p class="muted">The report holds no passwords, tokens or keys and no other player's name. This computer's public address is shortened in it, and so is the game server's when it is this computer's own. It keeps the game server's address and this computer's local network and VPN addresses in full: check it before you post it publicly.</p></div>
@@ -138,7 +144,7 @@
             <div class="table-scroll"><table><thead><tr><th scope="col">Game</th><th scope="col">Server</th><th scope="col">Online ID</th><th scope="col">Actions</th></tr></thead><tbody id="games-body"></tbody></table></div>
           </div>
           <p class="section-note" id="play-message">A successful check is a completed snapshot request, not a live game session.</p>
-          <div class="panel table-panel"><div class="panel-heading"><h2>Public rooms</h2><span class="muted">Read-only snapshot</span></div><div class="actions" id="rooms-filter"><label>Filter by game or room<input id="rooms-filter-text" type="search" maxlength="64" autocomplete="off" placeholder="Title or room ID"></label><label class="checkbox"><input id="rooms-filter-free" type="checkbox">Has free slots</label><span class="muted" id="rooms-filter-note" role="status"></span></div><div class="table-scroll"><table><thead><tr><th scope="col">Room</th><th scope="col">Title</th><th scope="col">Players</th><th scope="col">Members</th></tr></thead><tbody id="rooms-body"></tbody></table></div></div>
+          <div class="panel table-panel"><div class="panel-heading"><h2>Public rooms</h2><span class="muted">Read-only snapshot</span></div><div class="actions" id="rooms-filter"><label>Filter by game or room<input id="rooms-filter-text" type="search" maxlength="64" autocomplete="off" placeholder="Title or room ID"></label><label class="checkbox"><input id="rooms-filter-free" type="checkbox">Has free slots</label><span class="muted" id="rooms-filter-note" role="status"></span></div><div class="actions" id="rooms-linked" hidden><span class="tag" id="rooms-linked-note" role="status"></span><button type="button" id="rooms-linked-clear">Show all rooms</button></div><div class="table-scroll"><table><thead><tr><th scope="col">Room</th><th scope="col">Title</th><th scope="col">Players</th><th scope="col">Members</th></tr></thead><tbody id="rooms-body"></tbody></table></div></div>
           <div class="panel table-panel"><div class="panel-heading"><h2>Leaderboards</h2><span class="muted">Reported scores</span></div><div class="table-scroll"><table><thead><tr><th scope="col">Title / board</th><th scope="col">Entries</th><th scope="col">Leader</th><th scope="col">Best</th></tr></thead><tbody id="boards-body"></tbody></table></div></div>
         </section>
 

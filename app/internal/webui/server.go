@@ -141,6 +141,7 @@ type Server struct {
 	bootstrapExpires time.Time
 	bootstrapAdd     *addlink.Offer // an add-server link for the page that opens the current bootstrap; memory only
 	bootstrapRefused bool           // the page that opens the current bootstrap is told a re-psn:// link was refused
+	bootstrapJoin    *addlink.Join  // a join link for that page instead; memory only
 	reopenKey        string
 	servers          *serverStore
 	games            *gameStore
@@ -194,7 +195,7 @@ func (s *Server) Locator() appinstance.Locator {
 func (s *Server) OfferRefused() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.bootstrapAdd, s.bootstrapRefused = nil, true
+	s.bootstrapAdd, s.bootstrapJoin, s.bootstrapRefused = nil, nil, true
 }
 
 // OfferAdd attaches an add-server link to the current launch link: the page that opens it gets the Add server form
@@ -205,7 +206,19 @@ func (s *Server) OfferAdd(o addlink.Offer) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.bootstrapAdd, s.bootstrapRefused = &o, false
+	s.bootstrapAdd, s.bootstrapJoin, s.bootstrapRefused = &o, nil, false
+	return nil
+}
+
+// OfferJoin attaches a join link to the current launch link: the page that opens it gets Play with that server, title
+// ID and room preselected. Nothing is saved or contacted, and no game is started. Call it before Serve.
+func (s *Server) OfferJoin(j addlink.Join) error {
+	if err := addlink.CheckJoin(j); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.bootstrapAdd, s.bootstrapJoin, s.bootstrapRefused = nil, &j, false
 	return nil
 }
 func (s *Server) settings() Settings {
@@ -400,12 +413,15 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 			Challenge string `json:"challenge"`
 			Proof     string `json:"proof"`
 			Add       string `json:"add"`
+			Join      string `json:"join"`
 		}
-		// The proof covers the add-server link too, so only a process that can read the private reopen key can pass one.
+		// The proof covers the add or join link too, so only a process that can read the private reopen key can pass one.
 		err := decode(r, &q)
 		signed := q.Challenge
-		if q.Add != "" {
-			signed += "\n" + q.Add
+		if q.Add != "" && q.Join != "" {
+			err = errors.New("one link at a time")
+		} else if q.Add != "" || q.Join != "" {
+			signed += "\n" + q.Add + q.Join
 		}
 		if err != nil || len(q.Challenge) != 64 || !appinstance.Equal(q.Proof, appinstance.Proof(s.reopenKey, "request", signed)) {
 			fail(w, 401, "Native reopen proof unavailable")
@@ -421,6 +437,15 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 			}
 			offer = &o
 		}
+		var join *addlink.Join
+		if q.Join != "" {
+			j, err := addlink.ParseJoin(q.Join)
+			if err != nil || j.Link() != q.Join {
+				fail(w, 400, "The join link was refused")
+				return
+			}
+			join = &j
+		}
 		var nonce [32]byte
 		if _, err := rand.Read(nonce[:]); err != nil {
 			fail(w, 500, "Launch randomness unavailable")
@@ -429,7 +454,7 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		s.bootstrap = hex.EncodeToString(nonce[:])
 		s.bootstrapExpires = time.Now().Add(time.Minute)
-		s.bootstrapAdd, s.bootstrapRefused = offer, refused
+		s.bootstrapAdd, s.bootstrapJoin, s.bootstrapRefused = offer, join, refused
 		link := "http://" + s.authority + "/#token=" + s.bootstrap
 		s.mu.Unlock()
 		writeJSON(w, map[string]string{"url": link, "proof": appinstance.Proof(s.reopenKey, "response", q.Challenge+"\n"+link)})
@@ -454,23 +479,25 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		}
 		s.mu.Lock()
 		valid = s.bootstrap != "" && time.Now().Before(s.bootstrapExpires) && subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+s.bootstrap)) == 1
-		offer, refused := s.bootstrapAdd, s.bootstrapRefused
+		offer, join, refused := s.bootstrapAdd, s.bootstrapJoin, s.bootstrapRefused
 		if valid {
 			s.bootstrap = ""
-			s.bootstrapAdd, s.bootstrapRefused = nil, false
+			s.bootstrapAdd, s.bootstrapJoin, s.bootstrapRefused = nil, nil, false
 		}
 		s.mu.Unlock()
 		if !valid {
 			fail(w, 401, "Launch link expired; use the existing app tab or restart the app")
 			return
 		}
-		// Only the page that opened this launch link sees the offer; it fills in the form and the person presses Add.
-		// A refused link is only a flag: the page shows a fixed note, never the link's text.
+		// Only the page that opened this launch link sees the offer; it fills in the form and the person presses Add, or for a
+		// join link preselects Play and the person presses Save & check server. A refused link is only a flag: the page
+		// shows a fixed note, never the link's text. At most one of the three is set.
 		reply := struct {
 			Token       string         `json:"token"`
 			Add         *addlink.Offer `json:"add,omitempty"`
+			Join        *addlink.Join  `json:"join,omitempty"`
 			LinkRefused bool           `json:"link_refused,omitempty"`
-		}{s.token, offer, refused}
+		}{s.token, offer, join, refused}
 		writeJSON(w, reply)
 		return
 	}

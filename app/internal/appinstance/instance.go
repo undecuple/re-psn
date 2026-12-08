@@ -146,7 +146,7 @@ func ValidLink(link, origin string) bool {
 	return strings.HasPrefix(u.Fragment, "token=") && e == nil && len(token) == 32 && len(raw) == 64
 }
 
-// MaxAddLink is the longest add-server link Reopen passes on.
+// MaxAddLink is the longest re-psn:// link (add or join) Reopen passes on.
 const MaxAddLink = 2048
 
 // RefusedLink, passed as the add-server link, asks the running app to tell the page that a re-psn:// link was refused.
@@ -157,12 +157,23 @@ func (i *Instance) Reopen(ctx context.Context, profile, binary string) (string, 
 	return i.ReopenWith(ctx, profile, binary, "")
 }
 
-// ReopenWith asks the running app for a new one-use launch link, like Reopen. A non-empty add is an add-server link
-// (already checked by the caller) for the page that opens that launch link. The request proof covers it, so the running
-// app takes it only from a process that can read the private reopen key; the app checks the link again itself.
-func (i *Instance) ReopenWith(ctx context.Context, profile, binary, add string) (string, error) {
-	if len(add) > MaxAddLink || strings.ContainsAny(add, "\x00\n\r") {
-		return "", errors.New("invalid add-server link")
+// ReopenWith asks the running app for a new one-use launch link, like Reopen. A non-empty link is a canonical
+// re-psn://add or re-psn://join link (already checked by the caller) for the page that opens that launch link, or
+// RefusedLink; it is sent as the request's "add" field (an add link or RefusedLink) or "join" field. The request proof
+// covers it, so the running app takes it only from a process that can read the private reopen key; the app checks the
+// link again itself.
+func (i *Instance) ReopenWith(ctx context.Context, profile, binary, link string) (string, error) {
+	field := ""
+	switch {
+	case link == RefusedLink, strings.HasPrefix(link, "re-psn://add?"):
+		field = "add"
+	case strings.HasPrefix(link, "re-psn://join?"):
+		field = "join"
+	case link != "":
+		return "", errors.New("invalid re-psn link")
+	}
+	if len(link) > MaxAddLink || strings.ContainsAny(link, "\x00\n\r") {
+		return "", errors.New("invalid re-psn link")
 	}
 	st, err := os.Lstat(i.path)
 	if err != nil || !st.Mode().IsRegular() || st.Size() > 16384 || !private(st) {
@@ -187,9 +198,9 @@ func (i *Instance) ReopenWith(ctx context.Context, profile, binary, add string) 
 	}
 	challenge := hex.EncodeToString(nonce[:])
 	request := map[string]string{"challenge": challenge, "proof": Proof(loc.Key, "request", challenge)}
-	if add != "" {
-		request["add"] = add
-		request["proof"] = Proof(loc.Key, "request", challenge+"\n"+add)
+	if field != "" {
+		request[field] = link
+		request["proof"] = Proof(loc.Key, "request", challenge+"\n"+link)
 	}
 	body, _ := json.Marshal(request)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, loc.Origin+"/api/reopen", bytes.NewReader(body))

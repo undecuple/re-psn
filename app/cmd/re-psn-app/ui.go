@@ -48,8 +48,13 @@ func runUI(args []string, stdout, stderr io.Writer) int {
 	browser := fs.Bool("browser", false, "open a browser tab even when re-psn-window is installed beside this program")
 	urlFile := fs.String("url-file", "", "new private file for the one-use launch link")
 	addLink := fs.String("add-link", "", "fill in the Add server form from a re-psn://add link; nothing is saved until you press Add server")
+	joinLink := fs.String("join-link", "", "preselect a server, title ID and room on Play from a re-psn://join link; nothing is saved or contacted until you press a button")
 	linkRefused := fs.Bool("link-refused", false, "open the app with a note that a re-psn:// link was refused")
-	if fs.Parse(args) != nil || fs.NArg() != 0 || *linkRefused && *addLink != "" {
+	if fs.Parse(args) != nil || fs.NArg() != 0 {
+		return 2
+	}
+	if *linkRefused && (*addLink != "" || *joinLink != "") {
+		fmt.Fprintln(stderr, "re-psn-app: give one link at a time")
 		return 2
 	}
 	var offer *addlink.Offer
@@ -60,6 +65,19 @@ func runUI(args []string, stdout, stderr io.Writer) int {
 			return 2
 		}
 		offer = &o
+	}
+	var join *addlink.Join
+	if *joinLink != "" {
+		if offer != nil {
+			fmt.Fprintln(stderr, "re-psn-app: give one link at a time")
+			return 2
+		}
+		j, err := addlink.ParseJoin(*joinLink)
+		if err != nil {
+			fmt.Fprintln(stderr, "re-psn-app: this link was ignored:", err)
+			return 2
+		}
+		join = &j
 	}
 	if *noOpen && *urlFile == "" {
 		fmt.Fprintln(stderr, "re-psn-app: --no-open requires a private --url-file")
@@ -98,14 +116,16 @@ func runUI(args []string, stdout, stderr io.Writer) int {
 	if !owner {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
-		add := ""
+		pass := ""
 		if offer != nil {
-			add = offer.Link()
+			pass = offer.Link()
+		} else if join != nil {
+			pass = join.Link()
 		} else if *linkRefused {
-			add = appinstance.RefusedLink
+			pass = appinstance.RefusedLink
 		}
-		link, err := instance.ReopenWith(ctx, *profile, *binary, add)
-		if err != nil && add != "" {
+		link, err := instance.ReopenWith(ctx, *profile, *binary, pass)
+		if err != nil && pass != "" {
 			// An older running app does not take links or the refused note: open it without one rather than nothing.
 			fmt.Fprintln(stderr, "re-psn-app: the running app did not take the link:", err)
 			link, err = instance.ReopenWith(ctx, *profile, *binary, "")
@@ -134,6 +154,12 @@ func runUI(args []string, stdout, stderr io.Writer) int {
 	}
 	if offer != nil {
 		if err := s.OfferAdd(*offer); err != nil {
+			fmt.Fprintln(stderr, "re-psn-app: this link was ignored:", err)
+			return 2
+		}
+	}
+	if join != nil {
+		if err := s.OfferJoin(*join); err != nil {
 			fmt.Fprintln(stderr, "re-psn-app: this link was ignored:", err)
 			return 2
 		}

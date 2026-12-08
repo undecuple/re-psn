@@ -331,7 +331,7 @@ function pickerHarness(list, fields = {}) {
   const text = (id, value) => { $(id).textContent = value; }, show = (id, visible) => { $(id).hidden = !visible; }, node = (tag, value) => ({tag, textContent: value, value: ''});
   const body = src.slice(start, end) + change[0] + input[0] + manage[0] + '\nreturn {renderPicker, syncPicked, entries: () => pickerEntries, dirty: () => playDirty};';
   const h = {answer: true}, state = {settings: {server: fields.__saved_server || '', status_url: ''}}, confirm = async (title) => { confirms.push(title); return h.answer; };
-  const run = new Function('$', 'text', 'show', 'node', 'savedServers', 'document', 'api', 'fetch', 'state', 'confirm', 'let playDirty = false;\n' + body)($, text, show, node, () => list, doc, trap, () => {requests.push('fetch');}, state, confirm);
+  const run = new Function('$', 'text', 'show', 'node', 'savedServers', 'document', 'api', 'fetch', 'state', 'confirm', 'controls', 'let playDirty = false;\n' + body)($, text, show, node, () => list, doc, trap, () => {requests.push('fetch');}, state, confirm, () => {});
   return Object.assign(h, {els, handlers, requests, confirms, run, list});
 }
 const entry = (name, server, extra = {}) => ({name, server, status_url: '', ...extra});
@@ -1087,4 +1087,177 @@ test('the link note sits in the Saved servers form panel as a hidden status', ()
   const html = fs.readFileSync(path.join(__dirname, '../app/internal/webui/assets/index.html'), 'utf8');
   assert.match(html, /<p class="callout" id="servers-link-note" role="status" aria-live="polite" hidden><\/p>/);
   assert.ok(html.indexOf('id="servers-link-note"') < html.indexOf('id="servers-form"'));
+});
+test('the launch exchange hands a checked join request to the page and nothing else', async () => {
+  const capture = {bootstrap: nonce, token: ''}, joins = [], adds = [];
+  const join = {server: 'play.example.org:36100', title: 'NPWR00860_00', room: '42'};
+  assert.equal(await ui.openSession(capture, storage(), async () => json({token, join}), o => adds.push(o), j => joins.push(j)), token);
+  assert.deepEqual(joins, [join]); assert.deepEqual(adds, []);
+  for (const bad of [
+    {server: 'play.example.org', title: 'T', room: '1'}, {server: 'play.example.org:0', title: 'T', room: '1'}, {server: 'user@play.example.org:1', title: 'T', room: '1'},
+    {server: 'play.example.org:1', title: 't', room: '1'}, {server: 'play.example.org:1', title: 'A'.repeat(13), room: '1'}, {server: 'play.example.org:1', title: '', room: '1'},
+    {server: 'play.example.org:1', title: '<b>', room: '1'}, {server: 'play.example.org:1', title: 'T', room: '0'}, {server: 'play.example.org:1', title: 'T', room: '01'},
+    {server: 'play.example.org:1', title: 'T', room: '18446744073709551616'}, {server: 'play.example.org:1', title: 'T', room: '9'.repeat(21)}, {server: 'play.example.org:1', title: 'T', room: 7},
+    {server: 'play.example.org:1', title: 'T', room: '1;x'}, {server: 'play.example.org:1', title: 'T'}, 'play.example.org:1', null]) {
+    assert.equal(await ui.openSession(capture, storage(), async () => json({token, join: bad}), o => adds.push(o), j => joins.push(j)), token);
+  }
+  assert.equal(joins.length, 1, 'a malformed join request reached the page');
+  // The app never sends both; if it did, the add offer alone is used.
+  await ui.openSession(capture, storage(), async () => json({token, join, add: {server: 'play.example.org:36100', name: ''}}), o => adds.push(o), j => joins.push(j));
+  assert.equal(adds.length, 1); assert.equal(joins.length, 1);
+  assert.equal(await ui.openSession(capture, storage(), async () => json({token, join})), token, 'a join request without a handler is dropped');
+  // A refused link is only a flag and wins over a join request in the same reply; the note names no action.
+  const notes = [];
+  await ui.openSession(capture, storage(), async () => json({token, join, link_refused: true}), o => notes.push(o), j => joins.push(j));
+  assert.deepEqual(notes, [{refused: true}]); assert.equal(joins.length, 1);
+  assert.match(ui.LINK_REFUSED, /not a valid re-psn:\/\/ link.*Nothing was saved or contacted/);
+  assert.doesNotMatch(ui.LINK_REFUSED, /re-psn:\/\/add/);
+});
+test('joinOfferFields takes the largest room ID and the notes say nothing was saved and no game is started', () => {
+  const max = {server: '[2001:db8::1]:65535', title: 'A-B_C', room: '18446744073709551615'};
+  assert.deepEqual(ui.joinOfferFields(max), max);
+  // The server is checked as strictly as the app's Go check: the same names and addresses pass, odd forms do not.
+  for (const server of ['localhost:1', '192.0.2.1:36100', '0.example.org:1', '1.2.example.org:1', '0xbox.example.org:1', '99999999999999999999.example.org:1', 'a-b.c1.example:1', '08.example.org:1'])
+    assert.ok(ui.joinOfferFields({server, title: 'T', room: '1'}), server);
+  for (const server of ['play..example.org:1', '-play.example.org:1', 'play-.example.org:1', 'play.1example:1', '127.1:1', '010.0.0.1:1', '256.0.0.1:1', '2130706433:1', '0x7f000001:1', '0x1f.example.org:1', '017.example.org:1', '0b1.example.org:1', '0o17.example.org:1', '[192.0.2.1]:1', 'a'.repeat(64) + '.example:1'])
+    assert.equal(ui.joinOfferFields({server, title: 'T', room: '1'}), null, server);
+  const fields = {server: 'play.example.org:36100', title: 'NPWR00860_00', room: '42'};
+  assert.match(ui.joinOfferNote(fields, null), /room 42 of title NPWR00860_00 on play\.example\.org:36100, which is not in your saved servers.*No server or setting was saved, and nothing (?:has )?contacted the link's server.*Save & check server.*Fill in Add server/);
+  assert.match(ui.joinOfferNote(fields, {name: 'Friends'}), /your saved server Friends \(play\.example\.org:36100\).*No server or setting was saved, and nothing (?:has )?contacted the link's server/);
+  assert.doesNotMatch(ui.joinOfferNote(fields, {name: 'Friends'}, true), /No server or setting was saved/);
+  assert.match(ui.joinOfferNote(fields, {name: 'Friends'}, true, true), /It is your Play target now/);
+  assert.doesNotMatch(ui.joinOfferNote(fields, {name: 'Friends'}), /Add server/);
+  assert.match(ui.joinLaunchNote(fields, null), /does not start games.*Start the game for NPWR00860_00 yourself.*room 42/);
+  assert.match(ui.joinLaunchNote(fields, {name: 'Racer'}), /Your game Racer.*press Use on it under Games.*room 42/);
+  assert.match(ui.joinOfferElsewhere(fields), /room 42.*Play page.*No server or setting was saved, and nothing (?:has )?contacted the link's server/);
+});
+// applyJoinOffer and renderJoin run after app.js's browser-only early return, so the test cuts their block out and runs it
+// against a small fake DOM. state is the test's own object, so a test can change it as a state refresh would.
+function joinOfferHarness(mode, servers = [], gamesList = []) {
+  const src = fs.readFileSync(path.join(__dirname, '../app/internal/webui/assets/app.js'), 'utf8');
+  const start = src.indexOf('  // The room to show is kept apart'), end = src.indexOf('  function serverStatus(c)');
+  assert.ok(start > 0 && end > start, 'join-offer block not found');
+  const els = {}, calls = [];
+  const $ = id => els[id] || (els[id] = {id, value: 'typed', checked: true, hidden: true, open: false, textContent: '', focus() {calls.push('focus:' + id);}});
+  const text = (id, value) => { $(id).textContent = value; }, show = (id, visible) => { $(id).hidden = !visible; };
+  const trap = new Proxy({}, {get: () => () => {calls.push('api'); throw new Error('request made');}});
+  const state = {settings: {mode, server: 'saved.example.org:36100', status_url: 'https://saved.example.org/status'}, games: {entries: gamesList}, servers: {entries: servers}};
+  const check = src.match(/  const playCheck = async \(\) => \{[^\n]*\};\n/);
+  assert.ok(check, 'playCheck not found');
+  const body = 'let setupLeft = false, playDirty = false;\n' + src.slice(start, end) + check[0] + '\nreturn {applyJoinOffer, renderJoin, clearLinkedRoom, dismissJoin, playCheck, setupLeft: () => setupLeft, playDirty: () => playDirty, setDirty: v => { playDirty = v; }, joinOffer: () => joinOffer, linkedRoom: () => linkedRoom};';
+  const sent = [];
+  const saveSettings = async next => { sent.push(['settings', {server: next.server, status_url: next.status_url}]); return null; };
+  const run = new Function('$', 'text', 'show', 'state', 'personal', 'joinOfferNote', 'joinLaunchNote', 'joinOfferElsewhere', 'savedServers', 'syncPicked', 'renderRooms', 'renderPartners', 'controls', 'render', 'navigate', 'message', 'api', 'fetch', 'saveSettings', body)(
+    $, text, show, state, ui.personal, ui.joinOfferNote, ui.joinLaunchNote, ui.joinOfferElsewhere, () => state.servers, () => calls.push('sync'), () => calls.push('rooms'), () => calls.push('partners'), () => calls.push('controls'),
+    () => calls.push('render'), (page, focus) => calls.push('navigate:' + page + ':' + focus), value => calls.push('message:' + value), trap, () => calls.push('fetch'), saveSettings);
+  return {els, calls, run, $, state, sent};
+}
+const joinFields = {server: 'play.example.org:36100', title: 'NPWR00860_00', room: '42'};
+test('a join link for an unsaved server preselects Play, offers Add server, and saves or contacts nothing', () => {
+  const h = joinOfferHarness('play');
+  h.run.applyJoinOffer(joinFields);
+  assert.equal(h.$('play-server').value, 'play.example.org:36100'); assert.equal(h.$('play-status-url').value, '');
+  assert.equal(h.$('play-title-id').value, 'NPWR00860_00'); assert.equal(h.$('play-filters').open, true);
+  assert.equal(h.$('rooms-filter-text').value, 'typed', 'the typed rooms filter is left alone'); assert.equal(h.run.linkedRoom(), '42');
+  assert.equal(h.$('play-join-room').value, '42'); assert.equal(h.$('play-join').hidden, false); assert.equal(h.$('play-join-add').hidden, false);
+  assert.match(h.$('play-join-note').textContent, /not in your saved servers.*No server or setting was saved, and nothing (?:has )?contacted the link's server/);
+  assert.match(h.$('play-join-launch').textContent, /does not start games/);
+  assert.equal(h.run.playDirty(), true, 'the filled-in boxes must count as unsaved edits'); assert.equal(h.run.setupLeft(), true);
+  assert.deepEqual(h.run.joinOffer(), joinFields);
+  assert.deepEqual(h.calls, ['render', 'navigate:play:false', 'sync', 'rooms', 'partners', 'controls', 'focus:play-join-title']);
+});
+test('a join link for a saved server uses its status URL and points at a matching game', () => {
+  const h = joinOfferHarness('both', [{name: 'Other', server: 'other.example.org:36100'}, {name: 'Friends', server: 'play.example.org:36100', status_url: 'https://play.example.org/status'}],
+    [{name: 'Elsewhere', server: 'other.example.org:36100', title_id: 'NPWR00860_00'}, {name: 'Racer', server: 'play.example.org:36100', title_id: 'NPWR00860_00'}]);
+  h.run.applyJoinOffer(joinFields);
+  assert.equal(h.$('play-status-url').value, 'https://play.example.org/status'); assert.equal(h.$('play-join-add').hidden, true);
+  assert.match(h.$('play-join-note').textContent, /your saved server Friends.*No server or setting was saved, and nothing (?:has )?contacted the link's server/); assert.match(h.$('play-join-launch').textContent, /Your game Racer/);
+  assert.ok(!h.calls.includes('api') && !h.calls.includes('fetch'));
+});
+test('the join panel follows the state: Add server and Save & check end the nothing-saved note', () => {
+  const h = joinOfferHarness('play');
+  h.run.applyJoinOffer(joinFields);
+  // The person adds the server through Fill in Add server: the next refresh shows it as saved, without the Add step.
+  h.state.servers = {entries: [{name: 'Friends', server: 'play.example.org:36100'}]}; h.run.renderJoin();
+  assert.equal(h.$('play-join-add').hidden, true);
+  assert.match(h.$('play-join-note').textContent, /your saved server Friends/); assert.doesNotMatch(h.$('play-join-note').textContent, /No server or setting was saved|not in your saved servers/);
+  // Then Save & check server: the Play boxes are saved and this server is the target.
+  h.run.setDirty(false); h.state.settings.server = 'play.example.org:36100'; h.run.renderJoin();
+  assert.match(h.$('play-join-note').textContent, /It is your Play target now/); assert.doesNotMatch(h.$('play-join-note').textContent, /No server or setting was saved/);
+  // Saving the target alone, with the server still unsaved, also ends the note but keeps Fill in Add server.
+  const u = joinOfferHarness('play');
+  u.run.applyJoinOffer(joinFields); u.run.setDirty(false); u.state.settings.server = 'play.example.org:36100'; u.run.renderJoin();
+  assert.match(u.$('play-join-note').textContent, /It is your Play target now/); assert.doesNotMatch(u.$('play-join-note').textContent, /No server or setting was saved/);
+  assert.equal(u.$('play-join-add').hidden, false);
+});
+test('a link-set room matches one room ID exactly, and Show all rooms, Dismiss and a new link clear or replace it', () => {
+  const rooms = [{id: '8', title: 'NPWR00860_00', current: 1, max: 4}, {id: '86', title: 'SYNTHETIC', current: 1, max: 4}, {id: '12', title: 'TITLE8', current: 1, max: 4}, {id: '18', title: 'T', current: 1, max: 4}];
+  assert.deepEqual(ui.filterRooms(rooms, '', false, '8').map(r => r.id), ['8']);
+  assert.deepEqual(ui.filterRooms(rooms, '8', false).map(r => r.id), ['8', '86', '12', '18'], 'the typed filter keeps matching any part');
+  assert.deepEqual(ui.filterRooms(rooms, '', false, '').map(r => r.id), ['8', '86', '12', '18']);
+  assert.deepEqual(ui.filterRooms([{id: '8', current: 4, max: 4}], '', true, '8'), [], 'the free-slots box still applies');
+  assert.match(ui.linkedRoomWords('8'), /^Showing room 8 from a link\./);
+  const h = joinOfferHarness('play');
+  h.run.applyJoinOffer({...joinFields, room: '8'}); assert.equal(h.run.linkedRoom(), '8');
+  h.run.clearLinkedRoom(); assert.equal(h.run.linkedRoom(), ''); assert.equal(h.$('play-join').hidden, false, 'Show all rooms keeps the panel');
+  h.run.applyJoinOffer({...joinFields, room: '9'}); assert.equal(h.run.linkedRoom(), '9');
+  h.run.applyJoinOffer({...joinFields, room: '10'}); assert.equal(h.run.linkedRoom(), '10', 'a new link replaces the room');
+  h.run.dismissJoin(); assert.equal(h.run.linkedRoom(), ''); assert.equal(h.run.joinOffer(), null); assert.equal(h.$('play-join').hidden, true);
+  const html = fs.readFileSync(path.join(__dirname, '../app/internal/webui/assets/index.html'), 'utf8');
+  assert.match(html, /<div class="actions" id="rooms-linked" hidden><span class="tag" id="rooms-linked-note" role="status"><\/span><button type="button" id="rooms-linked-clear">Show all rooms<\/button><\/div>/);
+});
+test('the connection doctor waits while the Play boxes hold unsaved edits', () => {
+  assert.equal(ui.doctorGate(false), '');
+  assert.equal(ui.doctorGate(true), 'Save & check the server first; the doctor checks the saved game server.');
+  const src = fs.readFileSync(path.join(__dirname, '../app/internal/webui/assets/app.js'), 'utf8');
+  assert.match(src, /\$\('doctor-run'\)\.disabled = blocked \|\| !state\.settings\.server \|\| playDirty;/);
+  assert.match(src, /\$\('doctor-run'\)\.addEventListener\('click', \(\) => \{ if \(doctorRunning \|\| !state \|\| !state\.settings\.server \|\| playDirty\) return;/);
+  const html = fs.readFileSync(path.join(__dirname, '../app/internal/webui/assets/index.html'), 'utf8');
+  assert.match(html, /<p class="muted" id="doctor-dirty" hidden><\/p>/);
+});
+test('a join link in a host-only workspace only says where to join from', () => {
+  const h = joinOfferHarness('host');
+  h.run.applyJoinOffer(joinFields);
+  assert.equal(h.calls.length, 1); assert.match(h.calls[0], /^message:.*Play page/);
+  assert.equal(h.$('play-server').value, 'typed'); assert.equal(h.$('play-join').hidden, true);
+});
+test('the join panel sits hidden above the Play form with a copy button for the room ID', () => {
+  const html = fs.readFileSync(path.join(__dirname, '../app/internal/webui/assets/index.html'), 'utf8');
+  assert.match(html, /<div class="panel" id="play-join" aria-labelledby="play-join-title" hidden>/);
+  assert.ok(html.indexOf('id="play-join"') < html.indexOf('id="play-form"'));
+  for (const id of ['play-join-note', 'play-join-launch', 'play-join-room', 'play-join-copy', 'play-join-add', 'play-join-dismiss', 'play-join-copy-note', 'play-filters']) assert.ok(html.includes('id="' + id + '"'), id);
+  assert.match(html, /<button type="button" id="play-join-add" hidden>Fill in Add server<\/button>/);
+});
+
+test('Dismiss puts the Play boxes back to the saved settings, so a later submit sends the saved server, not the link', async () => {
+  const h = joinOfferHarness('play');
+  h.$('play-title-id').value = 'OLDTITLE';
+  h.run.applyJoinOffer(joinFields);
+  h.run.applyJoinOffer({...joinFields, room: '7'}); // a second link keeps the title from before the first
+  assert.equal(h.$('play-server').value, 'play.example.org:36100'); assert.equal(h.run.playDirty(), true);
+  h.calls.length = 0;
+  h.run.dismissJoin();
+  assert.equal(h.$('play-server').value, 'saved.example.org:36100'); assert.equal(h.$('play-status-url').value, 'https://saved.example.org/status');
+  assert.equal(h.$('play-title-id').value, 'OLDTITLE'); assert.equal(h.run.playDirty(), false);
+  assert.equal(h.$('play-join').hidden, true); assert.equal(h.run.linkedRoom(), '');
+  assert.ok(h.calls.includes('controls'), 'the controls are refreshed, which re-enables the doctor');
+  assert.ok(!h.calls.includes('focus:play-server'), 'focus must not be left in the Game server box');
+  assert.ok(h.calls.includes('focus:play-title'));
+  await h.run.playCheck();
+  assert.deepEqual(h.sent, [['settings', {server: 'saved.example.org:36100', status_url: 'https://saved.example.org/status'}]]);
+  const src = fs.readFileSync(path.join(__dirname, '../app/internal/webui/assets/app.js'), 'utf8');
+  assert.match(src, /\$\('play-join-dismiss'\)\.addEventListener\('click', dismissJoin\);/);
+});
+test('the link room waits for a check of the link server that finished after the link', () => {
+  const offer = {server: 'play.example.org:36100'}, since = 1000;
+  assert.equal(ui.linkedRoomState({address: 'play.example.org:36100', checked_at: 2000}, offer, '8', since), 'ready');
+  assert.equal(ui.linkedRoomState({address: 'other.example.org:36100', checked_at: 2000}, offer, '8', since), 'pending', 'an earlier check of another server');
+  assert.equal(ui.linkedRoomState({address: 'play.example.org:36100', checked_at: 500}, offer, '8', since), 'pending', 'a check from before the link');
+  assert.equal(ui.linkedRoomState({status: 'unchecked'}, offer, '8', since), 'pending');
+  assert.equal(ui.linkedRoomState({address: 'play.example.org:36100', checked_at: 2000}, offer, '', since), 'none');
+  assert.equal(ui.linkedRoomState({address: 'play.example.org:36100', checked_at: 2000}, null, '8', since), 'none');
+  assert.equal(ui.linkedRoomPendingWords('8'), 'Room 8 will be shown after Save & check server.');
+  // renderRooms shows no rows and the waiting line while the state is pending.
+  const src = fs.readFileSync(path.join(__dirname, '../app/internal/webui/assets/app.js'), 'utf8');
+  assert.match(src, /const shown = pending \? \[\] : filterRooms\(all, text_, free, linkedRoom\)/);
 });

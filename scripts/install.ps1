@@ -22,8 +22,9 @@ What it does, in order:
      plus matching re-psn-host.exe, and copies metadata to $env:LOCALAPPDATA\re-psn-app\vX.Y.Z\ instead.
      Stop the app/host before updating. Both files are staged with reported-error rollback, not crash-atomicity.
      Older app archives without the host member are refused. Standalone re-psn.exe is kept.
-     With -App it also registers re-psn://add links for the current user (HKCU\Software\Classes\re-psn, opened with
-     "re-psn-app.exe" open-url "%1"); a link only fills in the app's Add server form. -NoLinks removes that key instead.
+     With -App it also registers re-psn://add and re-psn://join links for the current user (HKCU\Software\Classes\re-psn,
+     opened with "re-psn-app.exe" open-url "%1"); a link only fills in the app's Add server form or preselects Play.
+     -NoLinks removes that key instead.
   6. Says what it did and how to start the server. It changes PATH only with -AddToPath, and then only the
      user PATH; otherwise it prints the command that would add DIR.
 
@@ -61,7 +62,7 @@ Installs the re-psn server for the current user from a GitHub release (Windows a
   -Dir DIR         install into DIR; default: $env:LOCALAPPDATA\re-psn\bin
   -AddToPath       add DIR to the user PATH (nothing else changes PATH)
   -App             install re-psn-app.exe and matching re-psn-host.exe; keeps standalone re-psn.exe.
-                   Also lets re-psn://add links open the app (current user only)
+                   Also lets re-psn://add and re-psn://join links open the app (current user only)
   -NoLinks         with -App: do not open re-psn:// links in the app, and remove an earlier registration
   -DryRun          print the steps and stop; download and write nothing
   -Help            show this help
@@ -263,7 +264,7 @@ function Install-RePsn([string]$Version, [string]$Dir, [bool]$AddToPath, [bool]$
             Write-Output '  update:   stop the app and host first; staged pair replacement is not crash-atomic'
             if ($NoLinks) { Write-Output "  links:    $LinkKey would be removed (re-psn:// links do not open the app)" }
             elseif (-not (Test-LinkPath (Join-Path $Dir 're-psn-app.exe'))) { Write-Output "  links:    none: $Dir has a "" or % that a link handler cannot quote" }
-            else { Write-Output "  links:    $LinkKey would open re-psn://add links with $(Get-LinkCommand (Join-Path $Dir 're-psn-app.exe'))" }
+            else { Write-Output "  links:    $LinkKey would open re-psn://add and re-psn://join links with $(Get-LinkCommand (Join-Path $Dir 're-psn-app.exe'))" }
         }
         if ($App) { Write-Output "  extras:   $(Join-Path $base $v) (LICENSE, NOTICE.md, README.md)" }
         else { Write-Output "  examples: $(Join-Path $base "$v\examples")" }
@@ -341,7 +342,7 @@ function Install-RePsn([string]$Version, [string]$Dir, [bool]$AddToPath, [bool]$
                 Write-Output "No link handler registered: $Dir has a "" or % that a link handler cannot quote. The app is installed; re-psn:// links do not open it."
             } else {
                 Set-LinkHandler $target
-                Write-Output "Registered re-psn://add links for this user ($LinkKey); a link only fills in the Add server form."
+                Write-Output "Registered re-psn://add and re-psn://join links for this user ($LinkKey); a link only fills in the Add server form or preselects Play."
             }
         } else {
         $part = Join-Path $Dir ".$pkg.exe.part.$PID"
