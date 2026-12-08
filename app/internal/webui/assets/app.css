@@ -1200,3 +1200,21 @@ th{
 
 /* Check history in the Saved servers table: a text sparkline, then the same in words. */
 .history .spark{letter-spacing:.08em;white-space:nowrap}
+
+/* Colours (Settings): one #rrggbb box per slot and mode, a swatch beside each, a preview per mode, warnings in words. */
+.colours{margin-top:1rem}
+.colour-modes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem}
+.colour-modes fieldset{border:1px solid var(--frame);margin:0;padding:.6rem .8rem;min-width:0}
+.colour-modes legend{color:var(--strong);padding:0 .3rem}
+.colour-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.6rem}
+.colour-field{margin-bottom:0;display:grid;grid-template-columns:1.2rem minmax(0,1fr);grid-template-rows:auto auto;column-gap:.4rem;row-gap:.2rem}
+.colour-field input{grid-column:1/-1}
+.colour-swatch{width:1rem;height:1rem;border:1px solid;align-self:center}
+.colour-preview{margin-top:.8rem;padding:.5rem;display:grid;gap:.4rem}
+.colour-sample{border:1px solid;padding:.3rem .5rem;overflow-wrap:anywhere}
+.colour-check-title{font-size:.9rem;margin:1rem 0 .3rem;color:var(--strong)}
+.colour-warnings{margin:0 0 1rem;padding-left:1.2rem}
+.colour-warnings li{color:var(--warn)}
+.colour-warnings li.colour-ok{color:var(--good)}
+.colours textarea{width:100%;resize:vertical;background:var(--page);color:var(--text);border:1px solid var(--frame)}
+@media(max-width:720px){.colour-modes,.colour-fields{grid-template-columns:minmax(0,1fr)}}

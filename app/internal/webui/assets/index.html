@@ -196,6 +196,23 @@
             <div class="panel"><h2>Local host</h2><div class="form-grid"><label>Listen on<input id="setting-host-address" maxlength="255" autocomplete="off" placeholder="127.0.0.1:36100"></label><label class="checkbox"><input id="setting-host-relay" type="checkbox">Enable game traffic relay</label></div><p class="muted">Saved separately from your Play target. Start hosting explicitly from Host.</p></div>
             <div class="actions"><button class="primary" type="submit" data-mutates>Save settings</button><button type="button" id="settings-reset">Discard edits</button></div>
           </form>
+          <form id="colours-form" class="panel colours" aria-labelledby="colours-title">
+            <div class="panel-heading"><h2 id="colours-title">Colours</h2><span class="tag" id="colours-dirty">Saved</span></div>
+            <p class="muted">Eight named colours for each mode, as #rrggbb. Edits show at once for the mode in use; Save colours keeps them in your settings file on this computer. A box that is empty or not #rrggbb uses its default.</p>
+            <div class="colour-modes">
+              <fieldset><legend>Dark</legend><div class="colour-fields" id="colour-fields-dark"></div><div class="colour-preview" id="colour-preview-dark" aria-hidden="true"></div></fieldset>
+              <fieldset><legend>Light</legend><div class="colour-fields" id="colour-fields-light"></div><div class="colour-preview" id="colour-preview-light" aria-hidden="true"></div></fieldset>
+            </div>
+            <h3 class="colour-check-title">Contrast check</h3>
+            <ul id="colour-warnings" class="colour-warnings" role="status" aria-live="polite"></ul>
+            <div class="actions"><button class="primary" type="submit" data-mutates>Save colours</button><button type="button" id="colours-reset">Reset to defaults</button><button type="button" id="colours-discard">Discard edits</button></div>
+            <details><summary>Export or import colours</summary>
+              <p class="muted">Export puts both modes in the box as a short text and copies it. To import, paste such a text into the box and press Import; then Save colours.</p>
+              <label>Colours as text<textarea id="colours-text" rows="6" maxlength="4096" spellcheck="false" autocomplete="off"></textarea></label>
+              <div class="actions"><button type="button" id="colours-export">Export &amp; copy</button><button type="button" id="colours-import">Import</button></div>
+            </details>
+            <p id="colours-note" class="section-note" role="status"></p>
+          </form>
         </section>
       </div>
     </div>

@@ -43,17 +43,18 @@ const (
 
 // Settings are the keys this package knows. An empty value means unset.
 type Settings struct {
-	Mode            Mode   // [app] mode
-	Theme           Theme  // [app] theme
-	SetupDone       string // [app] setup_done: true or false; the first-run checklist is finished or skipped
-	Name            string // [player] name: the online ID
-	Server          string // [server] server: host:port
-	StatusURL       string // [server] status_url
-	StatusTokenFile string // [server] status_token_file: a path, used as written
-	HostAddress     string // [host] address: independent of the remote player endpoint
-	HostRelay       string // [host] relay: true or false
-	SocialOrigin    string // [social] origin: explicit HTTPS origin
-	SocialCAFile    string // [social] ca_file: optional local CA file
+	Mode            Mode    // [app] mode
+	Theme           Theme   // [app] theme
+	SetupDone       string  // [app] setup_done: true or false; the first-run checklist is finished or skipped
+	Name            string  // [player] name: the online ID
+	Server          string  // [server] server: host:port
+	StatusURL       string  // [server] status_url
+	StatusTokenFile string  // [server] status_token_file: a path, used as written
+	HostAddress     string  // [host] address: independent of the remote player endpoint
+	HostRelay       string  // [host] relay: true or false
+	SocialOrigin    string  // [social] origin: explicit HTTPS origin
+	SocialCAFile    string  // [social] ca_file: optional local CA file
+	Colours         Colours // [colours] dark_background ... light_bad: the app's custom colours, lenient (see Colours)
 }
 
 // key is where a known setting lives and how to reach its field.
@@ -62,6 +63,9 @@ type key struct {
 	field         func(*Settings) *string
 	check         func(string) error
 }
+
+// lenient keys ([colours]) never fail the file: a bad value is kept as written and the reader falls back to a default.
+func (k key) lenient() bool { return k.section == "colours" }
 
 var keys = []key{
 	{"app", "mode", func(s *Settings) *string { return (*string)(&s.Mode) }, checkMode},
@@ -75,6 +79,13 @@ var keys = []key{
 	{"host", "relay", func(s *Settings) *string { return &s.HostRelay }, checkBool},
 	{"social", "origin", func(s *Settings) *string { return &s.SocialOrigin }, checkSocialOrigin},
 	{"social", "ca_file", func(s *Settings) *string { return &s.SocialCAFile }, nil},
+}
+
+func init() {
+	var all Colours
+	for i := range all {
+		keys = append(keys, key{"colours", colourKey(i), func(s *Settings) *string { return &s.Colours[i] }, nil})
+	}
 }
 
 func lookup(section, name string) *key {
@@ -161,7 +172,7 @@ func value(raw string) string {
 func (s Settings) Validate() error {
 	for _, k := range keys {
 		v := *k.field(&s)
-		if v == "" {
+		if v == "" || k.lenient() {
 			continue
 		}
 		if strings.ContainsFunc(v, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
@@ -276,7 +287,7 @@ func (f *File) Bytes() ([]byte, error) {
 			f.addMissing(&b, l.section, written)
 		}
 	}
-	for _, sec := range []string{"app", "player", "server", "host", "social"} {
+	for _, sec := range []string{"app", "player", "server", "host", "social", "colours"} {
 		if !f.hasSection(sec) && f.anySet(sec) {
 			if b.Len() > 0 {
 				b.WriteString("\n")

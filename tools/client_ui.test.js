@@ -1304,3 +1304,66 @@ test('the Play rooms table and leaderboards draw names through the rule', () => 
   assert.match(js, /b\.leader \? displayName\(b\.leader\) : '—'/);
   assert.doesNotMatch(js, /members[^\n]*\.join\(', '\)/);
 });
+const colourDefaults = {
+  dark: {background: '#101113', surface: '#161719', text: '#9f9e99', muted: '#7a837c', accent: '#a7d8b0', good: '#a7d8b0', warn: '#d9c27e', bad: '#ac7f7b'},
+  light: {background: '#fbf1c7', surface: '#f4e8be', text: '#654735', muted: '#654735', accent: '#4f3829', good: '#2f6b2a', warn: '#7a4f00', bad: '#4f3829'}
+};
+test('colour contrast matches the status page and the Go mirror (config.TestContrast)', () => {
+  const status = require('../server/status.js');
+  for (const [a, b, want] of [['#000000', '#ffffff', 21], ['#777777', '#777777', 1], ['#777777', '#ffffff', 4.478], ['#767676', '#ffffff', 4.542], ['#7a837c', '#161719', 4.583]]) {
+    assert.ok(Math.abs(ui.contrast(a, b) - want) < 0.001, a + ' on ' + b);
+    assert.equal(ui.contrast(a, b), status.contrast(a, b));
+  }
+});
+test('colour slots accept only #rrggbb and fall back to the default per slot', () => {
+  assert.deepEqual(ui.COLOUR_SLOTS, ['background', 'surface', 'text', 'muted', 'accent', 'good', 'warn', 'bad']);
+  for (const v of ['#000000', '#A7d8B0']) assert.equal(ui.validColour(v), true);
+  for (const v of ['', '#fff', 'a7d8b0', '#a7d8b00', '#a7d8bg', ' #a7d8b0', 'red', null, 7]) assert.equal(ui.validColour(v), false);
+  const set = ui.colourSet({background: '#ABCDEF', text: 'nope'}, colourDefaults.dark);
+  assert.deepEqual(set, {...colourDefaults.dark, background: '#abcdef'});
+});
+test('the contrast warning is written in words for every pair below 4.5:1 and for bad values', () => {
+  for (const mode of ['dark', 'light']) assert.deepEqual(ui.colourWarnings(colourDefaults[mode], colourDefaults[mode]), [], mode + ' defaults warn');
+  const lines = ui.colourWarnings({...colourDefaults.dark, muted: '#333333', warn: '#zzzzzz'}, colourDefaults.dark);
+  assert.deepEqual(lines, ['warn is not #rrggbb; the default #d9c27e is used.', 'muted on background is 1.4:1, below 4.5:1; it may be hard to read.', 'muted on surface is 1.4:1, below 4.5:1; it may be hard to read.']);
+  // Rounded down, so a pair just under the limit never reads as 4.5:1.
+  assert.match(ui.colourWarnings({...colourDefaults.light, background: '#ffffff', surface: '#ffffff', text: '#777777'}, colourDefaults.light).join('\n'), /text on background is 4\.4:1/);
+});
+test('custom colours set the page variables only when they differ from the preset', () => {
+  assert.equal(ui.colourVars(colourDefaults.dark, colourDefaults.dark), null);
+  assert.equal(ui.colourVars({}, colourDefaults.dark), null);
+  assert.equal(ui.colourVars({...colourDefaults.light, text: 'bad'}, colourDefaults.light), null);
+  const vars = ui.colourVars({...colourDefaults.dark, background: '#000000', text: '#ffffff'}, colourDefaults.dark);
+  assert.deepEqual(vars, {'--page': '#000000', '--text': '#ffffff', '--strong': '#ffffff'});
+  assert.deepEqual(ui.colourVars({...colourDefaults.dark, surface: '#202020'}, colourDefaults.dark), {'--panel': '#202020', '--hover': ui.mixColour('#202020', colourDefaults.dark.text, .12)});
+  assert.equal(ui.mixColour('#000000', '#ffffff', .5), '#808080'); assert.equal(ui.mixColour('#123456', '#abcdef', 0), '#123456');
+});
+test('changing one colour slot leaves every other CSS variable at the preset', () => {
+  // The preset's variables, from app.css: the page applies colourVars over them as inline values, so a variable left out
+  // of colourVars keeps the stylesheet's own value (for example dark --alert #d19a94, light --alert #a12a1f).
+  const css = fs.readFileSync(path.join(__dirname, '../app/internal/webui/assets/app.css'), 'utf8');
+  const all = [...new Set([...css.matchAll(/(--[a-z0-9]+)\s*:/g)].map(m => m[1]))];
+  assert.ok(['--page', '--panel', '--hover', '--text', '--strong', '--frame', '--line', '--muted', '--detail', '--accent', '--good', '--warn', '--bad', '--alert'].every(v => all.includes(v)));
+  for (const mode of ['dark', 'light']) for (const slot of ui.COLOUR_SLOTS) {
+    const changed = ui.colourVars({...colourDefaults[mode], [slot]: '#010203'}, colourDefaults[mode]);
+    assert.deepEqual(Object.keys(changed).sort(), [...ui.COLOUR_DERIVED[slot]].sort(), mode + ' ' + slot);
+    for (const name of all) if (!ui.COLOUR_DERIVED[slot].includes(name)) assert.equal(changed[name], undefined, mode + ' ' + slot + ' changed ' + name);
+  }
+  assert.deepEqual(Object.values(ui.COLOUR_DERIVED).flat().sort(), ['--accent', '--alert', '--bad', '--detail', '--good', '--hover', '--muted', '--page', '--panel', '--strong', '--text', '--warn']);
+});
+test('colours export as small JSON and import back, with a default for each missing or bad slot', () => {
+  const dark = {...colourDefaults.dark, accent: '#00FF00'}, text = ui.exportColours(dark, {}, colourDefaults);
+  assert.ok(text.length < 1024);
+  const back = ui.importColours(text, colourDefaults);
+  assert.deepEqual(back.dark, {...colourDefaults.dark, accent: '#00ff00'}); assert.deepEqual(back.light, colourDefaults.light); assert.deepEqual(back.fellBack, []);
+  const partial = ui.importColours(JSON.stringify({re_psn_colours: 1, dark: {background: '#000000', text: 'url(x)'}}), colourDefaults);
+  assert.equal(partial.dark.background, '#000000'); assert.equal(partial.dark.text, colourDefaults.dark.text);
+  assert.deepEqual(partial.fellBack, ['dark surface', 'dark text', 'dark muted', 'dark accent', 'dark good', 'dark warn', 'dark bad', 'all of light']);
+  for (const bad of ['', 'not json', '[]', '{}', JSON.stringify({re_psn_colours: 2}), 'x'.repeat(5000)]) assert.throws(() => ui.importColours(bad, colourDefaults), /exported colours/);
+});
+test('the colours route is a fixed local POST', async () => {
+  const calls = [], api = ui.makeAPI(token, async (url, options) => {calls.push([url, options]); return json({settings: {mode: 'play'}});});
+  await api.post('/api/colours', {dark: {}, light: {}});
+  assert.equal(calls[0][0], '/api/colours'); assert.equal(calls[0][1].method, 'POST');
+  for (const other of ['/api/colours/', '/api/colours/import', '/api/colors']) await assert.rejects(api.post(other, {}), /Unsupported/);
+});

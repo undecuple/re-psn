@@ -6,7 +6,7 @@
   // Check all runs 4 servers at a time with 5 s each; 64 unreachable ones take 80 s.
   const CHECK_ALL_MS = 100000;
   const SESSION_KEY = 're-psn-ui-token-v1';
-  const ROUTES = new Set(['/api/settings', '/api/play', '/api/host/start', '/api/host/stop', '/api/host/invite', '/api/host/status', '/api/lan/find', '/api/doctor', '/api/profile/create', '/api/catalog', '/api/grant', '/api/revoke', '/api/friends', '/api/profile/export', '/api/profile/restore', '/api/shutdown', '/api/servers/add', '/api/servers/remove', '/api/servers/check', '/api/servers/check-all', '/api/servers/use', '/api/servers/export', '/api/servers/preview', '/api/servers/import', '/api/servers/clear-history', '/api/games/add', '/api/games/remove', '/api/games/use']);
+  const ROUTES = new Set(['/api/settings', '/api/play', '/api/host/start', '/api/host/stop', '/api/host/invite', '/api/host/status', '/api/lan/find', '/api/doctor', '/api/profile/create', '/api/catalog', '/api/grant', '/api/revoke', '/api/friends', '/api/profile/export', '/api/profile/restore', '/api/shutdown', '/api/servers/add', '/api/servers/remove', '/api/servers/check', '/api/servers/check-all', '/api/servers/use', '/api/servers/export', '/api/servers/preview', '/api/servers/import', '/api/servers/clear-history', '/api/games/add', '/api/games/remove', '/api/games/use', '/api/colours']);
   const personal = mode => mode === 'play' || mode === 'both';
   const hosting = mode => mode === 'host' || mode === 'both';
   function readGuard() { let generation = 0; return {capture: () => generation, invalidate: () => {generation++;}, current: value => value === generation}; }
@@ -355,9 +355,78 @@
     if (!(at > 0)) return line;
     return line + (at <= now ? ' (its stop time has passed)' : ' (stopping about ' + new Date(at).toLocaleTimeString() + ')');
   }
+  // Custom colours: eight named slots per mode, #rrggbb only. The contrast sums are the status page's (server/status.js)
+  // and config.Contrast in Go; a text slot below 4.5:1 on the background or the surface gets a written warning.
+  const COLOUR_SLOTS = ['background', 'surface', 'text', 'muted', 'accent', 'good', 'warn', 'bad'];
+  const COLOUR_MODES = ['dark', 'light'];
+  const MIN_CONTRAST = 4.5;
+  const validColour = value => typeof value === 'string' && /^#[0-9a-fA-F]{6}$/.test(value);
+  function contrast(a, b) {
+    const luminance = colour => {
+      const channels = colour.slice(1).match(/../g).map(x => parseInt(x, 16) / 255)
+        .map(x => x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4);
+      return channels[0] * .2126 + channels[1] * .7152 + channels[2] * .0722;
+    };
+    const x = luminance(a), y = luminance(b);
+    return (Math.max(x, y) + .05) / (Math.min(x, y) + .05);
+  }
+  // One mode's colours with every slot filled: a valid value in lower case, else the default for that slot.
+  function colourSet(values, defaults) {
+    const out = {};
+    for (const slot of COLOUR_SLOTS) out[slot] = validColour(values && values[slot]) ? values[slot].toLowerCase() : defaults[slot];
+    return out;
+  }
+  // The written warnings for one mode: slots that are not #rrggbb (the default is used), then text pairs below 4.5:1.
+  function colourWarnings(values, defaults) {
+    const lines = [];
+    for (const slot of COLOUR_SLOTS) if (!validColour(values && values[slot])) lines.push(slot + ' is not #rrggbb; the default ' + defaults[slot] + ' is used.');
+    const set = colourSet(values, defaults);
+    for (const slot of COLOUR_SLOTS.slice(2)) for (const ground of ['background', 'surface']) {
+      const ratio = contrast(set[slot], set[ground]);
+      if (ratio < MIN_CONTRAST) lines.push(slot + ' on ' + ground + ' is ' + (Math.floor(ratio * 10) / 10).toFixed(1) + ':1, below 4.5:1; it may be hard to read.');
+    }
+    return lines;
+  }
+  // a mixed toward b by t (0 to 1), as #rrggbb.
+  function mixColour(a, b, t) {
+    const channel = (c, i) => parseInt(c.slice(1 + 2 * i, 3 + 2 * i), 16);
+    return '#' + [0, 1, 2].map(i => Math.round(channel(a, i) + (channel(b, i) - channel(a, i)) * t).toString(16).padStart(2, '0')).join('');
+  }
+  // The page's CSS variables each slot sets. Headings (--strong) follow text, small labels (--detail) muted, alerts bad;
+  // hover follows surface, moved a little toward text. --frame and --line are not slots and always keep the preset.
+  const COLOUR_DERIVED = {background: ['--page'], surface: ['--panel', '--hover'], text: ['--text', '--strong'], muted: ['--muted', '--detail'],
+    accent: ['--accent'], good: ['--good'], warn: ['--warn'], bad: ['--bad', '--alert']};
+  // The CSS variables to set for one mode's colours: only those derived from a slot that differs from the default, so
+  // every other variable keeps the stylesheet's exact preset value. null when no slot differs.
+  function colourVars(values, defaults) {
+    const set = colourSet(values, defaults), out = {};
+    const value = {'--page': set.background, '--panel': set.surface, '--hover': mixColour(set.surface, set.text, .12), '--text': set.text, '--strong': set.text,
+      '--muted': set.muted, '--detail': set.muted, '--accent': set.accent, '--good': set.good, '--warn': set.warn, '--bad': set.bad, '--alert': set.bad};
+    for (const slot of COLOUR_SLOTS) if (set[slot] !== defaults[slot]) for (const name of COLOUR_DERIVED[slot]) out[name] = value[name];
+    return Object.keys(out).length ? out : null;
+  }
+  // The text a player copies to move colours: small JSON with both modes, every slot filled.
+  function exportColours(dark, light, defaults) {
+    return JSON.stringify({re_psn_colours: 1, dark: colourSet(dark, defaults.dark), light: colourSet(light, defaults.light)}, null, 1);
+  }
+  // Reads pasted colours. A mode or slot that is missing or not #rrggbb takes the default and is named in fellBack.
+  function importColours(text, defaults) {
+    if (typeof text !== 'string' || text.length > 4096) throw new Error('Paste the exported colours (at most 4096 characters).');
+    let value;
+    try { value = JSON.parse(text); } catch { throw new Error('This is not exported colours: it is not JSON.'); }
+    if (!value || typeof value !== 'object' || Array.isArray(value) || value.re_psn_colours !== 1) throw new Error('This is not exported colours: re_psn_colours 1 is missing.');
+    const out = {fellBack: []};
+    for (const mode of COLOUR_MODES) {
+      const present = value[mode] && typeof value[mode] === 'object' && !Array.isArray(value[mode]), given = present ? value[mode] : {};
+      out[mode] = colourSet(given, defaults[mode]);
+      if (!present) { out.fellBack.push('all of ' + mode); continue; }
+      for (const slot of COLOUR_SLOTS) if (!validColour(given[slot])) out.fellBack.push(mode + ' ' + slot);
+    }
+    return out;
+  }
   // Home's Check never reads the Play page's unsaved boxes: with unsaved or invalid edits it sends the person to Play instead.
   const homeCheckGate = (dirty, valid) => dirty || !valid ? 'go-play' : 'check';
-  const exported = {homeCheckGate, noticeLine, filterRooms, buildWords, displayName, memberLabels, nowPlaying, nowPlayingWords, nowPlayingLine, copyAddressNote, copyAddressLabel, statusWord, hostWord, statusTone, pingWord, pingTone, gameLine, MAX_ARCHIVE, SESSION_KEY, personal, hosting, ageWords, historyLine, historySpark, historySparkLabel, historyAge, historyClearWords, setupSteps, roomsNote, failureHints, copyText, lanPortFrom, lanRows, lanNote, inviteKind, inviteLoopbackOnly, inviteWanted, statusUptime, statusSummary, statusRows, statusKey, readGuard, clean, fragmentToken, takeToken, openSession, catalogBody, base64, clientAddress, localBind, selectedRelay, responseBytes, makeAPI, serverFormBody, doctorWord, doctorSteps, doctorNote, addOfferFields, addOfferNote, addOfferElsewhere, LINK_REFUSED, joinOfferFields, joinOfferNote, joinLaunchNote, joinOfferElsewhere, linkedRoomWords, linkedRoomPendingWords, linkedRoomState, doctorGate};
+  const exported = {homeCheckGate, noticeLine, filterRooms, buildWords, displayName, memberLabels, nowPlaying, nowPlayingWords, nowPlayingLine, copyAddressNote, copyAddressLabel, statusWord, hostWord, statusTone, pingWord, pingTone, gameLine, MAX_ARCHIVE, SESSION_KEY, personal, hosting, ageWords, historyLine, historySpark, historySparkLabel, historyAge, historyClearWords, setupSteps, roomsNote, failureHints, copyText, lanPortFrom, lanRows, lanNote, inviteKind, inviteLoopbackOnly, inviteWanted, statusUptime, statusSummary, statusRows, statusKey, readGuard, clean, fragmentToken, takeToken, openSession, catalogBody, base64, clientAddress, localBind, selectedRelay, responseBytes, makeAPI, serverFormBody, doctorWord, doctorSteps, doctorNote, addOfferFields, addOfferNote, addOfferElsewhere, LINK_REFUSED, joinOfferFields, joinOfferNote, joinLaunchNote, joinOfferElsewhere, linkedRoomWords, linkedRoomPendingWords, linkedRoomState, doctorGate, COLOUR_SLOTS, COLOUR_DERIVED, validColour, contrast, colourSet, colourWarnings, mixColour, colourVars, exportColours, importColours};
   if (typeof module !== 'undefined' && module.exports) module.exports = exported;
   if (typeof document === 'undefined') return;
 
@@ -778,6 +847,65 @@
     const note = p.checked_at ? roomsNote(p) : noRooms ? 'Set a title ID or status URL to list rooms.' : '';
     text('play-rooms-note', note); show('play-rooms-note', !!note);
   }
+  // Colours section. The boxes are a draft until Save colours; while they hold edits the page shows them at once
+  // (the mode in use) and a poll leaves them alone.
+  const COLOUR_VARS = ['--page', '--panel', '--hover', '--text', '--strong', '--muted', '--detail', '--accent', '--good', '--warn', '--bad', '--alert'];
+  const lightQuery = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: light)') : null;
+  let coloursDirty = false, coloursShown = '';
+  function buildColourFields() {
+    for (const mode of COLOUR_MODES) {
+      const fields = $('colour-fields-' + mode);
+      for (const slot of COLOUR_SLOTS) {
+        const label = node('label', undefined, 'colour-field');
+        const swatch = node('span', undefined, 'colour-swatch'); swatch.id = 'colour-swatch-' + mode + '-' + slot; swatch.setAttribute('aria-hidden', 'true');
+        const input = document.createElement('input');
+        Object.assign(input, {id: 'colour-' + mode + '-' + slot, maxLength: 7, spellcheck: false, autocomplete: 'off', placeholder: '#rrggbb'});
+        // No pattern attribute: the browser would then refuse to save, while a bad box is meant to take its default.
+        label.append(swatch, node('span', slot[0].toUpperCase() + slot.slice(1)), input); fields.append(label);
+      }
+    }
+  }
+  const colourDraft = mode => Object.fromEntries(COLOUR_SLOTS.map(slot => [slot, $('colour-' + mode + '-' + slot).value.trim()]));
+  const colourMode = () => { const theme = state && state.settings.theme; return theme === 'light' || theme === 'system' && lightQuery && lightQuery.matches ? 'light' : 'dark'; };
+  function applyColours() {
+    if (!state || !state.colours) return;
+    const mode = colourMode(), root = document.documentElement.style;
+    const vars = colourVars(coloursDirty ? colourDraft(mode) : state.colours[mode], state.colours.defaults[mode]);
+    for (const name of COLOUR_VARS) root.removeProperty(name);
+    if (vars) for (const [name, value] of Object.entries(vars)) root.setProperty(name, value);
+  }
+  function renderColourPreview(mode) {
+    const defaults = state.colours.defaults[mode], set = colourSet(colourDraft(mode), defaults), box = $('colour-preview-' + mode);
+    for (const slot of COLOUR_SLOTS) { const swatch = $('colour-swatch-' + mode + '-' + slot); swatch.style.background = set[slot]; swatch.style.borderColor = set.text; }
+    const sample = (ground) => {
+      const part = node('div', undefined, 'colour-sample'); part.style.background = set[ground]; part.style.borderColor = set.muted;
+      part.append(node('span', ground + ':', 'colour-sample-ground'));
+      for (const slot of COLOUR_SLOTS.slice(2)) { const word = node('span', ' ' + slot); word.style.color = set[slot]; part.append(word); }
+      part.firstChild.style.color = set.text;
+      return part;
+    };
+    box.style.background = set.background;
+    box.replaceChildren(sample('background'), sample('surface'));
+  }
+  function renderColourWarnings() {
+    const list = $('colour-warnings'), items = [];
+    for (const mode of COLOUR_MODES) for (const line of colourWarnings(colourDraft(mode), state.colours.defaults[mode])) items.push(node('li', (mode === 'dark' ? 'Dark: ' : 'Light: ') + line));
+    if (!items.length) items.push(node('li', 'Every text colour has at least 4.5:1 contrast on its background and surface.', 'colour-ok'));
+    list.replaceChildren(...items);
+  }
+  function fillColours(force = false) {
+    if (!state || !state.colours) return;
+    if (!coloursDirty || force) {
+      for (const mode of COLOUR_MODES) for (const slot of COLOUR_SLOTS) $('colour-' + mode + '-' + slot).value = state.colours[mode][slot];
+      if (force) coloursDirty = false;
+    }
+    text('colours-dirty', coloursDirty ? 'Unsaved colours' : 'Saved');
+    // Redrawn only when a box changes, so the 4-second poll does not repeat the live warning list to a screen reader.
+    const shown = JSON.stringify(COLOUR_MODES.map(colourDraft));
+    if (shown !== coloursShown) { coloursShown = shown; for (const mode of COLOUR_MODES) renderColourPreview(mode); renderColourWarnings(); }
+    applyColours();
+  }
+  function coloursEdited() { coloursDirty = true; fillColours(); }
   function renderSetup() {
     const showing = !!state.settings.mode && !state.settings.setup_done && !setupLeft;
     show('setup', showing); show('workspace', !!state.settings.mode && !showing);
@@ -1074,7 +1202,7 @@
     text('profile-label', profile ? profile.label : 'Local profile'); $('profile-id').value = profile ? profile.account_id : '';
     text('profile-error', state.profile_error || ''); text('restore-note', profile ? 'A profile already exists here. Restore into a new private profile location using the CLI; this interface never replaces it.' : 'Restore into this new, empty profile. Remote registration and friendships are fetched from each relay after authentication.');
     text('grant-message', state.grant.message || (state.grant.active ? 'Game reporting is enabled. Keep this app running; revoke it when finished.' : 'Local game reporting is off.')); show('grant-path', state.grant.active && !!state.grant.path); text('grant-path', state.grant.active ? 'Private descriptor: ' + state.grant.path : '');
-    fillSettings(); renderPlay(); renderAge(); renderPartners(); renderServers(); renderPicker(); renderHistoryAges(); renderHistoryConfirm(); renderGames(); renderGameServers(); renderLan(); renderDoctor(); renderJoin(); renderTrophies(); renderFriends(); navigate(currentPage, false); controls();
+    fillSettings(); fillColours(); renderPlay(); renderAge(); renderPartners(); renderServers(); renderPicker(); renderHistoryAges(); renderHistoryConfirm(); renderGames(); renderGameServers(); renderLan(); renderDoctor(); renderJoin(); renderTrophies(); renderFriends(); navigate(currentPage, false); controls();
     text('bridge-state', 'Private app session · local state updated'); text('bridge-time', new Date().toLocaleTimeString());
   }
   async function readState(initial = false) {
@@ -1153,6 +1281,36 @@
   $('host-form').addEventListener('input', () => { hostDirty = true; });
   submit('settings-form', async () => { const result = await saveSettings(draftSettings(), true); if (result) message('Settings saved. Services start only when you choose their action.'); return result; });
   $('settings-reset').addEventListener('click', () => { settingsDirty = playDirty = hostDirty = false; fillSettings(true); });
+  buildColourFields();
+  $('colours-form').addEventListener('input', event => { if (event.target.id !== 'colours-text') coloursEdited(); });
+  if (lightQuery) lightQuery.addEventListener('change', applyColours);
+  submit('colours-form', async () => {
+    const result = await api.post('/api/colours', {dark: colourDraft('dark'), light: colourDraft('light')});
+    coloursDirty = false; if (result) message('Colours saved in your settings file. A box that is not #rrggbb uses its default.');
+    return result;
+  });
+  $('colours-reset').addEventListener('click', () => {
+    if (!state) return;
+    for (const mode of COLOUR_MODES) for (const slot of COLOUR_SLOTS) $('colour-' + mode + '-' + slot).value = state.colours.defaults[mode][slot];
+    coloursEdited(); text('colours-note', 'Default colours filled in. Press Save colours to keep them.');
+  });
+  $('colours-discard').addEventListener('click', () => { fillColours(true); text('colours-note', ''); });
+  $('colours-export').addEventListener('click', async () => {
+    if (!state) return;
+    const field = $('colours-text'); field.value = exportColours(colourDraft('dark'), colourDraft('light'), state.colours.defaults);
+    const result = await copyText(field.value, navigator.clipboard);
+    if (result === 'copied') { text('colours-note', 'Colours copied as text. Paste them into Import on another computer.'); return; }
+    field.focus(); field.select(); text('colours-note', 'Copying was blocked here. The text is selected: press Ctrl+C (Cmd+C on a Mac) to copy it.');
+  });
+  $('colours-import').addEventListener('click', () => {
+    if (!state) return;
+    let read;
+    try { read = importColours($('colours-text').value, state.colours.defaults); }
+    catch (error) { text('colours-note', error.message); return; }
+    for (const mode of COLOUR_MODES) for (const slot of COLOUR_SLOTS) $('colour-' + mode + '-' + slot).value = read[mode][slot];
+    coloursEdited();
+    text('colours-note', 'Colours filled in from the text' + (read.fellBack.length ? '; the default is used for ' + read.fellBack.join(', ') : '') + '. Press Save colours to keep them.');
+  });
   // One handler for the Play page's Save & check server and Home's Check, so both do the same thing.
   const playCheck = async () => { const saved = await saveSettings({...state.settings, server: $('play-server').value.trim(), status_url: $('play-status-url').value.trim()}, false); if (!saved) return null; playDirty = false; render(saved); return api.post('/api/play', {title: $('play-title-id').value.trim(), board: Number($('play-board-id').value || 0), boards: $('play-boards').checked}); };
   submit('play-form', playCheck);

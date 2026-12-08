@@ -144,7 +144,8 @@ The Rooms/Leaderboards protocol view uses a throwaway name and closes after each
 In the browser interface, a protocol check with no title ID lists no rooms (it stops after hello), and the Play page
 says so; only a status URL also reports a count of unlisted rooms.
 `f` in Settings, or Ctrl+F while entering a server, performs an explicit bounded LAN search; it does not cross subnets.
-No server is shipped as a preset. The terminal respects `NO_COLOR`; the browser supports Dark, Light and System.
+No server is shipped as a preset. The terminal respects `NO_COLOR`; the browser supports Dark, Light and System, and
+custom colours for each mode (see [Colours](../docs/client-ui.md#colours)).
 
 ## Optional native HTTP status
 
@@ -396,6 +397,7 @@ must be private. INI writes preserve unknown keys/comments and use temporary rep
 | `[host]` | `relay` | `true` or `false`; applied on explicit host start |
 | `[social]` | `origin` | Explicit HTTPS friend companion origin |
 | `[social]` | `ca_file` | Optional locally trusted CA path; otherwise system trust |
+| `[colours]` | `dark_background` ... `light_bad` | The browser's custom colours: `MODE_SLOT`, with mode `dark` or `light` and slot `background`, `surface`, `text`, `muted`, `accent`, `good`, `warn` or `bad`, each `#rrggbb`. A missing or bad value uses the default for that slot and never stops the file loading; Settings writes only colours that differ from the default. See [Colours](../docs/client-ui.md#colours) |
 
 There are no includes, execution, interpolation or `~` expansion. Unknown lines are retained; duplicate known keys
 and invalid known values are refused. Credentials are not stored in the shared game networking INI.
@@ -424,7 +426,8 @@ also has modules that only their tests or their own dependencies' tests use (`ay
 
 The app does not launch/join a recomp game, implement its trophy/HLE semantics, verify earned trophies, award platinum,
 upload trophies or provide live friend presence/invitations. It does not authenticate legacy gameplay names or create
-GitHub/Discord verification badges. Extra theme presets and desktop custom-color editing remain separate features.
+GitHub/Discord verification badges. Extra theme presets remain a separate feature, and the terminal UI does not use
+the browser's custom colours.
 
 Windows/Linux binaries are built. Linux synthetic browser/host/SDK checks and Windows PE controller/profile/SDK
 checks under Wine provide separate evidence; Wine is not native Windows. The Windows server's UDP setup is unsupported

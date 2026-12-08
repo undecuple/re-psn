@@ -5,7 +5,8 @@ release archives, the client opens in that window (see [The native window](#the-
 `--browser`, it opens in your browser. The app serves its own
 interface on a private loopback address; no website account, frontend package manager or external asset is needed.
 Its dark colors, local monospace fonts, compact metadata and double frames follow
-[undecuple/me](https://undecuple.github.io/me/). Settings also offers Light and System appearance.
+[undecuple/me](https://undecuple.github.io/me/). Settings also offers Light and System appearance and
+[custom colours](#colours).
 
 This guide describes the current source. Published app archives can predate this interface and its paired host
 component. Games still connect directly to the standalone server without this app, a profile or a friend account.
@@ -331,6 +332,60 @@ Restore is available only for an empty selected profile. It does not replace/mer
 for a separate private location. Stop the controller for that settings file before changing its profile, or select
 a separate `--config FILE` for another session. After restore, explicitly authenticate with each relay to fetch its
 current state.
+
+## Colours
+
+Settings has a Colours section with eight named colours for each mode, Dark and Light: background, surface, text,
+muted, accent, good, warn and bad. Each is a box for a `#rrggbb` value with a swatch beside it, and each mode has a
+small preview of every text colour on its background and its surface. Edits show at once on the page for the mode in
+use (System follows the computer's light or dark setting); Save colours keeps them, Discard edits goes back to the saved
+ones, and Reset to defaults fills in the preset colours, which take effect when you save.
+
+Under the boxes, a contrast check lists in words every text colour (text, muted, accent, good, warn, bad) below 4.5:1
+on the background or the surface, for example "Dark: muted on surface is 3.9:1, below 4.5:1; it may be hard to read."
+The ratio is rounded down, so a pair just under the limit never shows as 4.5:1. It is a warning: you can still save.
+The sums are the same as the [status page's](running.md#status-page-appearance).
+
+The colours are saved in the `[colours]` section of your settings file (see the
+[app README](../app/README.md#settings-file)), so they follow your user account on this computer, not the browser. A box
+that is empty or not `#rrggbb`, there or in the file, uses the default for that slot; a colour equal to the default is
+not written. Save colours is the local `/api/colours` action, behind the same private session as every other
+action and open in every workspace.
+
+Only what a changed slot drives is changed; everything a slot you left at its default drives keeps the preset's exact
+colour. Each slot drives these page colours:
+
+| Slot | Page colours it sets | Borders and outlines among them |
+|---|---|---|
+| background | the page | none |
+| surface | panels, and the hover and panel-heading shade (surface moved a little toward text) | none |
+| text | body text and the brighter heading text | the border of the primary button and the chosen workspace; a button's border on hover; the focus outline |
+| muted | quiet text, and small labels and summaries | the top rule of the brand mark, role cards, invite rows and doctor steps; the left edge of a callout |
+| accent | links, highlights and selected text | the left edge of a notice, the edge mark of the current page and the chosen workspace, the navigation's focus outline |
+| good | good-status words | none |
+| warn | warning words | the left edge of a server notice |
+| bad | errors and alert words | the left edge of an error notice |
+
+The two frame colours (`--frame` and `--line` in the stylesheet), used for most panel, table, field and button borders
+and the double rules, are not slots: they always keep the preset.
+
+Export or import colours, under the buttons, moves them as a short text with no file needed. Export & copy puts both
+modes in the box and copies it (when copying is blocked, the text is selected for Ctrl+C). To import, paste such a text
+into the box and press Import: the boxes are filled in, any missing or bad colour takes its default and is named, and
+nothing is saved until you press Save colours. The text looks like this:
+
+```json
+{
+ "re_psn_colours": 1,
+ "dark": {"background": "#101113", "surface": "#161719", "text": "#9f9e99", "muted": "#7a837c",
+  "accent": "#a7d8b0", "good": "#a7d8b0", "warn": "#d9c27e", "bad": "#ac7f7b"},
+ "light": {"background": "#fbf1c7", "surface": "#f4e8be", "text": "#654735", "muted": "#654735",
+  "accent": "#4f3829", "good": "#2f6b2a", "warn": "#7a4f00", "bad": "#4f3829"}
+}
+```
+
+Nothing is fetched for colours. The advanced terminal UI does not use them, and the read-only server status page keeps
+its own colours in that browser.
 
 ## Close, reopen and stop
 
