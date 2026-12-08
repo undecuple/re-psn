@@ -58,7 +58,7 @@ networks this computer is connected to and listens for about two seconds. Only s
 were started with discovery turned on answer, and the message does not cross a router. Each answer is shown with the
 server's address, the name it gives itself, its player count and version (up to 16 are listed, and the text is what the
 server says about itself, not verified). **Use** puts an address in the Game server box and clears the status URL box;
-nothing is saved or contacted until you press **Save & check server**. The port searched is the one in the box when it has a
+nothing is saved and that server is not contacted until you press **Save & check server**. The port searched is the one in the box when it has a
 port, else the saved server's, else 36100. The list is kept only in the app's memory, is dropped when you save settings or use a saved
 server, and is never refreshed on its own. A second press while a search runs is refused.
 

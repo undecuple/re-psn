@@ -203,7 +203,7 @@ func (s *Server) OfferRefused() {
 }
 
 // OfferAdd attaches an add-server link to the current launch link: the page that opens it gets the Add server form
-// filled in. Nothing is saved or contacted. Call it before Serve.
+// filled in. Nothing is saved and the link's server is not contacted. Call it before Serve.
 func (s *Server) OfferAdd(o addlink.Offer) error {
 	if err := addlink.Check(o); err != nil {
 		return err
@@ -215,7 +215,7 @@ func (s *Server) OfferAdd(o addlink.Offer) error {
 }
 
 // OfferJoin attaches a join link to the current launch link: the page that opens it gets Play with that server, title
-// ID and room preselected. Nothing is saved or contacted, and no game is started. Call it before Serve.
+// ID and room preselected. Nothing is saved, the link's server is not contacted and no game is started. Call it before Serve.
 func (s *Server) OfferJoin(j addlink.Join) error {
 	if err := addlink.CheckJoin(j); err != nil {
 		return err

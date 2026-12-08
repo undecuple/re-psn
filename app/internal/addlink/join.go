@@ -16,7 +16,7 @@ const (
 )
 
 // Join is what a valid join link asks for: a game server as host:port, a title communication ID in upper case, and a room
-// ID in decimal. It is a preselection only: the person presses a button before anything is saved or contacted, and the app
+// ID in decimal. It is a preselection only: the person presses a button before anything is saved or the link's server is contacted, and the app
 // never joins the room or starts the game itself.
 type Join struct {
 	Server string `json:"server"`

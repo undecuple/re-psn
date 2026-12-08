@@ -598,7 +598,7 @@ test('the Use button only fills the server box; nothing is saved or sent', () =>
   const use = js.slice(js.indexOf("$('lan-list').addEventListener"), js.indexOf("$('host-invite-refresh').addEventListener"));
   assert.match(use, /\$\('play-server'\)\.value = button\.dataset\.lanUse/); assert.match(use, /playDirty = true/);
   assert.doesNotMatch(use, /api\.|action\(|saveSettings|fetch\(/);
-  assert.match(use, /Nothing was saved or contacted/);
+  assert.match(use, /Nothing was saved, and that server was not contacted/);
 });
 test('a settings save or using a saved server forgets that a search was made', () => {
   const js = fs.readFileSync(path.join(__dirname, '../app/internal/webui/assets/app.js'), 'utf8');
@@ -1038,7 +1038,7 @@ test('the launch exchange hands a checked add-server offer to the page and nothi
   const notes = [];
   assert.equal(await ui.openSession(capture, storage(), async () => json({token, link_refused: true, add}), o => notes.push(o)), token);
   assert.deepEqual(notes, [{refused: true}]);
-  assert.match(ui.LINK_REFUSED, /refused.*Nothing was saved or contacted/);
+  assert.match(ui.LINK_REFUSED, /refused.*Nothing was saved, and no server named in the link was contacted/);
   assert.equal(await ui.openSession(capture, storage(), async () => json({token, add})), token, 'an offer without a handler is dropped');
 });
 test('addOfferFields uses the host as the name when the link has none', () => {
@@ -1051,8 +1051,20 @@ test('addOfferFields uses the host as the name when the link has none', () => {
   // The same characters the app refuses: zero-width, bidi, byte order mark, Arabic letter mark, tab, line break, other spaces.
   for (const bad of ['a\u200bb', 'a\u202eb', 'a\ufeffb', 'a\u061cb', 'a\tb', 'a\nb', 'a\u00a0b', 'a\u3000b', 'a\u2028b']) assert.equal(ui.addOfferFields({server: '192.0.2.1:1', name: bad}), null, JSON.stringify(bad));
   assert.deepEqual(ui.addOfferFields({server: '192.0.2.1:1', name: 'Café über ネット'}), {server: '192.0.2.1:1', name: 'Café über ネット'});
-  assert.match(ui.addOfferNote({server: 'play.example.org:36100'}), /Nothing was saved or contacted.*press Add server/);
-  assert.match(ui.addOfferElsewhere({server: 'play.example.org:36100'}), /Play page.*Nothing was saved or contacted/);
+  assert.match(ui.addOfferNote({server: 'play.example.org:36100'}), /Nothing was saved, and the link's server was not contacted.*press Add server/);
+  assert.match(ui.addOfferElsewhere({server: 'play.example.org:36100'}), /Play page.*Nothing was saved, and the link's server was not contacted/);
+});
+// Since 0.14.0 the app may contact the player's own watched or saved servers while a link note is shown, so no link note
+// may say that nothing was contacted; each names the link's server (or the server Use filled in) instead.
+test('link notes say the link\'s server was not contacted, never that nothing was', () => {
+  const add = {server: 'play.example.org:36100'}, join = {server: 'play.example.org:36100', title: 'NPWR00860_00', room: '42'};
+  const notes = [ui.addOfferNote(add), ui.addOfferElsewhere(add), ui.LINK_REFUSED, ui.joinOfferNote(join, null), ui.joinOfferNote(join, {name: 'Friends'}), ui.joinOfferElsewhere(join)];
+  for (const note of notes) {
+    assert.doesNotMatch(note, /saved or contacted|Nothing (?:was |is )?contacted/, note);
+    assert.match(note, /the link's server was not contacted|no server named in the link was contacted|nothing (?:has )?contacted the link's server/, note);
+  }
+  const js = fs.readFileSync(path.join(__dirname, '../app/internal/webui/assets/app.js'), 'utf8');
+  assert.doesNotMatch(js, /saved or contacted/);
 });
 // applyAddOffer runs after app.js's browser-only early return, so the test cuts it out and runs it against a small fake DOM.
 function addOfferHarness(mode) {
@@ -1112,7 +1124,7 @@ test('the launch exchange hands a checked join request to the page and nothing e
   const notes = [];
   await ui.openSession(capture, storage(), async () => json({token, join, link_refused: true}), o => notes.push(o), j => joins.push(j));
   assert.deepEqual(notes, [{refused: true}]); assert.equal(joins.length, 1);
-  assert.match(ui.LINK_REFUSED, /not a valid re-psn:\/\/ link.*Nothing was saved or contacted/);
+  assert.match(ui.LINK_REFUSED, /not a valid re-psn:\/\/ link.*Nothing was saved, and no server named in the link was contacted/);
   assert.doesNotMatch(ui.LINK_REFUSED, /re-psn:\/\/add/);
 });
 test('joinOfferFields takes the largest room ID and the notes say nothing was saved and no game is started', () => {

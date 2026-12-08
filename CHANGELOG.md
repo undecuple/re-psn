@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+- App: the notes shown for a re-psn:// link (add, join elsewhere, refused) and after Use in Find on my network said
+  "Nothing was saved or contacted", but the app may still contact the player's own saved servers it watches. They now
+  say "Nothing was saved, and the link's server was not contacted" (or that server, or no server named in a refused
+  link), as do the `open-url` and `--join-link` help, the install script's Links line, `app/README.md` and
+  `docs/client-ui.md`. A test checks that no link note says nothing was contacted.
+
 - Docs: the README says re-psn is not RePSN (repsn.org), a separate project with a similar name, its own accounts,
   emulator build and servers, so that people looking for one do not ask the other for help.
 

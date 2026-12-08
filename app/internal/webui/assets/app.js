@@ -47,9 +47,9 @@
     const host = match[1].replace(/^\[|\]$/g, '');
     return {server: add.server, name: add.name.trim() || host.slice(0, 64)};
   }
-  function addOfferNote(fields) { return 'A link filled in ' + fields.server + ' below. Nothing was saved or contacted. Check the address, then press Add server to save it, or Cancel.'; }
-  const LINK_REFUSED = 'A re-psn link was refused: it was not a valid re-psn:// link, so the app opened without it. Nothing was saved or contacted.';
-  function addOfferElsewhere(fields) { return 'A link asked to add ' + fields.server + ' to Saved servers, which are on the Play page. Choose the Play or Both workspace, then open the link again. Nothing was saved or contacted.'; }
+  function addOfferNote(fields) { return 'A link filled in ' + fields.server + ' below. Nothing was saved, and the link\'s server was not contacted. Check the address, then press Add server to save it, or Cancel.'; }
+  const LINK_REFUSED = 'A re-psn link was refused: it was not a valid re-psn:// link, so the app opened without it. Nothing was saved, and no server named in the link was contacted.';
+  function addOfferElsewhere(fields) { return 'A link asked to add ' + fields.server + ' to Saved servers, which are on the Play page. Choose the Play or Both workspace, then open the link again. Nothing was saved, and the link\'s server was not contacted.'; }
   // A join link (re-psn://join?server=...&title=...&room=...) reaches the page the same way, already checked by the app. It is
   // checked again here and only preselects Play: the person still presses Save & check server, and the app starts no game.
   // The server is checked like the app's Go check for host names and IPv4: a host name whose labels are 1 to 63 letters,
@@ -1136,9 +1136,9 @@
   $('lan-go').addEventListener('click', () => { if (lanSearching) return; if (busy) { lanConfirming = false; renderLan(); $('lan-find').focus(); return; } action(findOnLan, null).then(() => $('lan-find').focus()); });
   $('lan-list').addEventListener('click', event => {
     const button = event.target.closest && event.target.closest('button[data-lan-use]'); if (!button) return;
-    // Only the server box changes, and the old status URL is cleared with it. Nothing is saved or contacted.
+    // Only the server box changes, and the old status URL is cleared with it. Nothing is saved and that server is not contacted.
     $('play-server').value = button.dataset.lanUse; $('play-status-url').value = ''; playDirty = true; syncPicked();
-    lanMessage = 'Filled in ' + button.dataset.lanUse + ' and cleared the status URL. Nothing was saved or contacted. Press Save & check server when you are ready.'; lanShown = ''; renderLan(); $('play-server').focus();
+    lanMessage = 'Filled in ' + button.dataset.lanUse + ' and cleared the status URL. Nothing was saved, and that server was not contacted. Press Save & check server when you are ready.'; lanShown = ''; renderLan(); $('play-server').focus();
   });
   $('host-invite-refresh').addEventListener('click', () => { if (inviteBusy || !state || !inviteWanted(state, 'host')) return; text('host-invite-copy-note', ''); invite = null; inviteShown = ''; loadInvite(inviteKey || inviteWanted(state, 'host')); renderInvite(); });
   $('host-status-refresh').addEventListener('click', () => { if (hostStatusBusy || !authenticated || stopped || !state) return; const key = hosting(state.settings.mode) ? statusKey(state) : ''; if (key) loadHostStatus(key); });
