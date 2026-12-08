@@ -294,6 +294,9 @@ test('HTML uses local assets, labeled forms and distinct role cards without exec
   assert.doesNotMatch(js, /\.innerHTML|\.outerHTML|insertAdjacentHTML|\beval\(|new Function|localStorage/);
   for (const input of ['export-passphrase', 'export-confirm', 'restore-passphrase']) assert.match(html, new RegExp('id="' + input + '" type="password"'));
   assert.equal(ui.clean('\x1b[31mname\u202espoof'), '[31mnamespoof');
+  // Line and paragraph separators and invisible characters, which the app refuses in a program path or argument, are dropped.
+  for (const c of ['\u2028', '\u2029', '\u00ad', '\u034f', '\u180e', '\u200b', '\u200c', '\u200d', '\u2060', '\u2064', '\ufeff', '\ufe00', '\ufe0f', '\u{e0100}', '\u{e01ef}']) assert.equal(ui.clean('a' + c + 'b'), 'ab', 'U+' + c.codePointAt(0).toString(16));
+  assert.equal(ui.clean('caf\u00e9 \u65e5\u672c \u2764 \u{1f3ae}'), 'caf\u00e9 \u65e5\u672c \u2764 \u{1f3ae}');
 });
 test('every static id that app.js looks up exists in index.html', () => {
   const root = path.join(__dirname, '../app/internal/webui/assets'), html = fs.readFileSync(path.join(root, 'index.html'), 'utf8'), js = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
@@ -1391,10 +1394,29 @@ test('Play sends the saved game by name with what the page shows, and checks wha
 });
 test('the game form keeps arguments exactly as typed, drops empty boxes, and never sends a confirmation', () => {
   const body = ui.gameFormBody({name: ' G ', server: 'h:1', statusURL: '', player: '', title: 'npwr00860_00 ', program: ' /games/g ', args: [' spaced ', '', '$(x)']}, 'Old');
-  assert.deepEqual(body, {name: 'G', server: 'h:1', status_url: '', player_name: '', title_id: 'npwr00860_00', program: '/games/g', args: [' spaced ', '$(x)'], replace: 'Old'});
+  assert.deepEqual(body, {name: 'G', server: 'h:1', status_url: '', player_name: '', title_id: 'npwr00860_00', program: '/games/g', args: [' spaced ', '$(x)'], allow_shared: false, replace: 'Old'});
   assert.equal('replace' in ui.gameFormBody({name: 'G', server: 'h:1', player: '', title: '', program: '', args: []}, null), false);
   const js = fs.readFileSync(path.join(__dirname, '../app/internal/webui/assets/app.js'), 'utf8');
   assert.doesNotMatch(js, /program_confirmed/);
+});
+test('the game form sends the option to allow a program others can change, only when its box is ticked', () => {
+  const base = {name: 'G', server: 'h:1', player: '', title: '', program: '/mnt/games/g', args: []};
+  assert.equal(ui.gameFormBody({...base, allowShared: true}, null).allow_shared, true);
+  assert.equal(ui.gameFormBody({...base, allowShared: false}, null).allow_shared, false);
+  assert.equal(ui.gameFormBody({...base, allowShared: 'on'}, null).allow_shared, false, 'only a real tick counts');
+  assert.equal(ui.gameFormBody(base, null).allow_shared, false);
+  const root = path.join(__dirname, '../app/internal/webui/assets'), html = fs.readFileSync(path.join(root, 'index.html'), 'utf8'), js = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
+  const go = fs.readFileSync(path.join(__dirname, '../app/internal/games/games.go'), 'utf8');
+  // The box sits in the Games form, with the same words as the app's refusals and the page's warning.
+  const form = html.slice(html.indexOf('<form id="games-form">'), html.indexOf('</form>', html.indexOf('<form id="games-form">')));
+  assert.match(form, /<label class="checkbox"><input id="game-allow-shared" type="checkbox"[^>]*>Allow this program even though other users can change it or its folders<\/label>/);
+  assert.match(form, /NTFS or exFAT/); assert.match(form, /group-writable home/); assert.match(form, /\/Applications/);
+  assert.equal(ui.ALLOW_SHARED_OPTION, 'Allow this program even though other users can change it or its folders');
+  assert.ok(go.includes('const AllowSharedOption = "' + ui.ALLOW_SHARED_OPTION + '"'), 'the app names the option in the same words');
+  assert.match(js, /allowShared: \$\('game-allow-shared'\)\.checked\}, editingGame\)/);
+  assert.match(js, /\$\('game-allow-shared'\)\.checked = e\.allow_shared === true;/);
+  // Only the Games form sends it: no other request body names the field.
+  assert.equal(js.split('allow_shared:').length - 1, 1);
 });
 test('the join panel Play waits about a second after a link is shown, and its click handler checks the wait too', () => {
   assert.equal(ui.joinPlayWait(1000, 1000), 1000);
@@ -1411,11 +1433,33 @@ test('the join panel Play waits about a second after a link is shown, and its cl
 test('the Play confirmation shows the full program path and every argument on its own line, as entered', () => {
   const text = ui.playConfirmText('Racer', '/games/racer', ['--fullscreen', 'a b', '$(id)', ' spaced ']);
   assert.match(text, /^Play starts \/games\/racer for Racer with these arguments, one per line, as entered:\n--fullscreen\na b\n\$\(id\)\n spaced \n\n/);
-  assert.match(text, /asks again if the program path or the arguments change, or if the file at that path is replaced or written to/);
+  assert.match(text, /asks again if the program path, the arguments or the option to allow a program others can change are changed, or if the file at that path is replaced or written to/);
   assert.match(text, /no protection against someone who holds this app's session token/);
   assert.match(ui.playConfirmText('Racer', '/games/racer', []), /^Play starts \/games\/racer for Racer with no arguments\./);
   assert.match(ui.playConfirmText('Racer', '/games/racer', undefined), /with no arguments\./);
   assert.doesNotMatch(ui.playConfirmText('R‮acer', '/g\u0007', ['a‮b']), /[\u0007‮]/);
   const js = fs.readFileSync(path.join(__dirname, '../app/internal/webui/assets/app.js'), 'utf8');
-  assert.match(js, /confirm\('Start this program\?', playConfirmText\(e\.name, next\.program, next\.args\), 'Start it'\)/);
+  assert.match(js, /confirm\('Start this program\?', playConfirmText\(e\.name, next\.program, next\.args, next\.allow_shared === true\), 'Start it'\)/);
+  assert.doesNotMatch(text, /other users/i);
+});
+test('the Play confirmation says other users could change the program when the game allows that', () => {
+  // The warning comes before the arguments, and the dialog does not promise to notice a replaced file.
+  const text = ui.playConfirmText('Racer', '/mnt/shared/racer', ['a b', ' x'], true);
+  assert.match(text, /^Play starts \/mnt\/shared\/racer for Racer\.\n\nOther users of this computer may be able to change this program or a folder it is in, and so what it runs: this game allows that \(Allow this program even though other users can change it or its folders\)\.\n\nIts arguments, one per line, as entered:\na b\n x\n\nThe app asks again if the program path, the arguments or that option change\./);
+  assert.match(text, /cannot promise to notice a replaced file: another user could swap it just before it starts/);
+  assert.doesNotMatch(text, /replaced or written to/);
+  assert.match(ui.playConfirmText('Racer', '/mnt/shared/racer', [], true), /\n\nIt has no arguments\.\n\n/);
+  assert.doesNotMatch(ui.playConfirmText('Racer', '/mnt/shared/racer', [], false), /Other users/);
+  // The games table says the same, in the same hedged words.
+  const js = fs.readFileSync(path.join(__dirname, '../app/internal/webui/assets/app.js'), 'utf8');
+  assert.match(js, /e\.allow_shared \? ' \(other users may be able to change it\)'/);
+});
+test('the confirm dialog keeps spaces as entered, and no dialog text starts a line with spaces from code indentation', () => {
+  const root = path.join(__dirname, '../app/internal/webui/assets'), css = fs.readFileSync(path.join(root, 'app.css'), 'utf8'), js = fs.readFileSync(path.join(root, 'app.js'), 'utf8'), html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+  assert.match(css, /#confirm-description\{white-space:pre-wrap;/);
+  assert.doesNotMatch(css, /#confirm-description\{[^}]*pre-line/);
+  assert.match(html, /<p id="confirm-description"><\/p>/, 'the dialog text is set only from script');
+  // Every description is built from quoted strings, never a template literal that could carry indentation.
+  for (const m of js.matchAll(/await confirm\(/g)) assert.doesNotMatch(js.slice(m.index, js.indexOf(')', m.index + 15) + 1), /`/);
+  for (const t of [ui.playConfirmText('A', '/g', ['x'], true), ui.playConfirmText('A', '/g', [], false)]) assert.doesNotMatch(t, /^[ \t]|\n[ \t]/);
 });

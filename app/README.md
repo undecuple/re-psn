@@ -380,7 +380,8 @@ digits, `-` or `_`, for matching watched rooms; letters are stored in upper case
 version or newer: older builds refuse it whole and report it as unreadable. With no title IDs the app still writes version 1,
 and a version 1 file with `title_id` is refused. `program` is the full path of the program **Play** starts for that game
 (on Windows a drive-letter path to an `.exe`), and `args` its arguments, 1 to 1024 bytes each, at most 32, without
-control characters. `program_confirmed` (the program's resolved path, size, modification time and an identity of the
+control, text-direction, line-separator or invisible characters (the same rule as `program`). `allow_shared: true` (written only when on, and only with a `program`) is the per-game option to
+allow a program others can change (see [Play](#play)); it, too, needs version 3. `program_confirmed` (the program's resolved path, size, modification time and an identity of the
 file: device, inode and change time on Linux, volume serial number, file index and change time on Windows) is written
 by the app after you confirm a program at Play. While any game has a program the file is version 3, which needs this app
 version or newer; without one the app writes version 2 or 1 as before, and an older version with these fields is refused.
@@ -400,15 +401,32 @@ its arguments.
   device). On Linux and macOS the file must be executable, not writable by group or others, and owned by you or by root,
   and so must every folder above it up to `/`: each must belong to you or to root and be writable by no one else,
   unless it has the sticky bit (as `/tmp` does). Someone who can change such a folder could put another file in the
-  program's place.
+  program's place. A refusal names the file or folder.
+- That rule refuses some common setups: a game on a shared NTFS or exFAT drive mounted open to everyone on Linux (as
+  dual-boot Proton players often have, mode 777 or `umask=000`), a home folder writable by your group, and macOS
+  `/Applications`, which the admin group can change. For such a game, tick **Allow this program even though other users
+  can change it or its folders** in **Add game** or **Edit**. It lifts only the owner and write checks on the program
+  and its folders, for that game; the file must still exist, be a regular executable file at a full path, and the
+  Windows rules are unchanged. Windows has no owner or write check, so there the option lifts nothing; it is still
+  saved, and turning it on or off still asks for the confirmation again. The risk, plainly: any other user or program
+  on this computer that can write to that file or one of those folders can replace the program or what it runs, and
+  Play would then run their code as you. Use it only for a drive or folder no one you do not trust can write to, and
+  prefer fixing the mount or the folder when you can: for an NTFS or exFAT drive, mount it as yours with
+  `uid=<your uid>,gid=<your gid>,umask=022` (or `fmask=022,dmask=022`) in `/etc/fstab`, which keeps the files
+  executable but lets only you change them; for a folder you own, `chmod go-w`. In the app only the Games panel sets the option;
+  no link, server or import can (a hand edit of `games.json` can, like any other field). While the program or a folder
+  above it is still open to others, the option cannot be turned off: saving the game without it is refused, as adding it
+  would be. While it is on, the Play confirmation says that other users of this computer may be
+  able to change what the program runs, and does not promise to notice a replaced file (another user could swap it
+  between the check and the start); turning it on or off asks for the confirmation again.
   On Windows only an `.exe` is accepted (a `.bat` or `.cmd` file would run through `cmd.exe`, a shell), with a drive
   letter, no `:` after the drive, no device name such as `CON` or `COM1` as any part, and no part ending in `.` or a
   space. For a launcher script on Windows, use an `.exe` that runs it. Proton or Wine games use a launcher program you
   pick, such as a script on Linux. The check runs again at every Play; if the saved path has since become a link, Play
   refuses until you save the program again.
-- The first Play after a program or its arguments are set or changed shows the full resolved path and each argument on
-  its own line, as entered, and asks you to confirm. The answer is remembered for that game until the resolved path or
-  any argument changes, or the file there is replaced or written to: the app compares its size and modification time
+- The first Play after a program, its arguments or the option above are set or changed shows the full resolved path and each argument on
+  its own line, as entered, and asks you to confirm. The answer is remembered for that game until the resolved path,
+  any argument or the option changes, or the file there is replaced or written to: the app compares its size and modification time
   and, on Linux, its device, inode and change time, on Windows its volume serial number, file index and change time. It
   does not check what the program itself runs or reads. The confirmation guards against a program you did not mean to
   run, set by mistake or changed on disk; it is not a protection against someone who holds the session token (see the

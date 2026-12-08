@@ -61,6 +61,22 @@ All notable changes to this project are documented here. The format follows
   longer matches. Without a program a game works as before. `games.json` is version 3 while any game has a program.
   See `app/README.md` (Play).
 
+- App: a per-game option in the Games panel, **Allow this program even though other users can change it or its
+  folders**, for setups the folder rule above refuses: a shared NTFS or exFAT drive mounted open to everyone on Linux
+  (dual-boot Proton players), a group-writable home folder, macOS `/Applications`. It lifts only the owner and write
+  checks on that game's program and its folders; the regular-file, executable, full-path and Windows rules stay. The
+  risk is stated where it is set and at Play: anyone else on the computer who can write to that file or folder can
+  change what Play runs, and it runs as you. In the app only the Games form sets it (no link, server or import can), it cannot be turned off while the
+  folder is still open to others (that save is refused), the Play
+  confirmation says when it is on, and turning it on or off asks for the confirmation again; with it on, the confirmation does not promise to
+  notice a replaced file. A refusal now mentions the option. It is saved as `"allow_shared": true` in `games.json` version 3. The confirm dialog
+  now keeps spaces as entered (`white-space: pre-wrap`), so an argument's spaces show as typed. A program path or
+  argument with a line or paragraph separator (U+2028, U+2029) or an invisible character (soft hyphen, zero-width
+  characters, word joiner, U+FEFF, variation selectors and similar) is refused, and the page drops them from text it
+  shows. The key for a program and its arguments is now built from length-prefixed fields, so a confirmation saved
+  by an earlier build is dropped when `games.json` is read and Play asks for it once more; the rest of the file is kept.
+  A saved confirmation whose arguments or option no longer match (a hand edit) is dropped the same way.
+
 - Docs: the README says re-psn is not RePSN (repsn.org), a separate project with a similar name, its own accounts,
   emulator build and servers, so that people looking for one do not ask the other for help.
 

@@ -11,8 +11,8 @@ import (
 )
 
 func TestNormalizeGivesOneForm(t *testing.T) {
-	got := Normalize(Entry{" Alice's game ", " Play.Example.ORG:036100 ", " HTTPS://Play.Example.ORG:443/status ", " Alice_1 ", " NPWR00860_00 ", "", nil, nil})
-	want := Entry{"Alice's game", "play.example.org:36100", "https://play.example.org/status", "Alice_1", "NPWR00860_00", "", nil, nil}
+	got := Normalize(Entry{" Alice's game ", " Play.Example.ORG:036100 ", " HTTPS://Play.Example.ORG:443/status ", " Alice_1 ", " NPWR00860_00 ", "", nil, false, nil})
+	want := Entry{"Alice's game", "play.example.org:36100", "https://play.example.org/status", "Alice_1", "NPWR00860_00", "", nil, false, nil}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Normalize = %+v, want %+v", got, want)
 	}
@@ -36,26 +36,26 @@ func TestNormalizeGivesOneForm(t *testing.T) {
 
 func TestAddRejectsBadEntries(t *testing.T) {
 	bad := []Entry{
-		{"", "h:1", "", "", "", "", nil, nil},
-		{strings.Repeat("x", MaxNameRunes+1), "h:1", "", "", "", "", nil, nil},
-		{"a\nb", "h:1", "", "", "", "", nil, nil},
-		{"a", "no port", "", "", "", "", nil, nil},
-		{"a", "h:1", "ftp://h/s", "", "", "", nil, nil},
-		{"a", "h:1", "http://u:p@h/s", "", "", "", nil, nil},
-		{"a", "h:1", "", "ab", "", "", nil, nil},
-		{"a", "h:1", "", "has space", "", "", nil, nil},
-		{"a", "h:1", "", strings.Repeat("n", 17), "", "", nil, nil},
-		{"a", "a;touch x:1", "", "", "", "", nil, nil},
-		{"a", "$(cmd):1", "", "", "", "", nil, nil},
-		{"a", "host name:1", "", "", "", "", nil, nil},
-		{"a", "h`id`:1", "", "", "", "", nil, nil},
-		{"a\u202eb", "h:1", "", "", "", "", nil, nil},
-		{"a\u2066b", "h:1", "", "", "", "", nil, nil},
-		{"a", "h:1", "", "", "NPWR00860_000", "", nil, nil},
-		{"a", "h:1", "", "", "NPWR 0860", "", nil, nil},
-		{"a", "h:1", "", "", "NPWR\u202e0860", "", nil, nil},
-		{"a", "h:1", "", "", "<b>x</b>", "", nil, nil},
-		{"a", "h:1", "", "", "NPWRé0860", "", nil, nil},
+		{"", "h:1", "", "", "", "", nil, false, nil},
+		{strings.Repeat("x", MaxNameRunes+1), "h:1", "", "", "", "", nil, false, nil},
+		{"a\nb", "h:1", "", "", "", "", nil, false, nil},
+		{"a", "no port", "", "", "", "", nil, false, nil},
+		{"a", "h:1", "ftp://h/s", "", "", "", nil, false, nil},
+		{"a", "h:1", "http://u:p@h/s", "", "", "", nil, false, nil},
+		{"a", "h:1", "", "ab", "", "", nil, false, nil},
+		{"a", "h:1", "", "has space", "", "", nil, false, nil},
+		{"a", "h:1", "", strings.Repeat("n", 17), "", "", nil, false, nil},
+		{"a", "a;touch x:1", "", "", "", "", nil, false, nil},
+		{"a", "$(cmd):1", "", "", "", "", nil, false, nil},
+		{"a", "host name:1", "", "", "", "", nil, false, nil},
+		{"a", "h`id`:1", "", "", "", "", nil, false, nil},
+		{"a\u202eb", "h:1", "", "", "", "", nil, false, nil},
+		{"a\u2066b", "h:1", "", "", "", "", nil, false, nil},
+		{"a", "h:1", "", "", "NPWR00860_000", "", nil, false, nil},
+		{"a", "h:1", "", "", "NPWR 0860", "", nil, false, nil},
+		{"a", "h:1", "", "", "NPWR\u202e0860", "", nil, false, nil},
+		{"a", "h:1", "", "", "<b>x</b>", "", nil, false, nil},
+		{"a", "h:1", "", "", "NPWRé0860", "", nil, false, nil},
 	}
 	for _, e := range bad {
 		var l List
@@ -64,7 +64,7 @@ func TestAddRejectsBadEntries(t *testing.T) {
 		}
 	}
 	var l List
-	if err := l.Add(Entry{"Game", "h:1", "", "Player_1", "NPWR00860_00", "", nil, nil}); err != nil {
+	if err := l.Add(Entry{"Game", "h:1", "", "Player_1", "NPWR00860_00", "", nil, false, nil}); err != nil {
 		t.Errorf("a good entry was refused: %v", err)
 	}
 }
