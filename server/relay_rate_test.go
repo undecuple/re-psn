@@ -107,9 +107,8 @@ func TestSpliceRelayRate(t *testing.T) {
 		if n := atomic.LoadUint64(&s.relayThrottled); n == 0 || n > 60000 {
 			t.Fatalf("relayThrottled %d, want between 1 and 60000", n)
 		}
-		if n := atomic.LoadUint64(&s.relayed); n != 60000 {
-			t.Fatalf("relayed %d, want 60000", n)
-		}
+		// The relay adds to the counter after its write returns, so the reader can have every byte first.
+		waitFor(t, "relayed to reach 60000", func() bool { return atomic.LoadUint64(&s.relayed) == 60000 })
 	})
 	t.Run("unlimited", func(t *testing.T) {
 		s := NewServer(10, false)
