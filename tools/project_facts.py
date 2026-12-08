@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Generates docs/project-facts.svg, the "Project Facts" label on the README: what re-psn does, its limits and how to use it,
-set out like the label on a medicine box. It is drawn in the dark colours of the website (docs/art/palette.json), on its own
-panel, so it reads the same on a light or a dark page.
+set out like the label on a medicine box. It is drawn like the website's panels (a header bar, monospace text, green
+section marks) in the dark colours of docs/art/palette.json, on its own background, so it reads the same on a light or a
+dark page.
 
     python3 tools/project_facts.py            # write docs/project-facts.svg
     python3 tools/project_facts.py --check    # write nothing; exit 1 when the file is missing or differs
 
 The wording is in LABEL below; the version comes from VERSION, so a version bump needs this run again (docs/releasing.md).
-Lines are wrapped here rather than by the viewer, at a width that fits the common sans-serif fallbacks, so the file is the same
+Lines are wrapped here rather than by the viewer, at a width that fits every monospace font in FONT, so the file is the same
 bytes everywhere and needs no font file, script or outside address.
 """
 import argparse
@@ -18,41 +19,45 @@ from xml.sax.saxutils import escape
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 OUT = "docs/project-facts.svg"
-W, X0 = 520, 11                 # drawing width and the left edge of the boxes; the right edge is W - 11
+W, X0 = 520, 11                 # drawing width and the panel's left edge; the right edge is W - 11
 X1 = W - 11
 SCALE = 1.2                      # the file is shown at W * SCALE pixels: the same drawing, 20 percent larger, still sharp (it is vector)
-PAD = 5                          # text starts this far inside a box
-SIZE, LEAD = 11.5, 14.0          # body text size and line height
-WRAP = 76                        # characters per body line (about 390 of the 476 pixels inside a box in the usual fonts, 480 in the widest fallback)
-PURPOSE_X, PURPOSE_WRAP = 235, 36  # the Purpose column: its width in drawing units and its characters per line
+PAD = 12                         # text starts this far inside the panel
+SIZE, LEAD = 10.5, 14.5          # body text size and line height
+# Monospace, as on the website: every font in FONT draws a character at most 0.61 of the text size wide, so a line of WRAP
+# characters always fits the 474 units inside the panel and wrapping does not depend on which font the viewer has.
+WRAP = 72
+KEY_W = 19                       # characters in the key column of the ingredient rows
 # The dark tokens of docs/art/palette.json (tools/test_project_facts.py checks that every colour here is one of them):
-# bg1 is the panel, fg1 the text, orange the thick rule and the bullets, grey1 the frames and thin rules.
-BG, TEXT, ACCENT, FRAME = "#161719", "#e1ffe5", "#997e95", "#787487"
-FONT = "Helvetica Neue, Helvetica, Arial, Liberation Sans, sans-serif"
+# bg1 the panel, bg3 its header bar and border, fg1 headings and labels, fg0 body text, green the section marks and
+# bullets, grey0 the dashed rules.
+BG, BAR, HEAD, TEXT, ACCENT, RULE = "#161719", "#2b2733", "#e1ffe5", "#9f9e99", "#a7d8b0", "#554a62"
+FONT = "ui-monospace, Cascadia Mono, Menlo, Consolas, DejaVu Sans Mono, Liberation Mono, monospace"
 
 # Each box is (heading, items). An item is ("bullet", text), ("note", label, text) or ("plain", text).
 LABEL = {
     "title": "Project Facts",
-    "serving": "Serving size: one group of friends",
-    "ingredient": ("Active ingredient (in each server)", "Purpose", "re-psn server", "Answers a recompiled PS3 game's matchmaking and leaderboard calls"),
+    "serving": "Serving size: one group of friends, up to a public server anyone can join",
+    "ingredient": [("Active ingredient", "re-psn server"),
+                   ("Purpose", "answers a recompiled PS3 game's matchmaking and leaderboard calls")],
     "boxes": [
         ("Uses", [
-            ("bullet", "keeps rooms, invite codes and leaderboards for your own group"),
+            ("bullet", "keeps rooms, invite codes and leaderboards, for a few friends or a public server"),
             ("bullet", "tells each player where the others are; game traffic goes between players"),
             ("bullet", "hole punching for players behind routers, with an optional relay for when it fails"),
-            ("bullet", "an optional desktop app to host, play and keep a profile"),
+            ("bullet", "an optional desktop app to find servers, see their rooms, host, check a connection and keep a profile"),
         ]),
         ("Warnings", [
-            ("note", "Do not use:", "as a public service with accounts. The server has no account of its own; you run it for your own group or join one you trust."),
+            ("note", "Do not expect:", "accounts. The server has no account of its own, so names are not protected; play on servers you trust."),
             ("note", "Not for:", "games you do not own. No game files, keys or firmware are included or needed."),
-            ("note", "When using this product:", "the status page lists every online ID, so keep it on your own machine (the default) or behind a token. The relay uses the host's bandwidth."),
+            ("note", "When using this product:", "other players in a room see your IP address. The status page lists every online ID, so keep it on your own machine (the default) or behind a token; the relay uses the host's bandwidth."),
             ("note", "Ask a maintainer or open an issue if:", "players cannot reach each other (a router that picks a new port for every destination cannot be punched) or anything looks wrong. Some features are unverified."),
         ]),
         ("Directions", [
             ("bullet", "get a release and check it with sha256sum -c SHA256SUMS"),
-            ("bullet", "run ./re-psn (or the container); it listens on port 36100"),
-            ("bullet", "players point their game's client at host:36100"),
-            ("bullet", "on different networks, forward the port or use a VPN"),
+            ("bullet", "host: run ./re-psn (or the container); it listens on port 36100"),
+            ("bullet", "players: point the game's client at host:36100, or add the server in the app"),
+            ("bullet", "on different networks, forward the port, use a VPN or use a public server"),
         ]),
         ("Other information", [
             ("bullet", "version {version}; Linux amd64 and arm64, Windows amd64"),
@@ -69,8 +74,8 @@ LABEL = {
 }
 
 
-def text(x, y, s, size=SIZE, bold=False, anchor="start"):
-    return (f'<text x="{x:g}" y="{y:g}" font-size="{size:g}" font-weight="{700 if bold else 400}" text-anchor="{anchor}" fill="{TEXT}">'
+def text(x, y, s, size=SIZE, bold=False, fill=TEXT, anchor="start"):
+    return (f'<text x="{x:g}" y="{y:g}" font-size="{size:g}" font-weight="{700 if bold else 400}" text-anchor="{anchor}" fill="{fill}">'
             f'{escape(s)}</text>')
 
 
@@ -78,67 +83,62 @@ def lines(s, width=WRAP):
     return textwrap.wrap(s, width=width, break_long_words=False, break_on_hyphens=False)
 
 
+def dashed(y):
+    return f'<line x1="{X0 + 1}" y1="{y:g}" x2="{X1 - 1}" y2="{y:g}" stroke="{RULE}" stroke-width="1" stroke-dasharray="3 3"/>'
+
+
 def render(version):
-    o, y = [], 0.0
+    o, x = [], X0 + PAD
     o.append(f'<rect width="{W}" height="@H@" fill="{BG}"/>')
-    # title block: a thick rule under the title, the serving size, then the ingredient row inside a box
-    o.append(text(X0 + PAD, 39, LABEL["title"], 30, True))
-    o.append(f'<rect x="{X0}" y="46" width="{X1 - X0}" height="4" fill="{ACCENT}"/>')
-    o.append(text(X0 + PAD, 64, LABEL["serving"]))
-    o.append(f'<rect x="{X0}" y="70" width="{X1 - X0}" height="1" fill="{FRAME}"/>')
-    head, purpose, name, what = LABEL["ingredient"]
-    o.append(text(X0 + PAD, 86, head, 12, True))
-    o.append(text(X1 - PAD, 86, purpose, 12, True, "end"))
-    o.append(text(X0 + PAD, 102, name, 12))
-    what_lines = lines(what, PURPOSE_WRAP)
-    for i, ln in enumerate(what_lines):
-        o.append(text(X1 - PAD - PURPOSE_X, 102 + i * 14, ln, 12))
-    y = 102 + (len(what_lines) - 1) * 14 + 12
-    top = 46
-    o.append(f'<rect x="{X0 + 1}" y="{top + 4 + 1}" width="{X1 - X0 - 2}" height="{y - top - 5:g}" fill="none" stroke="{FRAME}" stroke-width="2"/>')
-    y += 8
+    # header bar, as on the website's panels: "> Project Facts" and the version
+    o.append(f'<rect x="{X0}" y="{X0}" width="{X1 - X0}" height="34" fill="{BAR}"/>')
+    o.append(text(x, X0 + 23, "> " + LABEL["title"], 15, True, HEAD))
+    o.append(text(X1 - PAD, X0 + 23, "v" + version, SIZE, False, ACCENT, "end"))
+    y = X0 + 34 + 20
+    o.append(text(x, y, LABEL["serving"], SIZE, True, HEAD))
+    y += 6
+    for key, value in LABEL["ingredient"]:
+        for i, ln in enumerate(lines(value, WRAP - KEY_W)):
+            y += LEAD
+            if i == 0:
+                o.append(text(x, y, key, SIZE, True, HEAD))
+            o.append(text(x + KEY_W * SIZE * 0.61, y, ln))
+    y += 12
     for heading, items in LABEL["boxes"]:
-        box_top = y
-        y += 19
-        o.append(text(X0 + PAD + 1, y, heading, 13, True))
-        y += 5
-        first = True
+        o.append(dashed(y))
+        y += 20
+        o.append(text(x, y, "> " + heading, 12, True, ACCENT))
+        y += 2
         for item in items:
             kind = item[0]
             if kind == "note":
-                # a rule above each warning after the first, label in bold run into the text
-                y += 5
-                if not first:
-                    o.append(f'<rect x="{X0 + 1}" y="{y - 4:g}" width="{X1 - X0 - 2}" height="1" fill="{FRAME}"/>')
-                    y += 4
+                y += 4
                 body = lines(item[1] + " " + item[2])
                 for i, ln in enumerate(body):
                     y += LEAD
                     if i == 0:
-                        o.append(f'<text x="{X0 + PAD + 1}" y="{y:g}" font-size="{SIZE:g}" fill="{TEXT}"><tspan font-weight="700">{escape(item[1])}</tspan>'
-                                 f'<tspan font-weight="400">{escape(ln[len(item[1]):])}</tspan></text>')
+                        rest = ln[len(item[1]):].lstrip(" ")
+                        # xml:space="preserve" keeps the space after the label: without it some renderers drop the space that starts a run
+                        o.append(f'<text x="{x}" y="{y:g}" font-size="{SIZE:g}" fill="{TEXT}" xml:space="preserve"><tspan font-weight="700" fill="{HEAD}">{escape(item[1])}</tspan>'
+                                 f'<tspan font-weight="400"> {escape(rest)}</tspan></text>')
                     else:
-                        o.append(text(X0 + PAD + 1, y, ln))
-                y += 3
+                        o.append(text(x, y, ln))
             elif kind == "bullet":
-                body = lines(item[1].format(version=version), WRAP - 3)
-                for i, ln in enumerate(body):
+                for i, ln in enumerate(lines(item[1].format(version=version), WRAP - 2)):
                     y += LEAD
                     if i == 0:
-                        o.append(f'<rect x="{X0 + PAD + 1}" y="{y - 7:g}" width="4" height="4" fill="{ACCENT}"/>')
-                    o.append(text(X0 + PAD + 12, y, ln))
+                        o.append(f'<rect x="{x}" y="{y - 7:g}" width="4" height="4" fill="{ACCENT}"/>')
+                    o.append(text(x + 2 * SIZE * 0.61, y, ln))
             else:
                 for ln in lines(item[1]):
                     y += LEAD
-                    o.append(text(X0 + PAD + 1, y, ln))
-            first = False
-        y += 7
-        o.append(f'<rect x="{X0 + 1}" y="{box_top + 1:g}" width="{X1 - X0 - 2}" height="{y - box_top - 1:g}" fill="none" stroke="{FRAME}" stroke-width="2"/>')
-        y += 6
-    h = int(y - 4)
+                    o.append(text(x, y, ln))
+        y += 14
+    h = int(y + X0 - 4)
+    o.append(f'<rect x="{X0 + 0.5}" y="{X0 + 0.5}" width="{X1 - X0 - 1}" height="{h - 2 * X0 - 1}" fill="none" stroke="{BAR}" stroke-width="1"/>')
     svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {h}" width="{W * SCALE:g}" height="{round(h * SCALE)}" role="img" '
            f'aria-label="Project Facts: a label in the style of a drug facts panel, listing what re-psn does, its limits and how to use it" '
-           f'font-family="{FONT}" shape-rendering="crispEdges" text-rendering="geometricPrecision">' + "".join(o).replace("@H@", str(h)) + "</svg>\n")
+           f'font-family="{FONT}" text-rendering="geometricPrecision">' + "".join(o).replace("@H@", str(h)) + "</svg>\n")
     return svg
 
 

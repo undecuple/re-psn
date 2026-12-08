@@ -33,15 +33,16 @@ class ProjectFactsTest(unittest.TestCase):
     def test_svg_is_self_contained(self):
         root = ET.fromstring(pf.render("1.2.3"))
         tags = {n.tag.split("}")[-1] for n in root.iter()}
-        self.assertEqual(tags - {"svg", "rect", "text", "tspan"}, set())
+        self.assertEqual(tags - {"svg", "rect", "line", "text", "tspan"}, set())
         for n in root.iter():
             for k, v in n.attrib.items():
                 self.assertNotIn("http", v.replace("http://www.w3.org/2000/svg", ""), k)
                 self.assertFalse(k.split("}")[-1].startswith("on") or k.split("}")[-1] == "href", k)
-        self.assertEqual(set(re.findall(r'(?:fill|stroke)="(#[0-9a-f]+)"', pf.render("1.2.3"))), {pf.BG, pf.TEXT, pf.ACCENT, pf.FRAME})
+        used = set(re.findall(r'(?:fill|stroke)="(#[0-9a-f]+)"', pf.render("1.2.3")))
+        self.assertEqual(used, {pf.BG, pf.BAR, pf.HEAD, pf.TEXT, pf.ACCENT, pf.RULE})
         # and every one of them is a dark token of the site palette
         dark = set(json.loads((ROOT / "docs/art/palette.json").read_text(encoding="utf-8"))["modes"]["dark"].values())
-        self.assertLessEqual({pf.BG, pf.TEXT, pf.ACCENT, pf.FRAME}, dark)
+        self.assertLessEqual(used, dark)
 
     def test_every_line_fits_inside_its_box(self):
         for heading, items in pf.LABEL["boxes"]:
@@ -49,6 +50,24 @@ class ProjectFactsTest(unittest.TestCase):
                 for text in item[1:]:
                     for line in pf.lines(text.format(version="10.20.30"), pf.WRAP):
                         self.assertLessEqual(len(line), pf.WRAP, line)
+
+    def test_warning_labels_keep_the_space_after_them(self):
+        # A renderer may drop a space that starts a text run, which showed as "Do not use:as a public service".
+        root = ET.fromstring(pf.render("1.2.3"))
+        labels = [i[1] for _, items in pf.LABEL["boxes"] for i in items if i[0] == "note"]
+        found = 0
+        for t in root.iter("{http://www.w3.org/2000/svg}text"):
+            spans = list(t)
+            if len(spans) == 2 and spans[0].text in labels:
+                found += 1
+                self.assertEqual(t.get("{http://www.w3.org/XML/1998/namespace}space"), "preserve")
+                self.assertTrue(spans[1].text.startswith(" ") and not spans[1].text.startswith("  "), spans[1].text)
+        self.assertEqual(found, len(labels))
+
+    def test_wrap_fits_the_widest_monospace_font(self):
+        # 0.61 of the text size is the widest character in the fonts of FONT; a full line and its indent stay inside.
+        inner = (pf.X1 - pf.X0) - 2 * pf.PAD
+        self.assertLessEqual(pf.WRAP * pf.SIZE * 0.61, inner)
 
     def test_shown_size_matches_the_drawing_and_the_readme(self):
         root = ET.fromstring(pf.render("1.2.3"))

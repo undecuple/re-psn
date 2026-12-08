@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+- Docs: the README's Project Facts label is drawn like the website's panels: a header bar with the version, monospace text,
+  green section marks and dashed rules. Lines now fill the label's width (every font in its monospace list fits the same
+  wrap), and a warning's bold label keeps the space after it (it showed as "Do not use:as a public service" in some
+  viewers; a test checks it). The wording covers public servers as well as a group of friends: the serving size, the
+  uses, that other players in a room see your IP address, that names are not protected, and the app's newer uses.
+
 - Docs: the README, `docker/README.md`, the roadmap and the protocol page name 0.14.0 as the newest release and its image;
   the pages that said notices and display tags came "after 0.13.0" now say "from 0.14.0", and `app/README.md` and
   `docs/client-ui.md` say an add link leaves the link's server uncontacted until you press Add server, rather than that
