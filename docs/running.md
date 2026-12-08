@@ -456,6 +456,29 @@ store has its own fixed limits: at most 1000 titles, 1000 boards per title and 1
 there is one more: at most 100000 players across all boards, which keeps the file under 64 MiB. A score past any of them
 gets ERROR 6 (see [docs/api.md](api.md#leaderboards)); a player already on a board can still improve.
 
+### Backing up and restoring the score file
+
+A save never writes into the score file: it writes a new file beside it and renames that over it (see Saving above). So:
+
+- **Backup, server running:** copy the file at `PATH` at any time. The file is mode 600 and owned by the user the
+  server runs as (with the systemd unit, a dynamic user), so read it as root and decide who owns the copy, for example
+  `sudo install -m 600 -o root -g root /var/lib/psnr/scores.json /srv/backup/scores-$(date +%F).json`, which leaves a
+  copy only root can read. The copy is a whole file, the old one or the new one, with the scores of the last save (up
+  to 30 seconds old). Do not copy the `.scores.json.tmp-*` files: they are saves in progress. Keep the copies private:
+  they hold every player's online ID and comments. On Windows, a save can fail while a copy program holds the file
+  open; the server logs it at warn level and tries again 30 seconds later.
+- **Backup with nothing missing:** stop the server (SIGINT or SIGTERM; `sudo systemctl stop re-psn` for the unit), which
+  saves the last scores, copy the file, then start it again.
+- **Restore:** stop the server first. A running server keeps the boards in memory, and its next save would replace the
+  file you put back. Put the backup at `PATH` as root, as a regular file (not a symbolic link), owned by the user the
+  server runs as and not writable by group or others. The systemd unit runs as a dynamic user, so copy it in and give
+  it the state folder's owner: `sudo install -m 600 /srv/backup/scores-DATE.json /var/lib/psnr/scores.json` and then
+  `sudo chown --reference=/var/lib/psnr/ /var/lib/psnr/scores.json`. In the Docker image the file goes in the
+  `re-psn-scores` volume, mode 600 and owned by 10001. Then start the server: it reads the file, and one it cannot use
+  stops the start with a message naming the fault and is left as it is, so you can put another copy in its place.
+- These steps follow how the server writes the file (`server/store/file.go`); they have not been run on a real system.
+- **Empty boards instead:** move the file away while the server is stopped; the next start creates a new one.
+
 ## Stopping and replacing
 
 SIGINT (Ctrl-C) or SIGTERM stops the server: it logs `stopping`, sends a `Server stopping` notice to the players whose
@@ -492,7 +515,8 @@ the second cannot bind; `./re-psn-vX.Y.Z-x86_64.AppImage -replace` stops the fir
   leaderboard unless `-db file:PATH` is set. Two things can be kept across a restart: the scores in that file, and the
   `-admin-ban-file`, when it is set: the server saves its bans there.
 - **Backup:** the score file and the ban file, if you use them, and the files you wrote yourself (settings, token and key
-  files). Copying the score file while the server runs is safe: it is only ever replaced whole.
+  files). Copying the score file while the server runs is safe: it is only ever replaced whole. See
+  [Backing up and restoring the score file](#backing-up-and-restoring-the-score-file).
 - **Upgrade:** stop the server, rebuild it, start it again. Titles reconnect when
   they next go online.
 
