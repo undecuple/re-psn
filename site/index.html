@@ -21,7 +21,7 @@
 <nav class="nfo" aria-label="About this page">
 <span class="k">project</span><span>re:psn by undecuple</span>
 <span class="k">version</span><span>0.13.0 (pre-release)</span>
-<span class="k">features</span><span>87, 49 available</span>
+<span class="k">features</span><span>88, 50 available</span>
 <span class="k">repository</span><span><a href="https://github.com/undecuple/re-psn">github.com/undecuple/re-psn</a></span>
 </nav>
 <nav class="quick" aria-label="Sections">
@@ -46,7 +46,7 @@
 <h2>Overview</h2>
 <p>re-psn answers the matchmaking and leaderboard calls of a statically recompiled PS3 game, for a group running its own server: a LAN, a VPN, or friends connecting to one person&#x27;s machine. The server keeps rooms and leaderboards and tells each player where the others are. Game traffic goes directly between players, and through the server only when two players cannot reach each other and the host has turned the relay on.</p>
 <p>It began as a fork of <a href="https://github.com/sp00nznet/psnr">psnr</a> by sp00nz: a Go server and a one-file C client, with no account of its own.</p>
-<p class="status-line">Version 0.13.0 (pre-release). 87 features: 49 available, 3 not yet verified, 15 partial, 11 planned, 8 later, 1 declined.</p>
+<p class="status-line">Version 0.13.0 (pre-release). 88 features: 50 available, 3 not yet verified, 15 partial, 11 planned, 8 later, 1 declined.</p>
 <p class="notice">Unofficial; not affiliated with Sony. No game files, keys or firmware are in the repository or needed from it. Play only games you own.</p>
 </section>
 <section id="features">
@@ -102,6 +102,7 @@
 <tr id="f-status-verified"><td data-label="Feature"><strong>Verified player count</strong> <code>status-verified</code><br>Each public room has <code>verified</code> (members whose UDP probe the server accepted on this connection) and the top level has <code>verified_players</code>; the page shows &#x27;(N verified)&#x27; beside a room&#x27;s member count. The protocol is unchanged.<br><span class="note">Not in v0.4.0. A count of probes the server accepted, not a check of who the players are.</span></td><td data-label="Status"><span class="tag ok">available</span></td><td data-label="Since">0.5.0</td></tr>
 <tr id="f-status-server-state"><td data-label="Feature"><strong>Server state in /api/stats</strong> <code>status-server-state</code><br><code>/api/stats</code> reports the version, whether the relay is on, the payload the relay has carried, the limits in force and the TCP connections refused (per address, request rate). Aggregate only; no address or player. The protocol is unchanged.<br><span class="note">Not in v0.4.0. Counts are since start. <code>relay_bytes</code> is payload, not interface traffic.</span></td><td data-label="Status"><span class="tag ok">available</span></td><td data-label="Since">0.5.0</td></tr>
 <tr id="f-status-latency"><td data-label="Feature"><strong>Player-reported latency</strong> <code>status-latency</code><br>HEARTBEAT may carry the player&#x27;s own last round trip (<code>rtt_ms</code>, 2 bytes); the server shows it next to each member as reported by the player. The C client and the app&#x27;s Go client send it once a title opts in (recommended, off by default).<br><span class="note">Not in v0.4.0. Reported by the player and not verified; display only. The round trip includes the server&#x27;s own time.</span></td><td data-label="Status"><span class="tag ok">available</span></td><td data-label="Since">0.5.0</td></tr>
+<tr id="f-status-tags"><td data-label="Feature"><strong>Display tags</strong> <code>status-tags</code><br>The status page, <code>/api/stats</code> and <code>/api/rooms</code> show a 4-character random tag after the name of each room member who has not signed in (<code>Ratchet ·a3f9</code>) and a mark for one with an accepted sign-in pass (<code>Ratchet ✓</code>), as <code>tags</code> and <code>signed_in</code> beside <code>members</code>; leaderboards show names only. The app&#x27;s Play table, watched servers and terminal status view show them the same way. Every view shows player names with only ASCII letters, digits, - and _ (other characters as ?), so a name cannot forge a mark, a tag or another member. The protocol is unchanged.<br><span class="note">Display only and not an identity: the tag is drawn from crypto/rand per connection, never from the address, never logged and never sent to games. It shows only where names already show.</span></td><td data-label="Status"><span class="tag ok">available</span></td><td data-label="Since">main</td></tr>
 <tr id="f-admin-api"><td data-label="Feature"><strong>Experimental admin API</strong> <code>admin-api</code><br>An opt-in listener of its own (<code>-admin</code>, <code>-admin-read-token-file</code>, TLS for a non-loopback address) with <code>GET /admin/v1/state</code> for the read token. Optional moderation (<code>-admin-write-token-file</code> with <code>-admin-ban-file</code>) gives the write token connection and active-ban lists and kick, ban and unban actions. Bans expire, are saved in the ban file and count in state. Failed requests get a growing capped delay and one fail2ban-shaped log line. The token files are read again on SIGHUP.<br><span class="note">Experimental, first in v0.6.0 as read-only; moderation (connection and ban lists, kick, ban, unban) is first in v0.11.0. No limit change and no app view yet. Not run against a reverse proxy, on Windows, or on a container secret mount.</span></td><td data-label="Status"><span class="tag warn">partial</span></td><td data-label="Since">0.6.0</td></tr>
 </tbody>
 </table>
@@ -258,7 +259,7 @@
 <h2>Roadmap</h2>
 <p>The same list grouped by status. No dates are promised; <a href="https://github.com/undecuple/re-psn/blob/main/ROADMAP.md">ROADMAP.md</a> has the order and the scope.</p>
 <div class="cols">
-<div><h3>Done <span class="count">(67)</span></h3>
+<div><h3>Done <span class="count">(68)</span></h3>
 <ul>
 <li><a href="#f-rooms-basic">Rooms and search</a></li>
 <li><a href="#f-rooms-data">Room and member data</a></li>
@@ -311,6 +312,7 @@
 <li><a href="#f-status-verified">Verified player count</a></li>
 <li><a href="#f-status-server-state">Server state in /api/stats</a></li>
 <li><a href="#f-status-latency">Player-reported latency</a></li>
+<li><a href="#f-status-tags">Display tags</a></li>
 <li><a href="#f-net-relay-force">Force the relay (testing)</a></li>
 <li><a href="#f-net-relay-rate">Relay bandwidth caps</a></li>
 <li><a href="#f-net-pass-relay">Sign-in passes for the relay</a></li>

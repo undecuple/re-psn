@@ -838,9 +838,9 @@ function watchedServersHarness(partners, {title = '', games = [], settings} = {}
     cut('async function useServer(', 'async function removeServer'),
     'return renderPartners;'
   ].join('\n');
-  const render = new Function('$', 'document', 'state', 'api', 'action', 'message', 'confirm', 'clean', 'ageWords', 'statusWord', 'statusTone', 'buildWords', body)(
+  const render = new Function('$', 'document', 'state', 'api', 'action', 'message', 'confirm', 'clean', 'ageWords', 'statusWord', 'statusTone', 'buildWords', 'memberLabels', body)(
     id => elements[id], doc, state, api, run => run(), () => {}, () => assert.fail('unexpected confirmation'),
-    ui.clean, ui.ageWords, ui.statusWord, ui.statusTone, ui.buildWords
+    ui.clean, ui.ageWords, ui.statusWord, ui.statusTone, ui.buildWords, ui.memberLabels
   );
   const all = (root = list) => [root, ...root.children.flatMap(child => all(child))];
   render();
@@ -903,8 +903,10 @@ test('room members stay inside a closed disclosure and it stays open when the fe
   const h = watchedServersHarness([watchedFeed({rooms: [watchedRoom({members: ['<em>One</em>', 'Two']})]})]);
   const [details] = h.tagged('details');
   assert.equal(details.open, false);
-  assert.deepEqual(details.children.map(n => [n.tag, n.textContent]), [['summary', 'Members'], ['p', '<em>One</em>, Two']]);
-  assert.equal(h.all().filter(n => n.textContent.includes('<em>One</em>')).length, 1);
+  assert.deepEqual(details.children.map(n => n.tag), ['summary', 'p']);
+  assert.deepEqual(details.children[1].children.map(n => [n.className, n.textContent]), [['member', ''], [undefined, ', '], ['member', '']]);
+  assert.deepEqual(details.children[1].children.filter(n => n.className === 'member').map(m => m.children.map(n => n.textContent)), [['?em?One??em?'], ['Two']]);
+  assert.equal(h.all().filter(n => n.textContent.includes('<em>')).length, 0);
   details.open = true;
   h.state.partners[0].rooms[0].age = '18s';
   h.render();
@@ -1260,4 +1262,33 @@ test('the link room waits for a check of the link server that finished after the
   // renderRooms shows no rows and the waiting line while the state is pending.
   const src = fs.readFileSync(path.join(__dirname, '../app/internal/webui/assets/app.js'), 'utf8');
   assert.match(src, /const shown = pending \? \[\] : filterRooms\(all, text_, free, linkedRoom\)/);
+});
+// The shared hostile names (server/testdata/hostile_names.json), decoded as JSON delivers them: each invalid UTF-8 byte becomes
+// U+FFFD, which the rule shows as one '?', as the byte itself would be.
+const nameAttacks = JSON.parse(require('node:fs').readFileSync(require('node:path').join(__dirname, '../server/testdata/hostile_names.json'), 'utf8'))
+  .names.map(n => [new TextDecoder().decode(Buffer.from(n.name_hex, 'hex')), n.shown]);
+test('displayName shows every hostile name by the allow list', () => {
+  for (const [name, shown] of nameAttacks) assert.equal(ui.displayName(name), shown, name);
+});
+test('memberLabels gives the display name and, apart from it, the mark or a valid tag', () => {
+  assert.deepEqual(ui.memberLabels({members: ['Ratchet ✓, x', 'Clank', 'Qwark', 'Old'], tags: ['a3f9', 'ffff', 'A3F9', '<b>'], signed_in: [false, true, false, false]}),
+    [{name: 'Ratchet????x', mark: '', tag: '·a3f9'}, {name: 'Clank', mark: '✓', tag: ''}, {name: 'Qwark', mark: '', tag: ''}, {name: 'Old', mark: '', tag: ''}]);
+  assert.deepEqual(ui.memberLabels({members: ['One']}), [{name: 'One', mark: '', tag: ''}]);
+});
+// The members' text as drawn: the name element, then a mark or tag element of its own.
+const drawnMembers = list => list.children.filter(n => n.className === 'member').map(m => m.children.map(n => [n.className, n.textContent]));
+test('watched rooms show every hostile name by the rule, with the mark and tag as elements of their own', () => {
+  const members = nameAttacks.map(([name]) => name);
+  const h = watchedServersHarness([watchedFeed({rooms: [watchedRoom({max: 32, current: members.length, members, tags: members.map((_, i) => (0xa000 + i).toString(16)), signed_in: members.map((_, i) => i === 1)})]})]);
+  const [details] = h.tagged('details');
+  assert.deepEqual(drawnMembers(details.children[1]), nameAttacks.map(([, shown], i) =>
+    [['member-name', shown], i === 1 ? ['member-mark', ' ✓'] : ['member-tag', ' ·' + (0xa000 + i).toString(16)]]));
+  const names = h.all().filter(n => n.className === 'member-name').map(n => n.textContent);
+  assert.ok(names.every(n => /^[A-Za-z0-9_?-]*$/.test(n)));
+});
+test('the Play rooms table and leaderboards draw names through the rule', () => {
+  const js = fs.readFileSync(path.join(__dirname, '../app/internal/webui/assets/app.js'), 'utf8');
+  assert.match(js, /r\.current \+ '\/' \+ r\.max, memberList\('span', r\)\]/);
+  assert.match(js, /b\.leader \? displayName\(b\.leader\) : '—'/);
+  assert.doesNotMatch(js, /members[^\n]*\.join\(', '\)/);
 });

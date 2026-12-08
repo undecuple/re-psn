@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -59,7 +60,7 @@ func TestHeartbeatReportsRTT(t *testing.T) {
 		t.Errorf("/api/stats lacks the reports: %s", j)
 	}
 	var sb strings.Builder
-	if err := page.Execute(&sb, s.snapshot()); err != nil || !strings.Contains(roomsTable(sb.String()), "alice (23 ms) bob (140 ms)") {
+	if err := page.Execute(&sb, s.snapshot()); err != nil || !regexp.MustCompile(`>alice <span class="tag">·[0-9a-f]{4}</span> \(23 ms\)</span>, <span class="member">bob <span class="tag">·[0-9a-f]{4}</span> \(140 ms\)<`).MatchString(roomsTable(sb.String())) {
 		t.Errorf("page lacks the reports: err %v\n%s", err, roomsTable(sb.String()))
 	}
 

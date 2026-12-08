@@ -99,6 +99,7 @@ type Server struct {
 	scores store.Store // leaderboards (scores.go); memory unless -db says otherwise
 
 	statsCache *snapshotCache // all status views share one snapshot per second (api.go); nil: every request builds its own
+	tagRand    io.Reader      // a test aid: where display tags are drawn from; nil: crypto/rand (tags.go)
 
 	maxPlayerRooms int                        // rooms one player may be in at once
 	titleRooms     map[string]int             // open rooms per communication ID, under mu; kept by roomAdded and roomRemoved (title_rules.go)
@@ -166,6 +167,7 @@ type client struct {
 	authFails  int       // refused AUTH requests on this connection; the connection is closed after maxAuthFails
 	rttMs      uint16    // the player's own last round trip in milliseconds, from an optional HEARTBEAT body (display only)
 	rttAt      time.Time // when it was reported; the zero time means none or unknown
+	tag        string    // display tag for the status views, from tagRand when the connection became a player (tags.go)
 
 	// Connect mode (-require-pass connect). A HELLO is parked in pend* until AUTH registers it, so commID stays empty and
 	// every "registered" check keeps meaning what it meant. helloSeen and authed are under s.mu. The rest is only touched
@@ -691,6 +693,7 @@ func (s *Server) register(c *client, commID, onlineID string, port uint16, req u
 	s.takeOver(victims, c)
 	c.commID, c.onlineID, c.p2pPort, c.registered = commID, onlineID, port, true
 	s.newToken(c)
+	c.tag = newDisplayTag(s.tagRand)
 	s.log.Info("hello", "client", c.id, "comm_id", commID, "online_id", onlineID, "addr", c.addr.String(), "p2p_port", port)
 	return s.helloAck(c, req, commID, c.token, 0)
 }

@@ -172,7 +172,17 @@ status page for 10 minutes before trying `/api/rooms` again. Any other failure, 
 `-public-rooms` while keeping `-http-token` on for the rest of the status listener.
 
 On Play, **Other servers you saved** shows each watched server's status, public rooms and player counts. Expand a room's
-**Members** to see the names. Older results show their age and the rooms are dimmed. If a room with players has a title
+**Members** to see the names. A name is followed by the server's [display tag](api.md#display-tags), such as
+`Ratchet ·a3f9`, for a player who has not signed in, or by `✓` for a player signed in with a pass; the Play rooms table
+and the advanced terminal's status view show names the same way. A tag only tells connections apart on that server and
+changes when the player reconnects; it is not an account. The mark does not prove who the player is either: a pass is
+not tied to the name. Player names (room members and owners, leaderboard leaders, here and in the terminal
+views) are shown by the server's [display rule](api.md#display-tags): only ASCII letters, digits, `-` and `_`, the
+characters of a PSN online ID, are shown, and every other character shows as `?`, so a name cannot pass for a mark or a
+second player. Each member is its own item, with the mark or tag as a separate item after the name. A game whose players
+use accented or non-Latin letters shows `?` for them here; ASCII letters that look alike, such as `I` and `l`, still look
+alike. The app keeps the names as the server sent them. A server before display tags shows bare names. Older results
+show their age and the rooms are dimmed. If a room with players has a title
 communication ID that matches the one in Play's protocol filters or in your Games list (letter case does not matter), and that
 server is not already your Play target, **Play there** selects that saved server as your Play target.
 You still press **Save & check server** when you are ready.

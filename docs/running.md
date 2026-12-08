@@ -146,8 +146,10 @@ by default, and the server refuses to start if you enable it without a status ad
 can see the online IDs of public-room members, just as token holders see them on the status page. Invite-only rooms are
 excluded. The status token still protects every other path, including `/api/stats`.
 
-The response contains `version`, `clients` and `rooms`. Each room contains `id`, `title`, `label`, `max`, `members` and
-`age` from the shared one-second status snapshot. Successful responses carry `Cache-Control: public, max-age=1`.
+The response contains `version`, `clients` and `rooms`. Each room contains `id`, `title`, `label`, `max`, `members`,
+`tags`, `signed_in`, `age` and `compat_key` from the shared one-second status snapshot. `tags` and `signed_in` are the
+[display tags](api.md#display-tags): a short random tag beside each room member who has not signed in, or a mark for one who has.
+They are display only, never logged and never sent to games. Leaderboards show names without them. Successful responses carry `Cache-Control: public, max-age=1`.
 Set a request-rate limit at your reverse proxy if you publish the feed. The status listener has no request-rate limiter.
 See [Public rooms](api.md#public-rooms) for the HTTP contract.
 

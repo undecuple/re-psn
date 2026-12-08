@@ -522,9 +522,9 @@ func TestServerTextCannotInjectEscapes(t *testing.T) {
 		}
 		mustShow(t, m, want)
 	}
-	check("ali[2Jce")
+	check("ali??2Jce")
 	m = drive(t, m, keys("tab")...)
-	check("]0;xzed")
+	check("??0?x?zed")
 
 	f.err = errors.New("dial h:1: \x1b[2Jrefused")
 	m = drive(t, m, keys("r")...)

@@ -357,7 +357,7 @@
   }
   // Home's Check never reads the Play page's unsaved boxes: with unsaved or invalid edits it sends the person to Play instead.
   const homeCheckGate = (dirty, valid) => dirty || !valid ? 'go-play' : 'check';
-  const exported = {homeCheckGate, noticeLine, filterRooms, buildWords, nowPlaying, nowPlayingWords, nowPlayingLine, copyAddressNote, copyAddressLabel, statusWord, hostWord, statusTone, pingWord, pingTone, gameLine, MAX_ARCHIVE, SESSION_KEY, personal, hosting, ageWords, historyLine, historySpark, historySparkLabel, historyAge, historyClearWords, setupSteps, roomsNote, failureHints, copyText, lanPortFrom, lanRows, lanNote, inviteKind, inviteLoopbackOnly, inviteWanted, statusUptime, statusSummary, statusRows, statusKey, readGuard, clean, fragmentToken, takeToken, openSession, catalogBody, base64, clientAddress, localBind, selectedRelay, responseBytes, makeAPI, serverFormBody, doctorWord, doctorSteps, doctorNote, addOfferFields, addOfferNote, addOfferElsewhere, LINK_REFUSED, joinOfferFields, joinOfferNote, joinLaunchNote, joinOfferElsewhere, linkedRoomWords, linkedRoomPendingWords, linkedRoomState, doctorGate};
+  const exported = {homeCheckGate, noticeLine, filterRooms, buildWords, displayName, memberLabels, nowPlaying, nowPlayingWords, nowPlayingLine, copyAddressNote, copyAddressLabel, statusWord, hostWord, statusTone, pingWord, pingTone, gameLine, MAX_ARCHIVE, SESSION_KEY, personal, hosting, ageWords, historyLine, historySpark, historySparkLabel, historyAge, historyClearWords, setupSteps, roomsNote, failureHints, copyText, lanPortFrom, lanRows, lanNote, inviteKind, inviteLoopbackOnly, inviteWanted, statusUptime, statusSummary, statusRows, statusKey, readGuard, clean, fragmentToken, takeToken, openSession, catalogBody, base64, clientAddress, localBind, selectedRelay, responseBytes, makeAPI, serverFormBody, doctorWord, doctorSteps, doctorNote, addOfferFields, addOfferNote, addOfferElsewhere, LINK_REFUSED, joinOfferFields, joinOfferNote, joinLaunchNote, joinOfferElsewhere, linkedRoomWords, linkedRoomPendingWords, linkedRoomState, doctorGate};
   if (typeof module !== 'undefined' && module.exports) module.exports = exported;
   if (typeof document === 'undefined') return;
 
@@ -367,6 +367,19 @@
   const show = (id, visible) => { $(id).hidden = !visible; };
   const stamp = ms => ms ? new Date(ms).toLocaleString() : 'Not checked';
   const node = (tag, value, className) => { const n = document.createElement(tag); if (value !== undefined) n.textContent = clean(value); if (className) n.className = className; return n; };
+  // A room's members as one element holding one element per member, separated by commas, so a name cannot forge a neighbour.
+  const memberList = (tag, room, className) => {
+    const list = node(tag, undefined, className);
+    memberLabels(room).forEach((m, i) => {
+      if (i) list.append(node('span', ', '));
+      const member = node('span', undefined, 'member');
+      member.append(node('span', m.name, 'member-name'));
+      if (m.mark) member.append(node('span', ' ' + m.mark, 'member-mark'));
+      else if (m.tag) member.append(node('span', ' ' + m.tag, 'member-tag'));
+      list.append(member);
+    });
+    return list;
+  };
   let state, api, currentPage = 'home', busy = false, reading = false, authenticated = false, stopped = false;
   let settingsDirty = false, playDirty = false, hostDirty = false, rawCatalog = '', catalogSequence = 0;
   let lanAsked = false, lanMessage = '', lanSearching = false, lanConfirming = false, lanShown = '', historyConfirming = false;
@@ -526,13 +539,25 @@
   function pingTone(ms) { const n = Math.round(Number(ms)); return !(n > 0) ? '' : n < 100 ? 'tone-good' : n < 250 ? 'tone-warn' : 'tone-alert'; }
   // A room's compatibility key (the game's build and mods) as a short suffix: the first 8 characters, or nothing.
   function buildWords(key) { const k = typeof key === 'string' ? key.slice(0, 8) : ''; return k ? ' · build ' + k : ''; }
+  // A player's name as the app shows it, by the same allow list as the server's status page and the app's Go views
+  // (DisplayName): each ASCII letter, digit, '-' and '_' (the characters of a PSN online ID) is kept and every other
+  // character becomes one '?', so a name cannot hold a mark, a tag, a comma, a lookalike or a bidi or zero-width character.
+  // Nothing is removed. Display only: the data keeps the name as sent.
+  function displayName(name) { return Array.from(String(name ?? ''), ch => /^[A-Za-z0-9_-]$/.test(ch) ? ch : '?').join(''); }
+  // One entry per member: the name by the display rule, and the signed-in mark or the server's display tag (only 4
+  // lowercase hex characters), which the page draws as elements of their own. A server before display tags gives names only.
+  function memberLabels(room) {
+    const members = Array.isArray(room?.members) ? room.members : [], tags = Array.isArray(room.tags) ? room.tags : [], signed = Array.isArray(room.signed_in) ? room.signed_in : [];
+    return members.map((name, i) => ({name: displayName(name), mark: signed[i] === true ? '✓' : '',
+      tag: signed[i] !== true && typeof tags[i] === 'string' && /^[0-9a-f]{4}$/.test(tags[i]) ? '·' + tags[i] : ''}));
+  }
   function renderRooms() {
     const all = state.play.rooms || [], text_ = $('rooms-filter-text').value, free = $('rooms-filter-free').checked;
     // Until the link's server has been checked the table is left empty with a line saying so, never the previous server's rooms.
     const linked = linkedRoomState(state.play, joinOffer, linkedRoom, joinAt), pending = linked === 'pending';
     const shown = pending ? [] : filterRooms(all, text_, free, linkedRoom), filtering = !!text_.trim() || free || !!linkedRoom;
     text('rooms-linked-note', pending ? linkedRoomPendingWords(linkedRoom) : linked === 'ready' ? linkedRoomWords(linkedRoom) : ''); show('rooms-linked', linked !== 'none');
-    tableRows('rooms-body', shown, 4, pending ? linkedRoomPendingWords(linkedRoom) : all.length && filtering ? 'No rooms match this filter.' : 'No room snapshot. Check a server to load its public rooms.', r => [r.id, r.title + buildWords(r.compat_key), r.current + '/' + r.max, (r.members || []).join(', ')]);
+    tableRows('rooms-body', shown, 4, pending ? linkedRoomPendingWords(linkedRoom) : all.length && filtering ? 'No rooms match this filter.' : 'No room snapshot. Check a server to load its public rooms.', r => [r.id, r.title + buildWords(r.compat_key), r.current + '/' + r.max, memberList('span', r)]);
     text('rooms-filter-note', filtering && all.length && !pending ? 'Showing ' + shown.length + ' of ' + all.length : '');
   }
   // The watched servers list is rebuilt when a feed changes (a room's age changes on every poll), so open Members and the
@@ -593,7 +618,7 @@
           if (room.members?.length) {
             const details = node('details'), roomKey = JSON.stringify([feed.server, feed.status_url, room.id]), summary = node('summary', 'Members');
             details.open = partnerDetails.get(roomKey)?.open === true;
-            details.append(summary, node('p', room.members.join(', '), 'break'));
+            details.append(summary, memberList('p', room, 'break'));
             detailsByRoom.set(roomKey, details);
             focusable.set(roomKey, summary);
             row.append(details);
@@ -623,7 +648,7 @@
     renderRooms();
     const hints = failureHints(p), list = $('play-hints-list'); list.replaceChildren(...hints.map(h => node('li', h))); show('play-hints', hints.length > 0);
     const target = $('play-copy-text'); if (target.value !== clean(p.address)) target.value = clean(p.address); text('play-copy-note', ''); show('play-copy', !!p.address);
-    tableRows('boards-body', p.boards, 4, 'No leaderboard snapshot available.', b => [b.title + ' / ' + b.id, b.entries, b.leader || '—', b.best || '—']);
+    tableRows('boards-body', p.boards, 4, 'No leaderboard snapshot available.', b => [b.title + ' / ' + b.id, b.entries, b.leader ? displayName(b.leader) : '—', b.best || '—']);
   }
   // The address list is asked for once per running host and page visit, and again only when the person presses Refresh addresses.
   // It is never polled, and a failed read is kept (not retried) until the person asks again.

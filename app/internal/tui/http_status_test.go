@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -17,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/undecuple/re-psn/app/internal/client"
 	"github.com/undecuple/re-psn/app/internal/config"
 )
 
@@ -203,7 +205,7 @@ func TestHTTPStatusNativeViewsAndQuery(t *testing.T) {
 		m.menu = paneOverview
 		mustShow(t, m, "42s", "3", "18446744073709551615", "HTTP status reachable")
 		m.menu = paneRooms
-		mustShow(t, m, "18446744073709551615", "alice[2J", "12s", "invite-only", "Build", "01234567")
+		mustShow(t, m, "18446744073709551615", "alice??2J?", "12s", "invite-only", "Build", "01234567")
 		if out := m.render(); strings.Contains(out, "89abcdef") {
 			t.Fatal("room compatibility key not shortened")
 		}
@@ -306,5 +308,96 @@ func TestHTTPStatusSourceChangeAndSafeValidation(t *testing.T) {
 	m = next.(Model)
 	if m.problem == "" || strings.Contains(m.problem, "synthetic-private") || m.set.StatusURL != "https://example.invalid/new" {
 		t.Fatal("URL validation leaked input or accepted credentials")
+	}
+}
+
+// nameAttacks are hostile player names with how every view shows them, read from server/testdata/hostile_names.json, the one
+// list the server, the app's terminal and the JavaScript tests share: only ASCII letters, digits, "-" and "_" are kept, and
+// every other character and each invalid UTF-8 byte shows as one "?".
+var nameAttacks = loadNameAttacks("../../../server/testdata/hostile_names.json")
+
+func loadNameAttacks(path string) []struct{ name, shown string } {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		panic(err)
+	}
+	var file struct {
+		Names []struct {
+			Hex   string `json:"name_hex"`
+			Shown string `json:"shown"`
+		} `json:"names"`
+	}
+	if err := json.Unmarshal(b, &file); err != nil || len(file.Names) == 0 {
+		panic(fmt.Sprint("hostile names: ", err))
+	}
+	var out []struct{ name, shown string }
+	for _, n := range file.Names {
+		name, err := hex.DecodeString(n.Hex)
+		if err != nil {
+			panic(err)
+		}
+		out = append(out, struct{ name, shown string }{string(name), n.Shown})
+	}
+	return out
+}
+
+func TestDisplayNameRule(t *testing.T) {
+	for _, c := range nameAttacks {
+		if got := DisplayName(c.name); got != c.shown {
+			t.Errorf("DisplayName(%q) = %q, want %q", c.name, got, c.shown)
+		}
+	}
+}
+
+// The terminal's status-page room list shows each name by the rule, then the mark or a valid tag in a style of its own; a
+// server before display tags gives bare names. MemberTags lines tags up with the names and drops anything not a tag.
+func TestHTTPStatusShowsDisplayTags(t *testing.T) {
+	m := Model{st: newStyles(false, true)}
+	room := HTTPRoom{Members: []string{"Rat_chet-99", "Clank", "Qwark", "One"}, Tags: []string{"a3f9", "", "A3F9"}, SignedIn: []bool{false, true}}
+	if got := sgr.ReplaceAllString(m.memberNames(room), ""); got != "Rat_chet-99 ·a3f9, Clank ✓, Qwark, One" {
+		t.Errorf("members %q", got)
+	}
+	if got := sgr.ReplaceAllString(m.memberNames(HTTPRoom{Members: []string{"Old"}}), ""); got != "Old" {
+		t.Errorf("a server before tags: %q", got)
+	}
+	if tags, signed := (HTTPRoom{Members: []string{"a", "b"}}).MemberTags(); tags != nil || signed != nil {
+		t.Errorf("a server before tags: %q %v", tags, signed)
+	}
+	// Every hostile name shows by the rule, with its own tag, and nothing forges a mark or a comma.
+	room = HTTPRoom{}
+	for i, c := range nameAttacks {
+		room.Members = append(room.Members, c.name)
+		room.Tags = append(room.Tags, fmt.Sprintf("%04x", 0xa000+i))
+	}
+	got := sgr.ReplaceAllString(m.memberNames(room), "")
+	var want []string
+	for i, c := range nameAttacks {
+		want = append(want, fmt.Sprintf("%s ·%04x", c.shown, 0xa000+i))
+	}
+	if got != strings.Join(want, ", ") || strings.Contains(got, "✓") {
+		t.Errorf("members\n got %q\nwant %q", got, strings.Join(want, ", "))
+	}
+}
+
+// The terminal shows the owner column of protocol rooms, the protocol ranking and the status-page leaderboard leaders by the
+// same rule.
+func TestTerminalOwnerAndLeaderNamesUseTheRule(t *testing.T) {
+	for _, c := range nameAttacks {
+		s := sampleSnap
+		s.Rooms = client.RoomList{Total: 1, Rooms: []client.RoomInfo{{ID: 1, Owner: c.name, Cur: 1, Max: 4}}}
+		s.Ranking = client.Ranking{Total: 1, Rows: []client.RankRow{{Rank: 1, OnlineID: c.name, Score: 5}}}
+		m := Model{st: newStyles(false, true), title: "T", board: "1", snap: &s, snapQuery: Query{Title: "T", Boards: true, Board: 1}}
+		rooms := strings.Join(m.roomLines(), "\n")
+		if !strings.Contains(rooms, fmt.Sprintf("%-10d %-16s ", 1, c.shown)) {
+			t.Errorf("owner %q: rooms\n%s", c.name, rooms)
+		}
+		boards := strings.Join(m.boardLines(), "\n")
+		if !strings.Contains(boards, fmt.Sprintf("%-6d %-16s ", 1, c.shown)) {
+			t.Errorf("ranking %q: boards\n%s", c.name, boards)
+		}
+		h := &HTTPStats{Boards: []HTTPBoard{{Title: "T", Board: 1, Entries: 1, Leader: c.name, Best: 5}}}
+		if lines := strings.Join(m.httpBoardLines(h), "\n"); !strings.Contains(lines, fmt.Sprintf(" %-16s 5", c.shown)) {
+			t.Errorf("leader %q: boards\n%s", c.name, lines)
+		}
 	}
 }

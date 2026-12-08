@@ -437,6 +437,7 @@ func (s *Server) handleAuth(c *client, req uint32, r *reader) {
 			c.commID, c.onlineID, c.p2pPort, c.registered = c.pendComm, c.pendOnline, c.pendPort, true
 			c.pendComm, c.pendOnline, c.pendPort, c.helloSeen = "", "", 0, false
 			s.newToken(c)
+			c.tag = newDisplayTag(s.tagRand)
 			s.clients[c.id] = c
 			c.authed = true
 			s.releaseUnauth(c)

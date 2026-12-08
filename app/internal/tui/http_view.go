@@ -48,12 +48,29 @@ func (m Model) httpRoomLines(h *HTTPStats) []string {
 		if build == "" {
 			build = "-"
 		}
-		b = append(b, m.st.text.Render(fmt.Sprintf("%-10d %-14s %-8s %-10s %-8s %s", r.ID, httpText(r.Title), fmt.Sprintf("%d/%d", len(r.Members), r.Max), httpText(r.Age), build, httpText(strings.Join(r.Members, ", ")))))
+		b = append(b, m.st.text.Render(fmt.Sprintf("%-10d %-14s %-8s %-10s %-8s ", r.ID, httpText(r.Title), fmt.Sprintf("%d/%d", len(r.Members), r.Max), httpText(r.Age), build))+m.memberNames(r))
 	}
 	if count == 0 {
 		b = append(b, m.st.text.Render("No public rooms match the title filter."))
 	}
 	return append(b, "", m.st.muted.Render(fmt.Sprintf("Showing %d of %d public rooms; full rooms are included. %d invite-only rooms are counted without names.", shown, count, h.Unlisted)))
+}
+
+// memberNames is a room's members for the terminal: each name by the display rule (DisplayName), with the signed-in mark or
+// the display tag drawn in a style of its own, never as part of the name text, separated by commas.
+func (m Model) memberNames(r HTTPRoom) string {
+	tags, signed := r.MemberTags()
+	parts := make([]string, len(r.Members))
+	for i, name := range r.Members {
+		parts[i] = m.st.text.Render(DisplayName(name))
+		switch {
+		case signed != nil && signed[i]:
+			parts[i] += " " + m.st.good.Render("✓")
+		case tags != nil && tags[i] != "":
+			parts[i] += " " + m.st.muted.Render("·"+tags[i])
+		}
+	}
+	return strings.Join(parts, m.st.text.Render(", "))
 }
 
 func (m Model) httpBoardLines(h *HTTPStats) []string {
@@ -73,7 +90,7 @@ func (m Model) httpBoardLines(h *HTTPStats) []string {
 		shown++
 		leader, best := "-", "-"
 		if r.Entries > 0 {
-			leader, best = httpText(r.Leader), fmt.Sprint(r.Best)
+			leader, best = DisplayName(r.Leader), fmt.Sprint(r.Best)
 		}
 		b = append(b, m.st.text.Render(fmt.Sprintf("%-14s %-10d %-8d %-16s %s", httpText(r.Title), r.Board, r.Entries, leader, best)))
 	}

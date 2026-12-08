@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -51,6 +52,16 @@ func TestUIPlayFillsUnlistedOnlyFromAStatusPage(t *testing.T) {
 	if p.Rooms[0].Compat != "" {
 		t.Fatalf("room without a key: %+v", p.Rooms[0])
 	}
+	if strings.Join(p.Rooms[0].Members, "|") != "a" || p.Rooms[0].Tags != nil || p.Rooms[0].SignedIn != nil {
+		t.Fatalf("a server before display tags: %+v", p.Rooms[0])
+	}
+	status.snap.HTTP.Rooms[0].Members, status.snap.HTTP.Rooms[0].Tags = []string{"a", "b"}, []string{"a3f9", ""}
+	status.snap.HTTP.Rooms[0].SignedIn = []bool{false, true}
+	if p = playCheck(t, f, ""); len(p.Rooms) != 1 || strings.Join(p.Rooms[0].Members, "|") != "a|b" || strings.Join(p.Rooms[0].Tags, "|") != "a3f9|" ||
+		fmt.Sprint(p.Rooms[0].SignedIn) != "[false true]" || p.Rooms[0].Current != 2 {
+		t.Fatalf("display tags not shown: %+v", p.Rooms)
+	}
+	status.snap.HTTP.Rooms[0].Members, status.snap.HTTP.Rooms[0].Tags, status.snap.HTTP.Rooms[0].SignedIn = []string{"a"}, nil, nil
 	status.snap.HTTP.Rooms[0].Compat = "0123456789abcdef"
 	if p = playCheck(t, f, ""); len(p.Rooms) != 1 || p.Rooms[0].Compat != "01234567" {
 		t.Fatalf("room key not shown short: %+v", p.Rooms)

@@ -17,6 +17,21 @@ All notable changes to this project are documented here. The format follows
   GET_CAPS; a client that does not ask, which includes every older client, is sent nothing new. See
   `docs/protocol.md` section 6.6.
 - C client: `PSNR_WANT_NOTICE`, `PSNR_CAP_NOTICE`, `PSNR_NOTICE` and `psnr_notice_parse` read notices.
+- Server: the status page, `/api/stats` and `/api/rooms` show a display tag after the name of each room member who has not
+  signed in, such as `Ratchet ·a3f9`, and a mark for a member with an accepted sign-in pass, `Ratchet ✓`; leaderboards
+  show names only. The JSON has two new arrays beside `members`: `tags` (4 lowercase hex characters, `""` for a signed-in
+  player) and `signed_in`. A tag is drawn from a cryptographic random source for each connection, never from the address;
+  it is not logged and not sent to games, so the name a game sees and the protocol are unchanged. It is not an identity: it
+  changes on every reconnect. The mark shows only that the player signed in with some account, not that the name is
+  theirs. It ends 60 seconds after the pass expires (unless renewed) or when its signing key is removed from the key file;
+  the player then shows its tag again, except under `-require-pass connect`, where the connection is closed instead.
+- Server and app: every view shows player names (room members and owners, leaderboard leaders) with only the characters
+  of a PSN online ID, ASCII letters, digits, `-` and `_`; every other character, and each invalid UTF-8 byte, shows as
+  `?`. A name therefore cannot forge a mark, a tag, a separator or another member, or reorder its neighbours. The mark and
+  tag are drawn as their own elements. A game whose players use accented or non-Latin letters shows `?` for them in these
+  views, and ASCII letters that look alike (such as `I` and `l`) still look alike. The JSON keeps names as sent and the
+  server accepts the same names.
+- App: the Play rooms table, watched servers and the terminal status view show the same tags and marks after names.
 - App: the Go client can send GET_CAPS (`Conn.Caps`) and reads notices; a check that uses a game connection now asks for
   them, and the Play page shows the server's current notice as a banner. A check that reads a working status URL opens no
   game connection, so it shows no notice.

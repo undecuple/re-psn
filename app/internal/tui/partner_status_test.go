@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"go/parser"
 	"go/token"
@@ -297,7 +298,8 @@ func TestPartnerFeedStripsAndCapsText(t *testing.T) {
 		Version: strings.Repeat("x", 31),
 		Rooms: []PartnerRoom{{
 			Title: strings.Repeat("x", 63), Label: "ab" + strings.Repeat("x", 61), Max: 2, Current: 2,
-			Members: []string{strings.Repeat("x", 63), "ab"}, Age: strings.Repeat("x", 31),
+			// Names are cut to 64 bytes but nothing is deleted: the display rule shows the hidden characters as "?".
+			Members: []string{strings.Repeat("x", 63), "a\u0080\u2067b"}, Age: strings.Repeat("x", 31),
 		}},
 	}
 	if err != nil || !reflect.DeepEqual(got, want) {
@@ -508,5 +510,43 @@ func assertPartnerUnavailable(t *testing.T, url string) {
 	got, err := reader.fetch(context.Background(), url)
 	if err != errPartnerStatus || err.Error() != "Not available" || !reflect.DeepEqual(got, PartnerFeed{}) {
 		t.Fatalf("got %+v, %v; want an empty feed and Not available", got, err)
+	}
+}
+
+// A watched server's members keep their names, with its display tags (only valid ones) and signed-in marks beside them,
+// lined up with the names kept; app.js shows them. A server before display tags gives neither.
+func TestPartnerFeedShowsDisplayTags(t *testing.T) {
+	feed, err := decodePartnerRooms([]byte(`{"version":"0.14.0","clients":3,"rooms":[{"id":1,"title":"T","label":"Game","max":4,` +
+		`"members":["Ratchet ✓, x","Clank","Qwark"],"tags":["a3f9","","<b>","beef"],"signed_in":[false,true],"age":"1s"},` +
+		`{"id":2,"title":"T","label":"Game","max":4,"members":["Old"],"age":"1s"}]}`))
+	if err != nil || len(feed.Rooms) != 2 {
+		t.Fatalf("%+v %v", feed, err)
+	}
+	r := feed.Rooms[0]
+	if strings.Join(r.Members, "|") != "Ratchet ✓, x|Clank|Qwark" || strings.Join(r.Tags, "|") != "a3f9||" || fmt.Sprint(r.SignedIn) != "[false true false]" {
+		t.Fatalf("room %+v", r)
+	}
+	if got := DisplayName(r.Members[0]); got != "Ratchet????x" {
+		t.Fatalf("display %q", got)
+	}
+	if old := feed.Rooms[1]; old.Tags != nil || old.SignedIn != nil {
+		t.Fatalf("a server before tags: %+v", old)
+	}
+	// Every hostile name from a watched server is kept whole, nothing deleted, and shows by the display rule.
+	var names []string
+	for _, c := range nameAttacks {
+		b, _ := json.Marshal(c.name)
+		names = append(names, string(b))
+	}
+	feed, err = decodePartnerRooms([]byte(`{"version":"1","clients":1,"rooms":[{"id":1,"title":"T","label":"G","max":32,"members":[` +
+		strings.Join(names[:16], ",") + `],"age":"1s"}]}`))
+	if err != nil || len(feed.Rooms) != 1 || len(feed.Rooms[0].Members) != 16 {
+		t.Fatalf("%+v %v", feed, err)
+	}
+	for i, name := range feed.Rooms[0].Members {
+		// JSON turns invalid UTF-8 into U+FFFD, one per byte, which shows as one "?" each, as the byte would.
+		if got := DisplayName(name); got != nameAttacks[i].shown {
+			t.Errorf("watched name %q shows %q, want %q", nameAttacks[i].name, got, nameAttacks[i].shown)
+		}
 	}
 }

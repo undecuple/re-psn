@@ -391,6 +391,9 @@ h3{
 .break{
   overflow-wrap:anywhere
 }
+.member-mark,.member-tag{
+  color:var(--accent)
+}
 .mono{
   font-family:inherit;
   font-size:.8rem

@@ -81,7 +81,24 @@
     }
     return clean;
   }
-  if (typeof module !== 'undefined' && module.exports) module.exports = {contrast, colourError, settings, parseStats, statusRole, hostRows, ruleTable};
+  // A player's name as the page shows it, by the server's display rule (displayName in server/tags.go): each ASCII letter,
+  // digit, '-' and '_' (the characters of a PSN online ID) is kept and every other character becomes one '?', so a name
+  // cannot hold a mark, a tag, a comma, a lookalike or a bidi or zero-width character. Display only: the data keeps the name.
+  function displayName(name) { return Array.from(String(name ?? ''), ch => /^[A-Za-z0-9_-]$/.test(ch) ? ch : '?').join(''); }
+  // One entry per member: the name by the display rule, then the signed-in mark or the display tag (only 4 lowercase hex
+  // characters; nothing from a server before tags), and the reported round trip. The page shows the mark and tag as
+  // elements of their own, never as part of the name.
+  function memberParts(room) {
+    const tags = Array.isArray(room.tags) ? room.tags : [], signed = Array.isArray(room.signed_in) ? room.signed_in : [];
+    return (Array.isArray(room.members) ? room.members : []).map((name, i) => ({
+      name: displayName(name), mark: signed[i] === true ? '✓' : '',
+      tag: signed[i] !== true && typeof tags[i] === 'string' && /^[0-9a-f]{4}$/.test(tags[i]) ? tags[i] : '',
+      rtt: Array.isArray(room.rtt_ms) && Number.isInteger(room.rtt_ms[i]) ? ` (${room.rtt_ms[i]} ms)` : ''
+    }));
+  }
+  // A leaderboard's leader cell: the leader's name by the display rule and the best score.
+  function leaderText(board) { return board.entries ? `${displayName(board.leader)} (${board.best})` : 'No scores yet'; }
+  if (typeof module !== 'undefined' && module.exports) module.exports = {contrast, colourError, settings, parseStats, statusRole, hostRows, ruleTable, displayName, memberParts, leaderText};
   if (typeof document === 'undefined') return;
 
   const root = document.documentElement;
@@ -222,6 +239,25 @@
     td.textContent = String(value); td.className = className;
     return td;
   };
+  // The members cell: the count, then each member as its own element, separated by commas, as the server renders it.
+  function membersCell(room) {
+    const td = cell(`${(room.members || []).length}/${room.max}${room.verified ? ` (${room.verified} verified)` : ''} `), list = document.createElement('span');
+    list.className = 'muted';
+    memberParts(room).forEach((part, i) => {
+      if (i) list.append(', ');
+      const member = document.createElement('span');
+      member.className = 'member'; member.textContent = part.name;
+      for (const [text, className] of [[part.mark, 'mark'], [part.tag && '·' + part.tag, 'tag']]) {
+        if (!text) continue;
+        const span = document.createElement('span');
+        span.className = className; span.textContent = text; member.append(' ', span);
+      }
+      if (part.rtt) member.append(part.rtt);
+      list.append(member);
+    });
+    td.append(list);
+    return td;
+  }
   function rows(id, values, empty, makeCells) {
     const fragment = document.createDocumentFragment();
     for (const value of values) {
@@ -252,8 +288,8 @@
       if (!Array.isArray(data.rooms) || !Array.isArray(data.boards)) throw new Error('Invalid status response');
       updateHost(data);
       for (const [id, value] of [['uptime', data.uptime], ['clients', data.clients], ['connections', data.connections_total], ['unlisted', data.unlisted_rooms], ['rooms-count', data.rooms.length], ['boards-count', data.boards.length]]) byID(id).textContent = String(value);
-      rows('rooms-body', data.rooms, 'No public rooms. A room appears here when a player hosts one.', room => [cell(room.id, 'number'), cell((room.label || room.title) + (typeof room.compat_key === 'string' && room.compat_key ? ' · build ' + room.compat_key.slice(0, 8) : ''), 'identifier'), cell(`${(room.members || []).length}/${room.max}${room.verified ? ` (${room.verified} verified)` : ''} ${(room.members || []).map((name, i) => name + (room.rtt_ms && Number.isInteger(room.rtt_ms[i]) ? ` (${room.rtt_ms[i]} ms)` : '')).join(' ')}`), cell(room.age)]);
-      rows('boards-body', data.boards, 'No leaderboards. Scores appear after a player submits one.', board => [cell(board.label || board.title, 'identifier'), cell(board.board, 'number'), cell(board.entries), cell(board.entries ? `${board.leader} (${board.best})` : 'No scores yet')]);
+      rows('rooms-body', data.rooms, 'No public rooms. A room appears here when a player hosts one.', room => [cell(room.id, 'number'), cell((room.label || room.title) + (typeof room.compat_key === 'string' && room.compat_key ? ' · build ' + room.compat_key.slice(0, 8) : ''), 'identifier'), membersCell(room), cell(room.age)]);
+      rows('boards-body', data.boards, 'No leaderboards. Scores appear after a player submits one.', board => [cell(board.label || board.title, 'identifier'), cell(board.board, 'number'), cell(board.entries), cell(leaderText(board))]);
       state.removeAttribute('data-error'); state.textContent = updated();
     } catch (error) {
       state.dataset.error = 'true';

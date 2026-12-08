@@ -125,6 +125,7 @@ tbody tr:last-child td { border-bottom: 0; }
 .identifier { color: var(--text); font-weight: bold; }
 .empty { padding: 2rem 1rem; color: var(--muted); }
 .muted { color: var(--muted); }
+.member .mark, .member .tag { color: var(--accent); }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 details { border-top: 1px solid var(--frame); }
 summary { cursor: pointer; padding: .8rem 1rem; color: var(--accent); }

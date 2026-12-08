@@ -31,7 +31,64 @@ type HTTPRoom struct {
 	Age     string   `json:"age"`
 	// Compat is the room's compatibility key: the game's build and mods, opaque, empty for none (servers before 0.13 send none).
 	Compat string `json:"compat_key"`
+	// Tags and SignedIn are parallel to Members: a server's display tag for a player who has not signed in, and whether the
+	// player signed in with a pass. Display only; servers before display tags send neither.
+	Tags     []string `json:"tags"`
+	SignedIn []bool   `json:"signed_in"`
 }
+
+// MemberTags is Tags and SignedIn cut or padded to Members, each tag kept only when it is a display tag; nil, nil from a
+// server before display tags.
+func (r HTTPRoom) MemberTags() ([]string, []bool) {
+	if len(r.Tags) == 0 && len(r.SignedIn) == 0 {
+		return nil, nil
+	}
+	tags, signed := make([]string, len(r.Members)), make([]bool, len(r.Members))
+	for i := range r.Members {
+		if i < len(r.Tags) {
+			tags[i] = DisplayTag(r.Tags[i])
+		}
+		signed[i] = i < len(r.SignedIn) && r.SignedIn[i]
+	}
+	return tags, signed
+}
+
+// DisplayName is a player's name as every app view shows it, by the same allow list as the server's status page
+// (displayName in server/tags.go) and app.js: each ASCII letter, digit, "-" and "_" (the characters of a PSN online ID) is
+// kept, and every other character, and each byte that is not valid UTF-8, becomes one "?". Nothing is removed or cut, so a
+// name cannot hold a mark, a tag, a separator, a lookalike of one, or a bidi or zero-width character. Display only.
+func DisplayName(name string) string {
+	var b strings.Builder
+	for _, r := range name { // an invalid byte comes out as utf8.RuneError, one byte at a time
+		if r < 0x80 && (r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_') {
+			b.WriteRune(r)
+		} else {
+			b.WriteByte('?')
+		}
+	}
+	return b.String()
+}
+
+// DisplayTag returns tag when it is a display tag (4 lowercase hex characters), otherwise "".
+func DisplayTag(tag string) string {
+	if displayTag(tag) {
+		return tag
+	}
+	return ""
+}
+
+func displayTag(tag string) bool {
+	if len(tag) != 4 {
+		return false
+	}
+	for _, c := range tag {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
 type HTTPBoard struct {
 	Title   string `json:"title"`
 	Board   uint32 `json:"board"`
