@@ -565,6 +565,10 @@ welcome; [CONTRIBUTING.md](CONTRIBUTING.md) has the ground rules and the tests t
 There is also a Discord server with a forum for re-psn players and hosts: [join it](https://discord.gg/W8fMT78Q7k). It is unofficial fan work and
 not affiliated with Sony. Bug reports still belong in [issues](https://github.com/undecuple/re-psn/issues).
 
+The project also runs a public server, re:psn official, for anyone who wants to play without hosting: see
+[re-psn.undecuple.com](https://re-psn.undecuple.com/) for how to join, its rules and what it logs. It is a test server for now, and
+rooms and scores may be reset. Any other server is run by its own host.
+
 | Document | What is in it |
 |---|---|
 | [docs/client-ui.md](docs/client-ui.md) | Optional browser client, Play/Host/Both, reopen, local trophies/friends, updates and platform evidence |

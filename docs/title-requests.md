@@ -66,7 +66,7 @@ One of:
 - **Add a row** to `server/titles.tsv`, with a test, when the row comes from the game's own files (see the comment at the top of the file).
   `TestTitleTableRows` accepts only IDs of the form `NPWR` plus 5 digits plus `_00` and serials of 4 capital letters plus 5
   digits. Any other ID works without a row and shows as the bare ID.
-- **Say no-peer.** If the title uses no peer traffic, the requester's own server can list its ID in `-no-peer-titles`. No code change. There is no public instance.
+- **Say no-peer.** If the title uses no peer traffic, the requester's own server can list its ID in `-no-peer-titles`. No code change.
 - **Ask for more** when the ID or the source of the ID is missing, or the log is missing for a level above not tested.
 - **Record the level only** when there is no client yet: the answer is what the title needs and its test level, with no row.
 - **Decline** when the title needs something out of scope, or the request holds game material.

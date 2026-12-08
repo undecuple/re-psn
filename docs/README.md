@@ -1,7 +1,8 @@
 # re-psn documentation
 
 An index of the pages in this folder and the READMEs in the other folders, grouped by what you want to do. re-psn has
-no public instance and no account of its own. Players and operators choose which servers to use. The [project README](../README.md) has the overview.
+no account of its own. Players and operators choose which servers to use; the project runs one public server,
+[re:psn official](https://re-psn.undecuple.com/). The [project README](../README.md) has the overview.
 
 ## Play and connect
 

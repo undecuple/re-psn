@@ -16,7 +16,7 @@ everything a title's online mode needs: matchmaking, friends, invites,
 leaderboards, per-player storage.
 
 It is **not** a public PSN replacement:
-- no public instance and no server directory;
+- no central server that every player depends on, and no built-in server directory (a server is listed anywhere only if its host opts in; the project's own public server is one server among any others);
 - the game protocol keeps an unauthenticated name; optional desktop identities and per-host friend accounts
   are separate, explicitly registered services, without a public directory;
 - no live Sony infrastructure, impersonation of Sony's servers, real PSN authentication or real PSN tickets;
