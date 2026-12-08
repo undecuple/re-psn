@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-08
+
+Summary: The desktop app can start your game. Save a program for a game in the Games panel and Play starts it with the server, title and room in its environment (`PSNR_SERVER`, `PSNR_TITLE`, `PSNR_ROOM`), after showing the program and its arguments and asking you to confirm; a link can preselect a room but never start anything. C games read those three values with the new `psnr_env_server`, `psnr_env_title` and `psnr_env_room`. A per-game option allows a program on a shared drive or folder that other users can change, with that risk stated. Also new: custom colours in the app with a contrast warning, an opt-in Prometheus `/metrics` page on the server, and a guide to writing your own runtime adapter. A `games.json` with a program is version 3, which older app builds refuse as unreadable.
+
 - Client: `psnr_env_server`, `psnr_env_title` and `psnr_env_room` read what the desktop app's Play gives a game:
   `PSNR_SERVER` as `host[:port]` (port `PSNR_DEFAULT_PORT`, 36100, when none is given), `PSNR_TITLE` as a title ID such as
   `NPWR00860_00`, and `PSNR_ROOM` as a room number from 1 to 4294967295. Each returns 1 when the variable is set and
