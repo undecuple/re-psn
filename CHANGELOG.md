@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+- Tests: the app tests that start a server or a fake one on a port picked in advance (the host manager tests, the
+  connection check's fake game server, the client conformance tests) try a fresh port, up to a fixed number of times,
+  when the bind is refused or the server cannot bind, and keep the last error. On Windows a port free for TCP can sit in
+  a range reserved for UDP, which had failed these tests at random on the Windows runner.
 - Docs: the README's table of contents, which links every top-level section, now sits near the top, right after the
   project facts, instead of after "Coming soon".
 - App: the join-link panel chooses the game you last started for the link's title ID first, when several saved games

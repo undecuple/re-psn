@@ -66,34 +66,66 @@ func buildServer(dir string) (bin, skip string) {
 // off and returns the address. It retries when another process takes the port first.
 func startServer(t *testing.T, flags ...string) string {
 	t.Helper()
+	return startServerFlags(t, func() []string { return flags })
+}
+
+// startAttempts bounds the server start retries. A port picked by freePort is bound later by the server, so another
+// process can take it in between, or (on Windows) it can fall in an excluded port range by the time the server binds.
+const startAttempts = 16
+
+// startServerFlags is startServer with flags built anew for each try, so a flag that names another port picked in
+// advance (-http, -admin) gets a fresh port too when the server could not bind.
+func startServerFlags(t *testing.T, flags func() []string) string {
+	t.Helper()
 	if serverSkip != "" {
 		t.Skip("server not built: " + serverSkip)
 	}
-	for try := 0; try < 5; try++ {
-		if addr, ok := tryStart(t, freePort(t), flags); ok {
+	for try := 0; try < startAttempts; try++ {
+		if addr, ok := tryStart(t, freePort(t), flags()); ok {
 			return addr
 		}
 	}
-	t.Fatal("server did not start on any of 5 ports")
+	t.Fatalf("server did not start on any of %d ports (each failed try's log is above)", startAttempts)
 	return ""
 }
 
-// freePort finds a loopback port that is free for both TCP and UDP right now.
+// freePort finds a loopback port that is free for both TCP and UDP right now. It alternates which protocol picks the
+// port: Windows reserves port ranges per protocol, so a port handed out for one can be refused for the other.
 func freePort(t *testing.T) string {
 	t.Helper()
-	for {
-		ln, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
-		addr := ln.Addr().String()
-		pc, err := net.ListenPacket("udp", addr)
-		ln.Close()
-		if err == nil {
+	var last error
+	for attempt := 0; attempt < 64; attempt++ {
+		if attempt%2 == 0 {
+			ln, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			addr := ln.Addr().String()
+			pc, err := net.ListenPacket("udp", addr)
+			ln.Close()
+			if err != nil {
+				last = err
+				continue
+			}
 			pc.Close()
 			return addr
 		}
+		pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		addr := pc.LocalAddr().String()
+		ln, err := net.Listen("tcp", addr)
+		pc.Close()
+		if err != nil {
+			last = err
+			continue
+		}
+		ln.Close()
+		return addr
 	}
+	t.Fatalf("could not find a free TCP/UDP port in 64 tries; last error: %v", last)
+	return ""
 }
 
 func tryStart(t *testing.T, addr string, flags []string) (string, bool) {
@@ -110,6 +142,14 @@ func tryStart(t *testing.T, addr string, flags []string) (string, bool) {
 	for time.Now().Before(deadline) {
 		if nc, err := net.DialTimeout("tcp", addr, time.Second); err == nil {
 			nc.Close()
+			// The game port answers before the server has bound every other port it was given (-http, -admin), and a
+			// failed bind there ends the server at once: wait a moment for that, so the try counts as failed.
+			select {
+			case <-exited:
+				t.Logf("server on %s exited after the game port answered:\n%s", addr, log.String())
+				return "", false
+			case <-time.After(250 * time.Millisecond):
+			}
 			t.Cleanup(func() {
 				cmd.Process.Kill()
 				<-exited

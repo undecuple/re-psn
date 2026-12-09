@@ -1,7 +1,6 @@
 package client
 
 import (
-	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -73,18 +72,14 @@ func writeSecret(t *testing.T, dir, name, content string) string {
 // TestConformanceNotice: against the real server, a client that asks with WantNotice gets a notice sent from the
 // admin API, and a client that asks later gets it before the CAPS reply; one that does not ask gets nothing.
 func TestConformanceNotice(t *testing.T) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	adminAddr := ln.Addr().String()
-	ln.Close()
 	dir := t.TempDir()
 	const read, write = "rEad-0123456789-abcdefghijKLMNOP", "wRite-9876543210-zyxwvutsrqPONML"
-	addr := startServer(t, "-admin", adminAddr,
-		"-admin-read-token-file", writeSecret(t, dir, "read", read),
-		"-admin-write-token-file", writeSecret(t, dir, "write", write),
-		"-admin-ban-file", writeSecret(t, dir, "bans", ""))
+	readFile, writeFile, banFile := writeSecret(t, dir, "read", read), writeSecret(t, dir, "write", write), writeSecret(t, dir, "bans", "")
+	var adminAddr string
+	addr := startServerFlags(t, func() []string {
+		adminAddr = freePort(t)
+		return []string{"-admin", adminAddr, "-admin-read-token-file", readFile, "-admin-write-token-file", writeFile, "-admin-ban-file", banFile}
+	})
 	ctx := testCtx(t)
 
 	asked, _ := hello(t, addr, "alice", 0)
