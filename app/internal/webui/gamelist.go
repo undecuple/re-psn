@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"reflect"
 	"sync"
 
 	"github.com/undecuple/re-psn/app/internal/games"
@@ -20,39 +21,69 @@ type GameRow struct {
 }
 
 // GameList is the games part of the app state. Error is set when games.json is unreadable: the list is then empty and
-// read-only, and the file is left as it is.
+// read-only, and the file is left as it is. LastUsed maps a title ID to the game the player last started for it with Play,
+// only while that game is still in the list with that title and a program; the join-link panel chooses it first.
 type GameList struct {
-	Entries []GameRow `json:"entries"`
-	Error   string    `json:"error"`
-	Max     int       `json:"max"`
+	Entries  []GameRow         `json:"entries"`
+	Error    string            `json:"error"`
+	Max      int               `json:"max"`
+	LastUsed map[string]string `json:"last_used"`
 }
 
-// gameStore holds the list. Its mutex is separate from Server.mu so a slow save never blocks the state snapshot.
+// gameStore holds the list. Its mutex is separate from Server.mu so a slow save never blocks the state snapshot. last is
+// the game last started per title (games.LastFileName): only a hint, so an unreadable file counts as empty and is replaced
+// at the next Play.
 type gameStore struct {
-	mu   sync.Mutex
-	path string
-	list *games.List
-	err  error
+	mu       sync.Mutex
+	path     string
+	list     *games.List
+	err      error
+	lastPath string
+	last     games.LastUsed
 }
 
 func newGameStore(configPath string) *gameStore {
-	st := &gameStore{path: games.PathFor(configPath)}
+	st := &gameStore{path: games.PathFor(configPath), lastPath: games.LastPathFor(configPath)}
 	st.list, st.err = games.Load(st.path)
 	if st.list == nil {
 		st.list = &games.List{}
 	}
+	if st.last, _ = games.LoadLastUsed(st.lastPath); st.last == nil {
+		st.last = games.LastUsed{}
+	}
 	return st
+}
+
+// remember records name as the game last started for title. It is called only after Play started that game, and a
+// failure to save is not reported: Play has already done what was asked, and the hint only picks a default.
+func (st *gameStore) remember(title, name string) {
+	if title == "" {
+		return
+	}
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if st.err != nil {
+		return
+	}
+	next := st.last.Record(st.list, title, name)
+	if reflect.DeepEqual(next, st.last) {
+		return
+	}
+	if err := games.SaveLastUsed(st.lastPath, next); err == nil {
+		st.last = next
+	}
 }
 
 // view lists the games with the names of their saved servers, looked up in saved.
 func (st *gameStore) view(saved *serverStore) GameList {
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	out := GameList{Entries: []GameRow{}, Max: games.MaxEntries}
+	out := GameList{Entries: []GameRow{}, Max: games.MaxEntries, LastUsed: map[string]string{}}
 	if st.err != nil {
 		out.Error = "Games could not be read; the file was left unchanged"
 		return out
 	}
+	out.LastUsed = st.last.Current(st.list)
 	for _, e := range st.list.Entries {
 		row := GameRow{Entry: e}
 		if e.Program != "" {
@@ -345,6 +376,7 @@ func (s *Server) playGame(w http.ResponseWriter, r *http.Request) error {
 	if err := s.start(launch.Command{Program: real, Args: g.Args, Env: env}); err != nil {
 		return errors.New(sentence(err.Error()))
 	}
+	s.games.remember(g.TitleID, g.Name)
 	writeJSON(w, s.state())
 	return nil
 }

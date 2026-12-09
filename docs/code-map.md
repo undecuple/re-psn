@@ -104,7 +104,7 @@ sits behind one mutex (`Server.mu`, `server/server.go:80`); the score store has 
 | Owned server child | `app/internal/host/host.go` (`Manager.Start` runs the sibling `re-psn-host` with fixed hardening flags) |
 | Single instance | `app/internal/appinstance/instance.go` (`Acquire`, `Reopen`, `ReopenWith`) |
 | Add-server and join links | `app/internal/addlink/addlink.go` (`Parse`, `Check`, `Action`) and `join.go` (`ParseJoin`, `CheckJoin`); `open-url` in `app/cmd/re-psn-app/main.go`; `--add-link` and `--join-link` in `ui.go`; `OfferAdd`, `OfferJoin` and the `/api/open` offer in `app/internal/webui/server.go`; `addOfferFields`, `applyAddOffer`, `joinOfferFields` and `applyJoinOffer` in `app.js` |
-| Settings, server list | `app/internal/config/` (`re-psn.ini`), `app/internal/servers/` (`servers.json`), `app/internal/games/` (`games.json`) |
+| Settings, server list | `app/internal/config/` (`re-psn.ini`), `app/internal/servers/` (`servers.json`), `app/internal/games/` (`games.json`, `games-last.json`) |
 | Browser fallback | `app/internal/desktop/browser.go` (`OpenBrowser`) |
 | Framework | `app/framework/`: `store.go` (profiles, trophies), `broker.go` (loopback `RPT1` broker), `archive.go` (encrypted export), `social_client.go` and `social.go` (HTTPS mutual-TLS friends) |
 | Native window | `app/shell/` (Rust, Tauri 2; `src/main.rs`); shipped as `re-psn-window` per `scripts/release-build.sh`, with `THIRD-PARTY-WINDOW.txt` written by `tools/third_party.py` (tested by `tools/test_third_party.py`); the Go programs' licence texts, `THIRD-PARTY-GO.txt`, come from `tools/third_party_go.py` (tested by `tools/test_third_party_go.py`) |

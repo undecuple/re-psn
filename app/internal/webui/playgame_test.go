@@ -565,3 +565,72 @@ func TestGameProgramAllowShared(t *testing.T) {
 	forged["program_confirmed"] = map[string]any{"path": prog}
 	callUI(t, f, f.token, "/api/games/add", forged, 400)
 }
+
+// Play remembers, per title, the game it last started, beside games.json and across restarts. Asking to confirm a program
+// records nothing; a removed or renamed game, or an unreadable file, falls back to no record.
+func TestGamePlayRemembersTheLastGamePerTitle(t *testing.T) {
+	f, rec := playFixture(t)
+	first, second := makeProgram(t, "first"), makeProgram(t, "second")
+	callUI(t, f, f.token, "/api/games/add", gameBody("First", first, nil), 200)
+	callUI(t, f, f.token, "/api/games/add", gameBody("Second", second, nil), 200)
+	lastPath := games.LastPathFor(f.server.opts.ConfigPath)
+	if got := gameState(t, f).LastUsed; got == nil || len(got) != 0 {
+		t.Fatalf("last used before any Play: %v", got)
+	}
+
+	a := pressPlay(t, f, rowPlay(t, f, "Second", second), 200)
+	if a.Confirm == "" || len(gameState(t, f).LastUsed) != 0 {
+		t.Fatal("a Play that only asked to confirm was remembered")
+	}
+	if _, err := os.Stat(lastPath); !os.IsNotExist(err) {
+		t.Fatalf("the last-used file was written before a start: %v", err)
+	}
+	ok := rowPlay(t, f, "Second", second)
+	ok["confirm"] = a.Confirm
+	pressPlay(t, f, ok, 200)
+	if rec.count() != 1 || gameState(t, f).LastUsed["NPWR00860_00"] != "Second" {
+		t.Fatalf("after starting Second: %d starts, %v", rec.count(), gameState(t, f).LastUsed)
+	}
+	if runtime.GOOS != "windows" {
+		if fi, err := os.Stat(lastPath); err != nil || fi.Mode().Perm() != 0o600 {
+			t.Fatalf("last-used file: %v %v", fi, err)
+		}
+	}
+	// Kept across a restart of the app.
+	if got := newGameStore(f.server.opts.ConfigPath).view(f.server.servers).LastUsed; got["NPWR00860_00"] != "Second" {
+		t.Fatalf("after a restart: %v", got)
+	}
+	// Remembering never confirms: First still asks before it starts.
+	if got := pressPlay(t, f, rowPlay(t, f, "First", first), 200); got.Confirm == "" || rec.count() != 1 {
+		t.Fatalf("First started without its confirmation: %+v", got)
+	}
+	// Renaming the remembered game drops the record.
+	edit := gameBody("Renamed", second, nil)
+	edit["replace"] = "Second"
+	callUI(t, f, f.token, "/api/games/add", edit, 200)
+	if got := gameState(t, f).LastUsed; len(got) != 0 {
+		t.Fatalf("a renamed game is still last used: %v", got)
+	}
+	// An unreadable file counts as no record and is replaced at the next start.
+	if err := os.WriteFile(lastPath, []byte("not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := newGameStore(f.server.opts.ConfigPath).view(f.server.servers); len(got.LastUsed) != 0 || got.Error != "" || len(got.Entries) != 2 {
+		t.Fatalf("an unreadable last-used file: %+v", got)
+	}
+	f.server.games.mu.Lock()
+	f.server.games.last = games.LastUsed{} // as a restart with that file leaves it
+	f.server.games.mu.Unlock()
+	pressPlay(t, f, rowPlay(t, f, "Renamed", second), 200) // confirmed before the rename: same program and arguments
+	if rec.count() != 2 || gameState(t, f).LastUsed["NPWR00860_00"] != "Renamed" {
+		t.Fatalf("after starting Renamed: %d starts, %v", rec.count(), gameState(t, f).LastUsed)
+	}
+	if u, err := games.LoadLastUsed(lastPath); err != nil || u["NPWR00860_00"] != "Renamed" {
+		t.Fatalf("the unreadable file was not replaced: %v %v", u, err)
+	}
+	// Removing it falls back to no record.
+	callUI(t, f, f.token, "/api/games/remove", map[string]string{"name": "Renamed"}, 200)
+	if got := gameState(t, f).LastUsed; len(got) != 0 {
+		t.Fatalf("a removed game is still last used: %v", got)
+	}
+}

@@ -110,6 +110,14 @@
   const playRoom = r => typeof r === 'string' && /^[1-9][0-9]{0,9}$/.test(r) && Number(r) <= 4294967295;
   // The saved games Play can start for a join link: those with the link's title ID and a program.
   function joinPlayGames(fields, games) { return (games || []).filter(g => g && g.title_id === fields.title && typeof g.program === 'string' && g.program !== ''); }
+  // Which of choices (joinPlayGames, at least one) the join panel's list shows chosen: the one the person chose there
+  // already, else the game last started with Play for the link's title (lastUsed is the state's last_used, title to name),
+  // else the first. It only chooses; Play still has to be pressed and the program confirmed as before.
+  function joinPlayChoice(choices, chosen, lastUsed, title) {
+    const has = n => typeof n === 'string' && n !== '' && choices.some(g => g.name === n);
+    const last = lastUsed && typeof lastUsed === 'object' && Object.prototype.hasOwnProperty.call(lastUsed, title) ? lastUsed[title] : '';
+    return has(chosen) ? chosen : has(last) ? last : choices[0].name;
+  }
   // Why Play cannot start a game for a join link, or '' when it can. saved is the saved server with the link's address.
   function joinPlayProblem(fields, saved) {
     if (!saved) return 'Play uses a link\'s server only once you saved it: press Fill in Add server, then Add server.';
@@ -483,7 +491,7 @@
   }
   // Home's Check never reads the Play page's unsaved boxes: with unsaved or invalid edits it sends the person to Play instead.
   const homeCheckGate = (dirty, valid) => dirty || !valid ? 'go-play' : 'check';
-  const exported = {homeCheckGate, noticeLine, filterRooms, buildWords, displayName, memberLabels, nowPlaying, nowPlayingWords, nowPlayingLine, copyAddressNote, copyAddressLabel, statusWord, hostWord, statusTone, pingWord, pingTone, gameLine, MAX_ARCHIVE, SESSION_KEY, personal, hosting, ageWords, historyLine, historySpark, historySparkLabel, historyAge, historyClearWords, setupSteps, roomsNote, failureHints, copyText, lanPortFrom, lanRows, lanNote, inviteKind, inviteLoopbackOnly, inviteWanted, statusUptime, statusSummary, statusRows, statusKey, readGuard, clean, fragmentToken, takeToken, openSession, catalogBody, base64, clientAddress, localBind, selectedRelay, responseBytes, makeAPI, serverFormBody, doctorWord, doctorSteps, doctorNote, addOfferFields, addOfferNote, addOfferElsewhere, LINK_REFUSED, joinOfferFields, joinOfferNote, joinLaunchNote, joinOfferElsewhere, linkedRoomWords, linkedRoomPendingWords, linkedRoomState, doctorGate, COLOUR_SLOTS, COLOUR_DERIVED, validColour, contrast, colourSet, colourWarnings, mixColour, colourVars, exportColours, importColours, joinPlayGames, joinPlayProblem, joinPlayWait, playConfirmText, ALLOW_SHARED_OPTION, playStarts, playBody, playTitle, playRoom, gameFormBody};
+  const exported = {homeCheckGate, noticeLine, filterRooms, buildWords, displayName, memberLabels, nowPlaying, nowPlayingWords, nowPlayingLine, copyAddressNote, copyAddressLabel, statusWord, hostWord, statusTone, pingWord, pingTone, gameLine, MAX_ARCHIVE, SESSION_KEY, personal, hosting, ageWords, historyLine, historySpark, historySparkLabel, historyAge, historyClearWords, setupSteps, roomsNote, failureHints, copyText, lanPortFrom, lanRows, lanNote, inviteKind, inviteLoopbackOnly, inviteWanted, statusUptime, statusSummary, statusRows, statusKey, readGuard, clean, fragmentToken, takeToken, openSession, catalogBody, base64, clientAddress, localBind, selectedRelay, responseBytes, makeAPI, serverFormBody, doctorWord, doctorSteps, doctorNote, addOfferFields, addOfferNote, addOfferElsewhere, LINK_REFUSED, joinOfferFields, joinOfferNote, joinLaunchNote, joinOfferElsewhere, linkedRoomWords, linkedRoomPendingWords, linkedRoomState, doctorGate, COLOUR_SLOTS, COLOUR_DERIVED, validColour, contrast, colourSet, colourWarnings, mixColour, colourVars, exportColours, importColours, joinPlayGames, joinPlayChoice, joinPlayProblem, joinPlayWait, playConfirmText, ALLOW_SHARED_OPTION, playStarts, playBody, playTitle, playRoom, gameFormBody};
   if (typeof module !== 'undefined' && module.exports) module.exports = exported;
   if (typeof document === 'undefined') return;
 
@@ -1198,7 +1206,8 @@
     text('games-line-note', line ? '' : 'This server address has characters the app will not put in a command line. Set the address in your game yourself.'); message('Play target is now ' + e.name + (e.player_name ? ' with online ID ' + e.player_name : '') + '. Nothing was contacted. Press Save & check server when you are ready.'); return next;
   }
   // The Play part of the join-link panel: shown when a saved game has the link's title ID and a program. Several such
-  // games: the person chooses one. It states in full what Play starts, or why it cannot.
+  // games: the person chooses one, and the one last started for this title is chosen first. It states in full what Play
+  // starts, or why it cannot.
   function renderJoinPlay() {
     const choices = joinOffer ? joinPlayGames(joinOffer, savedGames().entries) : [];
     show('play-join-start', choices.length > 0); if (!choices.length) return;
@@ -1207,7 +1216,7 @@
       const fragment = document.createDocumentFragment();
       for (const g of choices) { const option = node('option', g.name); option.value = g.name; fragment.append(option); }
       select.replaceChildren(fragment); select.dataset.key = key;
-      select.value = choices.some(g => g.name === chosen) ? chosen : choices[0].name;
+      select.value = joinPlayChoice(choices, chosen, savedGames().last_used, joinOffer.title);
     }
     const game = choices.find(g => g.name === select.value) || choices[0], problem = joinPlayProblem(joinOffer, joinSaved(joinOffer));
     text('play-join-starts', problem || playStarts(game, joinOffer)); show('play-join-play', !problem);

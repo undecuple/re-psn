@@ -599,13 +599,19 @@ func Save(path string, l *List) error {
 	if len(b) > MaxFileBytes {
 		return fmt.Errorf("the game list is larger than %d KiB", MaxFileBytes>>10)
 	}
+	return writeFile(path, b, "game list")
+}
+
+// writeFile replaces the file at path with b atomically: a temporary file in the same folder, mode 0600, then a rename
+// over the old file. It creates the folder (0700). what names the file in errors.
+func writeFile(path string, b []byte, what string) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return fmt.Errorf("game list: %w", err)
+		return fmt.Errorf("%s: %w", what, err)
 	}
-	tmp, err := os.CreateTemp(dir, "."+FileName+".*")
+	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+".*")
 	if err != nil {
-		return fmt.Errorf("game list: %w", err)
+		return fmt.Errorf("%s: %w", what, err)
 	}
 	defer os.Remove(tmp.Name()) // fails harmlessly after the rename
 	err = tmp.Chmod(0o600)
@@ -619,10 +625,10 @@ func Save(path string, l *List) error {
 		err = cerr
 	}
 	if err != nil {
-		return fmt.Errorf("game list %s: %w", tmp.Name(), err)
+		return fmt.Errorf("%s %s: %w", what, tmp.Name(), err)
 	}
 	if err := os.Rename(tmp.Name(), path); err != nil {
-		return fmt.Errorf("game list: %w", err)
+		return fmt.Errorf("%s: %w", what, err)
 	}
 	// Make the rename itself durable. Some systems cannot sync a folder; the file is already in place, so that is not an error.
 	if d, err := os.Open(dir); err == nil {
