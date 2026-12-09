@@ -3,8 +3,8 @@ package main
 // /metrics: the aggregate part of /api/stats in the Prometheus text exposition format (version 0.0.4), written by hand
 // so the server keeps no dependency. It is off unless -metrics is set, and served on the -http listener behind the same
 // token as /api/stats. Every value is read into the shared status snapshot, so a value that /api/stats also reports is the
-// same in a scrape and /api/stats in the same second; open connections and relay streams are read there too but are not
-// in the JSON. Labels take values from the fixed lists below only: no name, address, room, title, code or token is ever a label.
+// same in a scrape and /api/stats in the same second; open connections, relay streams and the counters in metricsCounts are
+// read there too but are not in the JSON. Labels take values from the fixed lists below only: no name, address, room, title, code or token is ever a label.
 
 import (
 	"bytes"
@@ -17,9 +17,11 @@ const metricsContentType = "text/plain; version=0.0.4; charset=utf-8"
 // The label values /metrics may use, by label name. TestMetricsLabelsFromFixedLists checks every label against them.
 var (
 	metricsRoomVisibility = []string{"public", "invite_only"}
-	metricsTCPReasons     = []string{"max_conns", "max_conns_per_addr", "max_req_rate"}
 	metricsUDPReasons     = []string{"rate_limit", "source_capacity", "malformed", "unauthorized", "source_mismatch",
 		"relay_disabled", "write_error", "discover_refused", "relay_no_pass", "relay_rate"}
+	// The first three are tcp_refusals in /api/stats; the rest are counted for /metrics only (metricsCounts).
+	metricsTCPReasons = []string{"max_conns", "max_conns_per_addr", "max_req_rate",
+		"banned", "proxy_header", "pass_max_unauth_conns", "pass_max_unauth_per_addr", "sign_in_timeout"}
 )
 
 // metricsLabelValues maps each label name /metrics uses to the values it may take.
@@ -74,18 +76,21 @@ func metricsText(st statsJSON) []byte {
 	m.one("re_psn_relay_streams", "gauge", "Relay streams from their offer to the end of their splice.", count(st.relayStreams))
 
 	m.one("re_psn_connections_accepted_total", "counter", "TCP connections accepted on the game port since start (connections_total in /api/stats).", st.Connections)
-	m.family("re_psn_tcp_refusals_total", "counter", "TCP connections refused by -max-conns or -max-conns-per-addr, or closed by -max-req-rate, since start (tcp_refusals in /api/stats). Refusals of connections not signed in, banned addresses and missing PROXY headers are not counted.")
-	r := st.TCPRefusals
-	for i, v := range []uint64{r.Conns, r.ConnsPerAddr, r.ReqRate} {
+	m.family("re_psn_tcp_refusals_total", "counter", "TCP connections refused or closed since start, by reason: -max-conns, -max-conns-per-addr and -max-req-rate (tcp_refusals in /api/stats); a banned address (banned), no valid PROXY header from a trusted proxy (proxy_header), -pass-max-unauth-conns and -pass-max-unauth-per-addr, and no sign-in within the sign-in time under -require-pass connect (sign_in_timeout).")
+	r, x := st.TCPRefusals, st.extra
+	for i, v := range []uint64{r.Conns, r.ConnsPerAddr, r.ReqRate, x.refusedBanned, x.refusedProxy, x.refusedUnauth, x.refusedUnauthAddr, x.signInTimeouts} {
 		m.sample("re_psn_tcp_refusals_total", `reason="`+metricsTCPReasons[i]+`"`, v)
 	}
+	m.one("re_psn_requests_refused_before_sign_in_total", "counter", "Requests refused with a pass error since start because their connection had not signed in yet under -require-pass connect; the connection stays open.", x.preAuthRefused)
 	m.family("re_psn_udp_drops_total", "counter", "UDP datagrams dropped since start, and replies that failed (udp_drops in /api/stats): probes and relay packets, refused LAN DISCOVER requests (discover_refused), and probe replies, DISCOVER replies or relay forwards whose write failed (write_error).")
 	d := st.UDPDrops
 	for i, v := range []uint64{d.RateLimit, d.SourceCapacity, d.Malformed, d.Unauthorized, d.SourceMismatch,
 		d.RelayDisabled, d.WriteError, d.DiscoverRefused, d.RelayNoPass, d.RelayRate} {
 		m.sample("re_psn_udp_drops_total", `reason="`+metricsUDPReasons[i]+`"`, v)
 	}
+	m.one("re_psn_udp_probes_accepted_total", "counter", "UDP probes the server accepted since start, recording the player's UDP endpoint; a reply whose write then failed is also counted as write_error in re_psn_udp_drops_total.", x.udpProbesAccepted)
 	m.one("re_psn_relay_bytes_total", "counter", "Payload bytes the relay carried since start, streams and datagrams (relay_bytes in /api/stats).", st.RelayBytes)
+	m.one("re_psn_relay_datagrams_total", "counter", "Datagrams the relay forwarded since start; their payload is counted in re_psn_relay_bytes_total.", x.relayedDatagrams)
 	m.one("re_psn_relay_throttled_bytes_total", "counter", "Relay stream bytes a rate cap held back before passing them on (relay_throttled_bytes in /api/stats).", st.RelayThrottledBytes)
 	m.one("re_psn_relay_dropped_bytes_total", "counter", "Relayed datagram payload bytes a rate cap dropped (relay_dropped_bytes in /api/stats).", st.RelayDroppedBytes)
 	return m.b.Bytes()

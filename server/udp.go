@@ -133,6 +133,7 @@ func (s *Server) serveUDP(pc net.PacketConn, now func() time.Time) error {
 			s.udpDrops.unauthorized.Add(1)
 			continue
 		}
+		s.udpProbesAccepted.Add(1)
 		s.log.Debug("P2P socket seen", "client", id, "addr", ua.String(), "local", ipString(local))
 
 		reply := append([]byte(udpMagic), udpProbeReply)

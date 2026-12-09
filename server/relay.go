@@ -495,4 +495,5 @@ func (s *Server) relayUDP(pc net.PacketConn, pkt []byte, sender *net.UDPAddr) {
 		return
 	}
 	atomic.AddUint64(&s.relayed, uint64(len(pkt)-17))
+	s.relayedDatagrams.Add(1)
 }

@@ -138,6 +138,16 @@ type Server struct {
 	refusedConns   uint64 // connections refused for too many from one address (atomic)
 	refusedTotal   uint64 // connections refused because -max-conns were open (atomic)
 	refusedReqRate uint64 // connections closed for sending requests too fast (atomic)
+
+	// Counted for /metrics only (metrics.go), not in /api/stats.
+	refusedBanned     atomic.Uint64 // connections closed at accept because their address is banned
+	refusedProxy      atomic.Uint64 // connections closed for no valid PROXY header from a trusted proxy (-proxy-protocol)
+	refusedUnauth     atomic.Uint64 // connections refused because -pass-max-unauth-conns were not signed in yet
+	refusedUnauthAddr atomic.Uint64 // connections refused because -pass-max-unauth-per-addr from one address were not signed in yet
+	signInTimeouts    atomic.Uint64 // connections closed for not signing in within the sign-in time (-require-pass connect)
+	preAuthRefused    atomic.Uint64 // requests refused because the connection had not signed in yet (-require-pass connect)
+	udpProbesAccepted atomic.Uint64 // UDP probes accepted: the player's UDP endpoint was recorded
+	relayedDatagrams  atomic.Uint64 // datagrams the relay forwarded
 }
 
 type client struct {
@@ -290,6 +300,7 @@ func (s *Server) admit(conn *ownedConn) {
 		a, ok, err := readProxyHeader(conn)
 		if err != nil {
 			// a trusted peer that sends none is a misconfigured proxy: close, never fall back to its address
+			s.refusedProxy.Add(1)
 			s.limitedWarn("connection refused", "no valid PROXY header from a trusted proxy", "addr", peer.String())
 			conn.Close()
 			return
@@ -303,6 +314,7 @@ func (s *Server) admit(conn *ownedConn) {
 	s.mu.Lock()
 	if s.moderation.banned(addressBan(real), time.Now().Unix()) {
 		s.mu.Unlock()
+		s.refusedBanned.Add(1)
 		s.limitedWarn("connection refused", "banned", "kind", "address", "id", subTag("address:"+addressBan(real).value))
 		conn.Close()
 		return
@@ -321,8 +333,14 @@ func (s *Server) admit(conn *ownedConn) {
 		conn.Close()
 		return
 	}
-	if s.requireConnectPass && ((s.maxUnauthPerAddr > 0 && s.unauthByAddr[limitKey] >= s.maxUnauthPerAddr) || (s.maxUnauth > 0 && s.unauthConns >= s.maxUnauth)) {
+	unauthPerAddr := s.requireConnectPass && s.maxUnauthPerAddr > 0 && s.unauthByAddr[limitKey] >= s.maxUnauthPerAddr
+	if unauthPerAddr || (s.requireConnectPass && s.maxUnauth > 0 && s.unauthConns >= s.maxUnauth) {
 		s.mu.Unlock()
+		if unauthPerAddr {
+			s.refusedUnauthAddr.Add(1)
+		} else {
+			s.refusedUnauth.Add(1)
+		}
 		s.limitedWarn("connection refused", "too many connections not signed in", "addr", host)
 		conn.Close()
 		return
@@ -489,7 +507,8 @@ func (s *Server) run(c *client) {
 			case errors.Is(err, errFrameTooLong):
 				s.limitedWarn("connection closed", "frame too long before sign-in", "client", c.id, "limit", limit)
 			case why != "" && errors.As(err, &ne) && ne.Timeout():
-				if c.unauth {
+				if c.unauth { // why is "no sign-in in time": a connection not signed in has no pass to expire
+					s.signInTimeouts.Add(1)
 					s.limitedWarn("connection closed", why, "client", c.id)
 				} else {
 					s.log.Warn("connection closed", "client", c.id, "online_id", c.onlineID, "reason", why)
@@ -582,6 +601,7 @@ func (s *Server) handle(c *client, t byte, p []byte) {
 			s.mu.Unlock()
 			return
 		default: // every other type, defined or not, so a probe cannot tell them apart
+			s.preAuthRefused.Add(1)
 			s.log.Debug("request before sign-in", "client", c.id, "type", t)
 			c.send(msgError, errReply(req, errPass))
 			return

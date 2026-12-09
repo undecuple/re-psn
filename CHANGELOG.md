@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+- Server: `/metrics` counts more, all aggregate and not in `/api/stats`. `re_psn_tcp_refusals_total` has five new reasons:
+  `banned` (a banned address, closed at accept), `proxy_header` (no valid PROXY header from a trusted proxy),
+  `pass_max_unauth_conns`, `pass_max_unauth_per_addr` and `sign_in_timeout` (`-require-pass connect`). New counters:
+  `re_psn_requests_refused_before_sign_in_total`, `re_psn_udp_probes_accepted_total` and `re_psn_relay_datagrams_total`.
+  No new label names; see docs/api.md#metrics.
 - Tests: the app tests that start a server or a fake one on a port picked in advance (the host manager tests, the
   connection check's fake game server, the client conformance tests) try a fresh port, up to a fixed number of times,
   when the bind is refused or the server cannot bind, and keep the last error. On Windows a port free for TCP can sit in
