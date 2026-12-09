@@ -122,13 +122,53 @@ func freeGameAddress(t *testing.T) string {
 	t.Fatalf("could not reserve a free TCP/UDP game address in 64 tries; last error: %v", last)
 	return ""
 }
+
+// errBindPorts is the error Start returns when the child server exits before it is ready, which is what it does when it
+// cannot bind its game or status ports.
+const errBindPorts = "server could not bind its game/status ports"
+
+// startAttempts bounds the retries of a start whose child could not bind its ports. Between picking a port and the child
+// binding it, another process can take it, or (on Windows) the port can sit in an excluded range; Start also picks its
+// own status port the same way, so even a game address that was just released can meet a refused status port.
+const startAttempts = 16
+
+// startManager starts m on address, the same address on every try (a restart on the port the test just released). It
+// retries only on the bind error, which a status port taken in the meantime causes; any other error fails at once.
 func startManager(t *testing.T, m *Manager, address string, relay bool) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-	defer cancel()
-	if err := m.Start(ctx, address, relay); err != nil {
-		t.Fatal(err)
+	var last error
+	for attempt := 0; attempt < startAttempts; attempt++ {
+		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		last = m.Start(ctx, address, relay)
+		cancel()
+		if last == nil {
+			return
+		}
+		if last.Error() != errBindPorts {
+			t.Fatal(last)
+		}
 	}
+	t.Fatalf("manager did not start on %s in %d tries; last error: %v", address, startAttempts, last)
+}
+
+// startManagerFresh starts m on a fresh free game address and returns it, picking a new address after each bind error.
+func startManagerFresh(t *testing.T, m *Manager, relay bool) string {
+	t.Helper()
+	var last error
+	for attempt := 0; attempt < startAttempts; attempt++ {
+		address := freeGameAddress(t)
+		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		last = m.Start(ctx, address, relay)
+		cancel()
+		if last == nil {
+			return address
+		}
+		if last.Error() != errBindPorts {
+			t.Fatal(last)
+		}
+	}
+	t.Fatalf("manager did not start on a fresh address in %d tries; last error: %v", startAttempts, last)
+	return ""
 }
 func hello(t *testing.T, address string) client.HelloAck {
 	t.Helper()
@@ -209,9 +249,8 @@ func TestManagerRealLifecycleAuthenticatedStatusAndRestart(t *testing.T) {
 	if v := m.View(); !v.Available || v.Running {
 		t.Fatal(v)
 	}
-	address := freeGameAddress(t)
 	before := time.Now().UnixMilli()
-	startManager(t, m, address, false)
+	address := startManagerFresh(t, m, false)
 	v := m.View()
 	if !v.Running || v.Address != address || v.StartedAt < before {
 		t.Fatal("false readiness", v)
@@ -287,10 +326,8 @@ func TestManagerStopsOnlyItsOwnedServer(t *testing.T) {
 	owned, other := New(binary), New(binary)
 	defer owned.Close()
 	defer other.Close()
-	one := freeGameAddress(t)
-	startManager(t, owned, one, false)
-	two := freeGameAddress(t)
-	startManager(t, other, two, false)
+	one := startManagerFresh(t, owned, false)
+	two := startManagerFresh(t, other, false)
 	hello(t, one)
 	hello(t, two)
 	if err := owned.Stop(context.Background()); err != nil {
@@ -306,10 +343,9 @@ func TestManagerStopsOnlyItsOwnedServer(t *testing.T) {
 func TestManagerOccupiedPortsFailWithoutReplacingOwners(t *testing.T) {
 	binary := realServer(t)
 	t.Run("TCP", func(t *testing.T) {
-		address := freeGameAddress(t)
 		original := New(binary)
 		defer original.Close()
-		startManager(t, original, address, false)
+		address := startManagerFresh(t, original, false)
 		m := New(binary)
 		defer m.Close()
 		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
@@ -323,14 +359,21 @@ func TestManagerOccupiedPortsFailWithoutReplacingOwners(t *testing.T) {
 		hello(t, address)
 	})
 	t.Run("UDP", func(t *testing.T) {
-		address := freeGameAddress(t)
-		a, err := net.ResolveUDPAddr("udp4", address)
-		if err != nil {
-			t.Fatal(err)
+		// The test's own UDP owner binds a port picked earlier, so it can meet the same refusal; it takes a fresh one.
+		var address string
+		var a *net.UDPAddr
+		var listener *net.UDPConn
+		var last error
+		for attempt := 0; attempt < startAttempts && listener == nil; attempt++ {
+			address = freeGameAddress(t)
+			var err error
+			if a, err = net.ResolveUDPAddr("udp4", address); err != nil {
+				t.Fatal(err)
+			}
+			listener, last = net.ListenUDP("udp4", a)
 		}
-		listener, err := net.ListenUDP("udp4", a)
-		if err != nil {
-			t.Fatal(err)
+		if listener == nil {
+			t.Fatalf("could not hold a UDP port in %d tries; last error: %v", startAttempts, last)
 		}
 		defer listener.Close()
 		m := New(binary)
@@ -377,8 +420,7 @@ func TestManagerUnexpectedExitIsNotAnIntentionalStop(t *testing.T) {
 	}
 	m := New(copyPath)
 	defer m.Close()
-	address := freeGameAddress(t)
-	startManager(t, m, address, false)
+	address := startManagerFresh(t, m, false)
 	_, tokenPath := m.StatusSource()
 	m.mu.Lock()
 	process, done := m.cmd.Process, m.done

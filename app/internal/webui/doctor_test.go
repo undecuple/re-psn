@@ -7,7 +7,6 @@ import (
 	"io"
 	"net"
 	"net/netip"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -349,17 +348,60 @@ func (f *fakeServer) titles() []string {
 	return append([]string(nil), f.comms...)
 }
 
+// listenTCPAndUDP listens on TCP at 127.0.0.1 and, when udp is true, on UDP at the same port number. Windows can refuse
+// the second bind when the port falls in an excluded port range of the other protocol (Hyper-V, WinNAT), so it tries
+// fresh ports, alternating which protocol picks the port, and fails with the last error only after 64 tries.
+func listenTCPAndUDP(t *testing.T, udp bool) (net.Listener, *net.UDPConn) {
+	t.Helper()
+	loopback := net.IPv4(127, 0, 0, 1)
+	if !udp {
+		ln, err := net.Listen("tcp4", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ln, nil
+	}
+	var last error
+	for attempt := 0; attempt < 64; attempt++ {
+		if attempt%2 == 0 {
+			ln, err := net.Listen("tcp4", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			pc, err := net.ListenUDP("udp4", &net.UDPAddr{IP: loopback, Port: ln.Addr().(*net.TCPAddr).Port})
+			if err != nil {
+				ln.Close()
+				last = err
+				continue
+			}
+			return ln, pc
+		}
+		pc, err := net.ListenUDP("udp4", &net.UDPAddr{IP: loopback})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ln, err := net.Listen("tcp4", pc.LocalAddr().String())
+		if err != nil {
+			pc.Close()
+			last = err
+			continue
+		}
+		return ln, pc
+	}
+	t.Fatalf("could not listen on one port for both TCP and UDP in 64 tries; last error: %v", last)
+	return nil, nil
+}
+
 // startFakeGameServer is fakeGameServer with the UDP answer chosen: "" for none, "same" from the probed port, "other"
 // from another UDP port on the same address (as another program on the server's computer could).
 func startFakeGameServer(t *testing.T, udp string) *fakeServer {
 	t.Helper()
 	fs := &fakeServer{}
-	ln, err := net.Listen("tcp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	ln, pc := listenTCPAndUDP(t, udp != "")
 	t.Cleanup(func() { ln.Close() })
-	port := ln.Addr().(*net.TCPAddr).Port
+	if pc != nil {
+		t.Cleanup(func() { pc.Close() })
+	}
 	go func() {
 		for {
 			c, err := ln.Accept()
@@ -390,13 +432,9 @@ func startFakeGameServer(t *testing.T, udp string) *fakeServer {
 		}
 	}()
 	if udp != "" {
-		pc, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: port})
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { pc.Close() })
 		out := pc
 		if udp == "other" {
+			var err error
 			if out, err = net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)}); err != nil {
 				t.Fatal(err)
 			}
@@ -418,7 +456,7 @@ func startFakeGameServer(t *testing.T, udp string) *fakeServer {
 			}
 		}()
 	}
-	fs.addr = net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
+	fs.addr = ln.Addr().String()
 	return fs
 }
 

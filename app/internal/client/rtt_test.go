@@ -62,8 +62,8 @@ func statsRTT(t *testing.T, httpAddr string) []*int {
 // A connection that opted in reports its round trip in HEARTBEAT; one that did not sends an empty HEARTBEAT, as
 // before. Both against the real server, whose status page shows what it was told.
 func TestConformanceHeartbeatReportsRTT(t *testing.T) {
-	httpAddr := freePort(t)
-	addr := startServer(t, "-http", httpAddr)
+	var httpAddr string
+	addr := startServerFlags(t, func() []string { httpAddr = freePort(t); return []string{"-http", httpAddr} })
 	ctx := testCtx(t)
 
 	alice, _ := hello(t, addr, "alice", 3658)
