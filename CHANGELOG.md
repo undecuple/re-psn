@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+- Docs: the README's table of contents, which links every top-level section, now sits near the top, right after the
+  project facts, instead of after "Coming soon".
 - App: the join-link panel chooses the game you last started for the link's title ID first, when several saved games
   have it; you still press Play, and the program confirmation is unchanged. The choice is kept in `games-last.json`
   beside `games.json` (mode 0600); a removed or renamed game falls back to the first in the list.
