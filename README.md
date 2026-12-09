@@ -34,6 +34,26 @@
 | **Linux and Windows** | amd64 and arm64 on Linux, amd64 on Windows ([releases](https://github.com/undecuple/re-psn/releases)) |
 | **1** optional desktop app | a local browser UI opens for Play, Host or Both, offline trophies and authenticated friends; advanced terminal controls remain available ([client guide](docs/client-ui.md)) |
 
+## Contents
+
+- [Quick start: host a server](#quick-start-host-a-server)
+- [What makes it different](#what-makes-it-different)
+- [Coming soon](#coming-soon)
+- [About this project](#about-this-project)
+- [Overview](#overview)
+- [Example](#example)
+- [Features](#features)
+- [Desktop app](#desktop-app)
+- [For recomp developers](#for-recomp-developers)
+- [Install](#install)
+- [Configuration](#configuration)
+- [Security and privacy](#security-and-privacy)
+- [More](#more)
+- [Website](#website)
+- [Credits](#credits), [Licence](#licence), [How AI was used](#how-ai-was-used)
+
+<p align="center"><img src="docs/img/divider.svg" alt="" width="660"></p>
+
 ## Quick start: host a server
 
 The steps for hosting a server. A game still has to be recompiled to use the [client](client/psnr.c); no shipped game is
@@ -81,26 +101,6 @@ launch profiles, extra app themes and signed releases (a Prometheus `/metrics` e
 [graphical client](docs/client-ui.md) (since v0.7.0), local trophy SDK and per-relay authenticated friend lists exist; these do not
 authenticate gameplay names. The [features list](docs/features.md) and [roadmap](ROADMAP.md) distinguish source work
 from released features.
-
-<p align="center"><img src="docs/img/divider.svg" alt="" width="660"></p>
-
-## Contents
-
-- [Quick start: host a server](#quick-start-host-a-server)
-- [What makes it different](#what-makes-it-different)
-- [Coming soon](#coming-soon)
-- [About this project](#about-this-project)
-- [Overview](#overview)
-- [Example](#example)
-- [Features](#features)
-- [Desktop app](#desktop-app)
-- [For recomp developers](#for-recomp-developers)
-- [Install](#install)
-- [Configuration](#configuration)
-- [Security and privacy](#security-and-privacy)
-- [More](#more)
-- [Website](#website)
-- [Credits](#credits), [Licence](#licence), [How AI was used](#how-ai-was-used)
 
 <p align="center"><img src="docs/img/divider.svg" alt="" width="660"></p>
 
