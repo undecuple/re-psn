@@ -1392,6 +1392,16 @@ test('Play sends the saved game by name with what the page shows, and checks wha
   assert.match(ui.joinPlayProblem({...fields, room: '4294967296'}, {name: 'Friend'}), /too large/);
   assert.match(ui.joinPlayProblem({...fields, title: 'SYNTH'}, {name: 'Friend'}), /not in the form/);
 });
+test('the join panel chooses the game last started for the title, keeps a choice already made, and falls back to the first', () => {
+  const choices = [{name: 'Racer'}, {name: 'Second'}], title = 'NPWR00860_00';
+  assert.equal(ui.joinPlayChoice(choices, '', {[title]: 'Second'}, title), 'Second');
+  assert.equal(ui.joinPlayChoice(choices, 'Racer', {[title]: 'Second'}, title), 'Racer', 'a choice made in the panel stays');
+  assert.equal(ui.joinPlayChoice(choices, 'Gone', {[title]: 'Second'}, title), 'Second');
+  assert.equal(ui.joinPlayChoice(choices, '', {[title]: 'Removed'}, title), 'Racer', 'a stale record falls back to the first');
+  assert.equal(ui.joinPlayChoice(choices, '', {NPWR11111_00: 'Second'}, title), 'Racer', 'another title\'s record does not count');
+  for (const none of [undefined, null, {}, 'x']) assert.equal(ui.joinPlayChoice(choices, '', none, title), 'Racer');
+  assert.equal(ui.joinPlayChoice([{name: 'A'}, {name: 'toString'}], '', {}, 'toString'), 'A', 'only own keys count');
+});
 test('the game form keeps arguments exactly as typed, drops empty boxes, and never sends a confirmation', () => {
   const body = ui.gameFormBody({name: ' G ', server: 'h:1', statusURL: '', player: '', title: 'npwr00860_00 ', program: ' /games/g ', args: [' spaced ', '', '$(x)']}, 'Old');
   assert.deepEqual(body, {name: 'G', server: 'h:1', status_url: '', player_name: '', title_id: 'npwr00860_00', program: '/games/g', args: [' spaced ', '$(x)'], allow_shared: false, replace: 'Old'});

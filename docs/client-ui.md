@@ -135,7 +135,8 @@ closes it, clears the room and puts the Play boxes back to your saved settings. 
 contacts the link's server, until you press **Save & check server** or another button; starting the app still does its usual
 refresh of the servers you chose to watch. In a Host only workspace, or on first run before you choose one, the app only
 shows a message: choose Play or Both, then open the link again. A link never starts anything. When a saved game has the
-link's title ID and a program, the panel shows **Play** with that game (choose one when several have it) and says what Play
+link's title ID and a program, the panel shows **Play** with that game (choose one when several have it; the one you last
+started for that title is chosen first) and says what Play
 starts: the program path, its arguments, and `PSNR_SERVER`, `PSNR_TITLE` and `PSNR_ROOM`. Play uses the link's server only
 once you saved it with **Add server**. Otherwise start the game yourself and choose that room in its online lobby. A join
 link the app refuses opens it with the same note as a refused
@@ -284,6 +285,8 @@ A game points at a saved server by its address and status URL, not by a copy. If
 list marked "Server removed from your saved servers" and **Use** is refused until you add the server again or remove the game.
 
 The list is stored in `games.json` beside `re-psn.ini` (private, mode 0600, replaced atomically). It holds no keys or tokens.
+Which game you last started for each title ID is kept beside it in `games-last.json`, so a join link chooses that game
+first; it never starts anything by itself.
 If that file cannot be read, the panel says so and leaves the file as it is. Names are shown as plain text.
 
 ## Own a local host

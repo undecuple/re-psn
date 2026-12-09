@@ -48,7 +48,7 @@ The app is its own Go 1.26 module, `github.com/undecuple/re-psn/app`. The game s
 | `shell/` | Tauri window program (`re-psn-window`) |
 | `share/` | Desktop entry and icons |
 | `internal/servers/` | Saved-servers list (`servers.json`) |
-| `internal/games/` | Games list (`games.json`) |
+| `internal/games/` | Games list (`games.json`) and last-started game per title (`games-last.json`) |
 | `internal/history/` | Check history (`check-history.json`) |
 | `cmd/re-psn-app/` | Browser app, terminal interface and CLI commands |
 
@@ -286,7 +286,7 @@ panel follows what you do: once the server is in your saved servers it drops **F
 saved or checked it no longer says that nothing was saved. While the Play boxes hold unsaved edits, such as the ones a link
 fills in, **Run connection doctor** waits, because it checks the saved game server. A link never starts anything.
 When a game in your [Games](#games-file) list has the link's title ID and a program, the panel shows **Play** with that game
-(a list to choose from when several have it) and says in full what Play starts: the program path, its arguments and the
+(a list to choose from when several have it, with the one you last started for that title chosen first) and says in full what Play starts: the program path, its arguments and the
 values it is given (see [Play](#play)). Play uses the link's server only once you saved it with **Fill in Add server** and
 **Add server**; until then the panel says so. Without such a game the link stops at this preselection and the panel says
 so: start the game yourself with this server in its connection settings (if a game in your list has this title on this
@@ -390,6 +390,13 @@ The file is at most 64 KiB, mode 0600, written by atomic replacement,
 and read strictly (unknown fields, a different version or trailing data are refused). An unreadable file is reported and never
 overwritten. It holds no keys or tokens. The app starts a program from it only when you press Play (below). See
 [Games](../docs/client-ui.md#games).
+
+`games-last.json`, beside it, remembers which game you last started with **Play** for each title ID:
+`{"version": 1, "last_used": {"NPWR00860_00": "game name"}}`. The join-link panel only uses it to choose that game first
+in its list; you still press **Play**, and a program is still confirmed as above. A record whose game was removed,
+renamed, or no longer has that title ID or a program is ignored and dropped at the next start; a missing or unreadable
+file counts as empty and is replaced at the next start. It is written the same way as `games.json` (mode 0600, atomic
+replacement) and holds only title IDs and game names.
 
 ### Play
 
