@@ -2,11 +2,13 @@ package main
 
 import (
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"os/exec"
 	"regexp"
@@ -250,6 +252,10 @@ func busyServer(t *testing.T) (*Server, uint64) {
 	atomic.StoreUint64(&s.refusedTotal, 11)
 	atomic.StoreUint64(&s.refusedConns, 12)
 	atomic.StoreUint64(&s.refusedReqRate, 13)
+	for i, c := range []*atomic.Uint64{&s.refusedBanned, &s.refusedProxy, &s.refusedUnauth, &s.refusedUnauthAddr, &s.signInTimeouts,
+		&s.preAuthRefused, &s.udpProbesAccepted, &s.relayedDatagrams} {
+		c.Store(uint64(21 + i))
+	}
 	for i, c := range []*atomic.Uint64{&s.udpDrops.rateLimit, &s.udpDrops.sourceCapacity, &s.udpDrops.malformed,
 		&s.udpDrops.unauthorized, &s.udpDrops.sourceMismatch, &s.udpDrops.relayDisabled, &s.udpDrops.writeError,
 		&s.udpDrops.discoverRefused, &s.udpDrops.relayNoPass, &s.udpDrops.relayRate} {
@@ -267,6 +273,8 @@ func TestMetricsFormat(t *testing.T) {
 		"re_psn_players": "gauge", "re_psn_players_udp_verified": "gauge", "re_psn_rooms": "gauge", "re_psn_relay_streams": "gauge",
 		"re_psn_connections_accepted_total": "counter", "re_psn_tcp_refusals_total": "counter", "re_psn_udp_drops_total": "counter",
 		"re_psn_relay_bytes_total": "counter", "re_psn_relay_throttled_bytes_total": "counter", "re_psn_relay_dropped_bytes_total": "counter",
+		"re_psn_requests_refused_before_sign_in_total": "counter", "re_psn_udp_probes_accepted_total": "counter",
+		"re_psn_relay_datagrams_total": "counter",
 	}
 	if len(types) != len(want) {
 		t.Errorf("families %v, want %v", types, want)
@@ -276,7 +284,7 @@ func TestMetricsFormat(t *testing.T) {
 			t.Errorf("%s: type %q, want %q", f, types[f], typ)
 		}
 	}
-	if len(samples) != len(want)-3+2+3+10 {
+	if len(samples) != len(want)-3+2+8+10 {
 		t.Errorf("%d samples", len(samples))
 	}
 	// an empty server parses too
@@ -324,7 +332,8 @@ func TestMetricsLabelsFromFixedLists(t *testing.T) {
 	}
 }
 
-// TestMetricsMatchStats: for the same state, every value /metrics shares with /api/stats is the same.
+// TestMetricsMatchStats: for the same state, every value /metrics shares with /api/stats is the same, and the counters
+// /api/stats does not have are the values busyServer stored.
 func TestMetricsMatchStats(t *testing.T) {
 	s, _ := busyServer(t)
 	var st struct {
@@ -375,6 +384,16 @@ func TestMetricsMatchStats(t *testing.T) {
 		"re_psn_relay_bytes_total":                             st.RelayBytes,
 		"re_psn_relay_throttled_bytes_total":                   st.Throttled,
 		"re_psn_relay_dropped_bytes_total":                     st.Dropped,
+
+		// not in /api/stats
+		"re_psn_tcp_refusals_total{reason=banned}":                   21,
+		"re_psn_tcp_refusals_total{reason=proxy_header}":             22,
+		"re_psn_tcp_refusals_total{reason=pass_max_unauth_conns}":    23,
+		"re_psn_tcp_refusals_total{reason=pass_max_unauth_per_addr}": 24,
+		"re_psn_tcp_refusals_total{reason=sign_in_timeout}":          25,
+		"re_psn_requests_refused_before_sign_in_total":               26,
+		"re_psn_udp_probes_accepted_total":                           27,
+		"re_psn_relay_datagrams_total":                               28,
 	}
 	var drops map[string]uint64
 	j, _ := json.Marshal(st.UDPDrops)
@@ -398,6 +417,141 @@ func TestMetricsMatchStats(t *testing.T) {
 		st.TCPRefusals.ConnsPerAddr != 12 || st.UDPDrops.RelayRate != 110 || !st.Relay {
 		t.Errorf("unexpected state: %+v", st)
 	}
+}
+
+// metricValues reads the server's current state as /metrics renders it, keyed name or name{label=value}.
+func metricValues(t *testing.T, s *Server) map[string]uint64 {
+	t.Helper()
+	samples, _ := parseMetrics(t, string(metricsText(s.snapshot())))
+	got := map[string]uint64{}
+	for _, sm := range samples {
+		key := sm.name
+		for k, v := range sm.labels {
+			key += "{" + k + "=" + v + "}"
+		}
+		got[key] = uint64(sm.value)
+	}
+	return got
+}
+
+// waitMetrics waits until every sample in want has its value. A counter can be raised just after the client sees the
+// effect (a relayed datagram is counted once its write returns), so the values are read again until they match.
+func waitMetrics(t *testing.T, s *Server, want map[string]uint64) {
+	t.Helper()
+	var got map[string]uint64
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		got = metricValues(t, s)
+		match := true
+		for k, v := range want {
+			if g, ok := got[k]; !ok || g != v {
+				match = false
+			}
+		}
+		if match {
+			return
+		}
+		if time.Now().After(deadline) {
+			break
+		}
+	}
+	for k, v := range want {
+		if g, ok := got[k]; !ok || g != v {
+			t.Errorf("%s = %d (present %v), want %d", k, g, ok, v)
+		}
+	}
+}
+
+// TestMetricsCountConnectionRefusals: real connections refused for a banned address, for no valid PROXY header from a
+// trusted proxy and by the two -pass-max-unauth limits, and requests refused before sign-in, are each counted under
+// their own reason, and only there.
+func TestMetricsCountConnectionRefusals(t *testing.T) {
+	p := newPassTool(t)
+	bannedIP := [4]byte{198, 51, 100, 66}
+	s, addr := startConnectServer(t, p, false, func(s *Server) {
+		proxied(s)
+		s.maxUnauth, s.maxUnauthPerAddr = 2, 1
+		s.moderation = &moderation{bans: map[banTarget]int64{addressBan(netip.AddrFrom4(bannedIP)): time.Now().Unix() + 3600}}
+	})
+	unauthClosedWithin(t, dialProxy(t, addr, bannedIP), 3*time.Second)
+	junk := dialRaw(t, addr) // a trusted peer (127.0.0.0/8) whose first bytes are not a PROXY header
+	if _, err := junk.conn.Write([]byte("not a PROXY hdr!")); err != nil {
+		t.Fatal(err)
+	}
+	unauthClosedWithin(t, junk, 3*time.Second)
+	first := dialProxy(t, addr, [4]byte{198, 51, 100, 1})
+	helloAck(t, first, "a")
+	unauthClosedWithin(t, dialProxy(t, addr, [4]byte{198, 51, 100, 1}), 3*time.Second) // a second from one address
+	second := dialProxy(t, addr, [4]byte{198, 51, 100, 2})
+	helloAck(t, second, "b")
+	unauthClosedWithin(t, dialProxy(t, addr, [4]byte{198, 51, 100, 3}), 3*time.Second) // a third in total
+	for i := 0; i < 2; i++ {
+		if rt, r := first.call(msgCreateRoom, createRoomBody()); rt != msgError || r.u32() != errPass {
+			t.Fatalf("CREATE_ROOM before AUTH: 0x%02X, want ERROR 10", rt)
+		}
+	}
+	if rt, _ := second.call(msgGetCaps, nil); rt != msgCaps { // allowed before sign-in: not a refused request
+		t.Fatalf("GET_CAPS before AUTH: 0x%02X", rt)
+	}
+	waitMetrics(t, s, map[string]uint64{
+		"re_psn_tcp_refusals_total{reason=banned}":                   1,
+		"re_psn_tcp_refusals_total{reason=proxy_header}":             1,
+		"re_psn_tcp_refusals_total{reason=pass_max_unauth_per_addr}": 1,
+		"re_psn_tcp_refusals_total{reason=pass_max_unauth_conns}":    1,
+		"re_psn_tcp_refusals_total{reason=sign_in_timeout}":          0,
+		"re_psn_tcp_refusals_total{reason=max_conns}":                0,
+		"re_psn_tcp_refusals_total{reason=max_conns_per_addr}":       0,
+		"re_psn_tcp_refusals_total{reason=max_req_rate}":             0,
+		"re_psn_requests_refused_before_sign_in_total":               2,
+		"re_psn_connections_accepted_total":                          2,
+	})
+}
+
+// TestMetricsCountSignInTimeouts: connections closed at the sign-in deadline, silent or after HELLO, are counted; one that
+// signs in is not.
+func TestMetricsCountSignInTimeouts(t *testing.T) {
+	p := newPassTool(t)
+	s, addr := startConnectServer(t, p, false, func(s *Server) { s.authTimeout = 200 * time.Millisecond })
+	signIn(t, addr, p, "signed", "github:1")
+	unauthClosedWithin(t, dialRaw(t, addr), 5*time.Second)
+	c := dialRaw(t, addr)
+	helloAck(t, c, "a")
+	unauthClosedWithin(t, c, 5*time.Second)
+	waitMetrics(t, s, map[string]uint64{
+		"re_psn_tcp_refusals_total{reason=sign_in_timeout}": 2,
+		"re_psn_requests_refused_before_sign_in_total":      0,
+		"re_psn_connections_accepted_total":                 3,
+	})
+}
+
+// TestMetricsCountProbesAndRelayedDatagrams: accepted UDP probes and relayed datagrams are counted from real traffic;
+// a probe or relay packet with a wrong token is a drop, not one of them.
+func TestMetricsCountProbesAndRelayedDatagrams(t *testing.T) {
+	s, addr := startRelay(t, true)
+	srv, _ := net.ResolveUDPAddr("udp", addr)
+	a, b := join(t, addr, "alice"), join(t, addr, "bob")
+	meet(t, a, b)
+	ua, ub := udpSock(t), udpSock(t)
+	probeFrom(t, ua, addr, a)
+	probeFrom(t, ub, addr, b)
+	bad := append([]byte(udpMagic), udpProbe)
+	bad = binary.BigEndian.AppendUint32(bad, a.id)
+	bad = binary.BigEndian.AppendUint32(bad, a.token+1)
+	bad = append(bad, 127, 0, 0, 1)
+	ua.WriteTo(bad, srv)
+	for i := 0; i < 3; i++ {
+		ua.WriteTo(relayPkt(a, a.token, b.id, "hi bob"), srv)
+		if recvWithin(ub, time.Second) == nil {
+			t.Fatalf("datagram %d not relayed", i)
+		}
+	}
+	ua.WriteTo(relayPkt(a, a.token+1, b.id, "forged"), srv)
+	waitMetrics(t, s, map[string]uint64{
+		"re_psn_udp_probes_accepted_total":               2,
+		"re_psn_relay_datagrams_total":                   3,
+		"re_psn_relay_bytes_total":                       3 * uint64(len("hi bob")),
+		"re_psn_udp_drops_total{reason=unauthorized}":    2,
+		"re_psn_udp_drops_total{reason=source_mismatch}": 0,
+	})
 }
 
 // TestMetricsFlagAndVariable: -metrics and RE_PSN_METRICS turn /metrics on in the real server, behind the token.

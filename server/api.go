@@ -98,6 +98,15 @@ type statsJSON struct {
 	started      time.Time
 	openConns    int // open TCP connections, players and relay legs
 	relayStreams int // relay streams from their offer to the end of their splice
+	extra        metricsCounts
+}
+
+// metricsCounts are the counters /metrics reports that /api/stats does not, read with atomic loads into the snapshot.
+type metricsCounts struct {
+	refusedBanned, refusedProxy, refusedUnauth, refusedUnauthAddr, signInTimeouts uint64 // TCP refusals by reason
+	preAuthRefused                                                                uint64 // requests refused before sign-in
+	udpProbesAccepted                                                             uint64
+	relayedDatagrams                                                              uint64
 }
 
 // limitsJSON is what is in force; zero means no limit.
@@ -241,6 +250,11 @@ func (s *Server) snapshot() statsJSON {
 		started:      s.started,
 		openConns:    s.openConns,
 		relayStreams: len(s.live),
+		extra: metricsCounts{
+			refusedBanned: s.refusedBanned.Load(), refusedProxy: s.refusedProxy.Load(), refusedUnauth: s.refusedUnauth.Load(),
+			refusedUnauthAddr: s.refusedUnauthAddr.Load(), signInTimeouts: s.signInTimeouts.Load(), preAuthRefused: s.preAuthRefused.Load(),
+			udpProbesAccepted: s.udpProbesAccepted.Load(), relayedDatagrams: s.relayedDatagrams.Load(),
+		},
 	}
 	if ts := s.titleRules.Load(); ts != nil {
 		st.Limits.TitleRulesState = "loaded"

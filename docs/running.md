@@ -163,11 +163,12 @@ without `-http`. It follows the same token rule as `/api/stats`: with `-http-tok
 `-public-rooms` does not open it. Without `-metrics`, `/metrics` answers 404 after the usual token check.
 
 It carries aggregate counts only: open connections, players, rooms (public and invite-only), relay streams, TCP refusals
-by a connection limit (not those for connections not signed in), UDP drops (with refused LAN DISCOVER requests and failed
-replies) and relay bytes. No online ID, address, room ID or code, title, communication ID or token appears in it, as a
-value or as a label; the only labels are `visibility` and `reason`, from fixed lists. Every value is read into the same
-one-second snapshot as `/api/stats`, so a value both report agrees; open connections and relay streams are not in
-`/api/stats`. Counters reset when the server restarts;
+by reason (connection limits, banned addresses, missing PROXY headers, and the not-signed-in limits and sign-in deadline
+of `-require-pass connect`), requests refused before sign-in, UDP drops (with refused LAN DISCOVER requests and failed
+replies), accepted UDP probes, relayed datagrams and relay bytes. No online ID, address, room ID or code, title,
+communication ID or token appears in it, as a value or as a label; the only labels are `visibility` and `reason`, from
+fixed lists. Every value is read into the same one-second snapshot as `/api/stats`, so a value both report agrees; some,
+such as open connections, relay streams and accepted probes, are not in `/api/stats`. Counters reset when the server restarts;
 `re_psn_start_time_seconds` says when that was. [Metrics](api.md#metrics) lists every metric.
 
 ## UDP source address
