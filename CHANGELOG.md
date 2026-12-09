@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+- Docs: the README's DeepWiki badge is drawn like the other badges (shields.io, the palette's label colour and `grey1`)
+  instead of loading `deepwiki.com/badge.svg`, which answered 429 (too many requests) and showed as a broken image. The link is unchanged.
+- Docs: the README, `docker/README.md`, the roadmap and the protocol page name 0.16.0 as the newest release and its image
+  `ghcr.io/undecuple/re-psn:0.16.0`; 0.15.0 joins the list of older images that are still available.
+
 ## [0.16.0] - 2026-12-09
 
 Summary: When `re-psn-window` starts the desktop app, every action now also needs a key that only that window holds, so a copied session token can no longer start a program, and a browser tab opened onto that app can look but not change anything. The join panel picks the game you last started for a title, the C client keeps its heartbeat on a monotonic clock, keeps its round trip fresh and keeps connect errors per thread, and the server's `/metrics` page counts more kinds of refusal and traffic.

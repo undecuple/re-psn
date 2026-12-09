@@ -6,7 +6,7 @@
 
 **re-psn // Unofficial fan work: your own matchmaking and leaderboard server for statically recompiled PS3 games. One small binary, no account of its own, no cloud service.**
 
-[![CI](https://img.shields.io/github/actions/workflow/status/undecuple/re-psn/ci.yml?branch=main&label=CI&labelColor=2b2733&style=flat-square)](https://github.com/undecuple/re-psn/actions/workflows/ci.yml) <!-- version -->![version v0.16.0](https://img.shields.io/badge/pre--release-v0.16.0-997e95?labelColor=2b2733&style=flat-square)<!-- /version --> [![licence: MIT](https://img.shields.io/badge/licence-MIT-a7d8b0?labelColor=2b2733&style=flat-square)](LICENSE) [![Discord: join](https://img.shields.io/badge/Discord-join-8288a0?logo=discord&logoColor=e1ffe5&labelColor=2b2733&style=flat-square)](https://discord.gg/W8fMT78Q7k) [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/undecuple/re-psn)
+[![CI](https://img.shields.io/github/actions/workflow/status/undecuple/re-psn/ci.yml?branch=main&label=CI&labelColor=2b2733&style=flat-square)](https://github.com/undecuple/re-psn/actions/workflows/ci.yml) <!-- version -->![version v0.16.0](https://img.shields.io/badge/pre--release-v0.16.0-997e95?labelColor=2b2733&style=flat-square)<!-- /version --> [![licence: MIT](https://img.shields.io/badge/licence-MIT-a7d8b0?labelColor=2b2733&style=flat-square)](LICENSE) [![Discord: join](https://img.shields.io/badge/Discord-join-8288a0?logo=discord&logoColor=e1ffe5&labelColor=2b2733&style=flat-square)](https://discord.gg/W8fMT78Q7k) [![Ask DeepWiki](https://img.shields.io/badge/Ask-DeepWiki-787487?labelColor=2b2733&style=flat-square)](https://deepwiki.com/undecuple/re-psn)
 
 **[Download](https://github.com/undecuple/re-psn/releases)** · [Quick start](#quick-start-host-a-server) · [Features](docs/features.md) · [Install](#install) · [Configuration](#configuration) · [Documentation](#more) · [Website](https://undecuple.github.io/re-psn/) · [Report an issue](https://github.com/undecuple/re-psn/issues/new/choose)
 
@@ -181,7 +181,7 @@ Two test players meet in a room and connect directly, and the C client's test le
 Two test players meet in a room and connect directly. They are `lab/natcheck.c`, the NAT lab's player, which does what the
 runtime does for a game (HELLO, probe, room, punch, ping, a stream) without one. Built from a fresh clone with the commands shown.
 
-Captured from a local run on loopback with an early build (the `version=` field shows 0.2.0; the current release is 0.15.0): start the server with the defaults.
+Captured from a local run on loopback with an early build (the `version=` field shows 0.2.0; the current release is 0.16.0): start the server with the defaults.
 
 ```text
 $ ./re-psn
@@ -318,7 +318,7 @@ are pinned; synthetic checks do not certify a title's gameplay or NAT behavior. 
 **Recommended:** download a [release archive or AppImage](#release-archives) from the
 [releases page](https://github.com/undecuple/re-psn/releases) and verify it against `SHA256SUMS`.
 
-Releases are pre-releases for now: the newest, [v0.15.0](https://github.com/undecuple/re-psn/releases/tag/v0.15.0), is on the [releases page](https://github.com/undecuple/re-psn/releases) (see [Release archives](#release-archives)). Its container image is `ghcr.io/undecuple/re-psn:0.15.0` (see [Container](#container)).
+Releases are pre-releases for now: the newest, [v0.16.0](https://github.com/undecuple/re-psn/releases/tag/v0.16.0), is on the [releases page](https://github.com/undecuple/re-psn/releases) (see [Release archives](#release-archives)). Its container image is `ghcr.io/undecuple/re-psn:0.16.0` (see [Container](#container)).
 
 ### Optional quick install (Linux)
 
@@ -371,7 +371,7 @@ Run the tests with `go vet ./...` and `go test ./...` (on Linux with a C compile
 
 ### Container
 
-The 0.15.0 image is on GitHub's container registry for amd64 and arm64: `docker pull ghcr.io/undecuple/re-psn:0.15.0`; 0.14.0, 0.13.0, 0.12.0, 0.11.0, 0.10.0, 0.9.0, 0.8.0, 0.7.0, 0.6.0, 0.5.0, 0.4.0, 0.3.0 and 0.2.0 are still there. It is unsigned, and
+The 0.16.0 image is on GitHub's container registry for amd64 and arm64: `docker pull ghcr.io/undecuple/re-psn:0.16.0`; 0.15.0, 0.14.0, 0.13.0, 0.12.0, 0.11.0, 0.10.0, 0.9.0, 0.8.0, 0.7.0, 0.6.0, 0.5.0, 0.4.0, 0.3.0 and 0.2.0 are still there. It is unsigned, and
 the arm64 image has been built but not run. You can also build it from this repository with Docker or Podman.
 [docker/README.md](docker/README.md) covers ports, the status page and Podman.
 
@@ -391,7 +391,7 @@ It is configured only by `RE_PSN_*` variables.
 ### Release archives
 
 > [!NOTE]
-> [v0.15.0](https://github.com/undecuple/re-psn/releases/tag/v0.15.0) is a pre-release (GitHub marks none as "latest" yet, so use the [releases page](https://github.com/undecuple/re-psn/releases)): archives for Linux (amd64, arm64) and Windows (amd64), and an x86_64 AppImage, all unsigned. The Windows and arm64 binaries are cross-built and have not been run on those systems.
+> [v0.16.0](https://github.com/undecuple/re-psn/releases/tag/v0.16.0) is a pre-release (GitHub marks none as "latest" yet, so use the [releases page](https://github.com/undecuple/re-psn/releases)): archives for Linux (amd64, arm64) and Windows (amd64), and an x86_64 AppImage, all unsigned. The Windows and arm64 binaries are cross-built and have not been run on those systems.
 
 <details>
 <summary>What each release carries, and how to check a download</summary>
