@@ -19,6 +19,18 @@ All notable changes to this project are documented here. The format follows
   and `docs/client-ui.md` now matches the join link's (starting the app still refreshes the servers you chose to watch),
   and `docs/sdk-guide.md` says `psnr_connect_error()` can keep an earlier code after a failed name lookup, while a refused
   or silent TCP connect leaves 0, rather than that it can be stale after a DNS or TCP failure.
+- C client: the automatic heartbeat in `psnr_poll` now measures its 20 seconds on the monotonic clock instead of `time()`,
+  so a system clock set backwards no longer holds it back until the server drops the connection at 90 seconds. The round
+  trip now refreshes for titles that use `psnr_send` and `psnr_poll`: every request's reply is timed when it is read, not
+  only `psnr_call`'s, and `psnr_rtt_ms` counts only samples from the last 60 seconds; a reporting heartbeat sends 0xFFFF
+  (unknown) when none is that recent, instead of repeating the setup value. `psnr_connect_error` is per thread and reset
+  at the start of every connect, so another thread's connect cannot overwrite it and an early failure (DNS, a refused
+  name) reads 0 rather than an older code; `psnr_discover`'s counter is atomic; the connect policy stays one unlocked
+  process-wide setting, to set before the first connect. Every function that takes a client accepts `NULL` and returns
+  its failure value. `psnr_room_joined_parse`, `psnr_room_list_parse` and `psnr_ranking_parse` return 0 for a message of
+  another type, as `psnr_caps_parse` and `psnr_notice_parse` already did. `psnr_connect_timeout`'s budget now bounds the
+  HELLO write too, which could wait up to `PSNR_SEND_TIMEOUT_MS` (5 s) on its own. `client/test_hardening.c`
+  (`TestCClientHardening`, Linux only, required in CI) covers each with fake clocks; each check fails on the old code.
 
 ## [0.15.0] - 2026-12-08
 
