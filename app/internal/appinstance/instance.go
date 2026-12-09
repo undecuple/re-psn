@@ -163,6 +163,39 @@ func (i *Instance) Reopen(ctx context.Context, profile, binary string) (string, 
 // covers it, so the running app takes it only from a process that can read the private reopen key; the app checks the
 // link again itself.
 func (i *Instance) ReopenWith(ctx context.Context, profile, binary, link string) (string, error) {
+	out, _, err := i.reopen(ctx, profile, binary, link, false)
+	return out, err
+}
+
+// ReopenWindow is ReopenWith for a re-psn window: the running app also hands out a new window key, which the window
+// sends with every request so that actions are accepted from it when the app requires a window. The request asks for
+// the key under its own proof domain and the response proof covers the key, so only a process that can read the
+// private reopen key gets one, and a key changed in transit is refused. An app from before window keys refuses the
+// request; the caller may then fall back to ReopenWith.
+func (i *Instance) ReopenWindow(ctx context.Context, profile, binary, link string) (string, string, error) {
+	return i.reopen(ctx, profile, binary, link, true)
+}
+
+// WindowRequestDomain and WindowResponseDomain are the proof domains of a reopen request and response that ask for and carry a window key.
+const (
+	WindowRequestDomain  = "request-window"
+	WindowResponseDomain = "response-window"
+)
+
+// ValidWindowKey reports whether key has the form of a window key: 64 lowercase hex characters.
+func ValidWindowKey(key string) bool {
+	if len(key) != 64 {
+		return false
+	}
+	for _, c := range key {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+func (i *Instance) reopen(ctx context.Context, profile, binary, link string, window bool) (string, string, error) {
 	field := ""
 	switch {
 	case link == RefusedLink, strings.HasPrefix(link, "re-psn://add?"):
@@ -170,42 +203,49 @@ func (i *Instance) ReopenWith(ctx context.Context, profile, binary, link string)
 	case strings.HasPrefix(link, "re-psn://join?"):
 		field = "join"
 	case link != "":
-		return "", errors.New("invalid re-psn link")
+		return "", "", errors.New("invalid re-psn link")
 	}
 	if len(link) > MaxAddLink || strings.ContainsAny(link, "\x00\n\r") {
-		return "", errors.New("invalid re-psn link")
+		return "", "", errors.New("invalid re-psn link")
 	}
 	st, err := os.Lstat(i.path)
 	if err != nil || !st.Mode().IsRegular() || st.Size() > 16384 || !private(st) {
-		return "", errors.New("running app launch information unavailable; try again shortly")
+		return "", "", errors.New("running app launch information unavailable; try again shortly")
 	}
 	b, err := os.ReadFile(i.path)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	var loc Locator
 	d := json.NewDecoder(bytes.NewReader(b))
 	d.DisallowUnknownFields()
 	if d.Decode(&loc) != nil || loc.Profile != profile || loc.Binary != binary {
-		return "", errors.New("app already running with different launch settings")
+		return "", "", errors.New("app already running with different launch settings")
 	}
 	if !ValidLink(loc.Origin+"/#token="+strings.Repeat("0", 64), loc.Origin) || len(loc.Key) != 64 {
-		return "", errors.New("invalid running app information")
+		return "", "", errors.New("invalid running app information")
 	}
 	var nonce [32]byte
 	if _, err = rand.Read(nonce[:]); err != nil {
-		return "", err
+		return "", "", err
 	}
 	challenge := hex.EncodeToString(nonce[:])
-	request := map[string]string{"challenge": challenge, "proof": Proof(loc.Key, "request", challenge)}
+	requestDomain, responseDomain := "request", "response"
+	if window {
+		requestDomain, responseDomain = WindowRequestDomain, WindowResponseDomain
+	}
+	request := map[string]string{"challenge": challenge, "proof": Proof(loc.Key, requestDomain, challenge)}
+	if window {
+		request["window"] = "1"
+	}
 	if field != "" {
 		request[field] = link
-		request["proof"] = Proof(loc.Key, "request", challenge+"\n"+link)
+		request["proof"] = Proof(loc.Key, requestDomain, challenge+"\n"+link)
 	}
 	body, _ := json.Marshal(request)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, loc.Origin+"/api/reopen", bytes.NewReader(body))
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	transport := &http.Transport{Proxy: nil}
@@ -213,19 +253,30 @@ func (i *Instance) ReopenWith(ctx context.Context, profile, binary, link string)
 	client := &http.Client{Transport: transport, Timeout: 2 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	res, err := client.Do(req)
 	if err != nil {
-		return "", errors.New("running app did not answer")
+		return "", "", errors.New("running app did not answer")
 	}
 	defer res.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(res.Body, 2049))
 	if err != nil || len(raw) > 2048 || res.StatusCode != 200 {
-		return "", errors.New("running app refused to reopen")
+		return "", "", errors.New("running app refused to reopen")
 	}
 	var reply struct {
-		URL   string `json:"url"`
-		Proof string `json:"proof"`
+		URL       string `json:"url"`
+		WindowKey string `json:"window_key"`
+		Proof     string `json:"proof"`
 	}
-	if json.Unmarshal(raw, &reply) != nil || !ValidLink(reply.URL, loc.Origin) || !Equal(reply.Proof, Proof(loc.Key, "response", challenge+"\n"+reply.URL)) {
-		return "", errors.New("running app response could not be authenticated")
+	if json.Unmarshal(raw, &reply) != nil {
+		return "", "", errors.New("running app response could not be authenticated")
 	}
-	return reply.URL, nil
+	signed := challenge + "\n" + reply.URL
+	if window {
+		signed += "\n" + reply.WindowKey
+	}
+	if !ValidLink(reply.URL, loc.Origin) || (window && !ValidWindowKey(reply.WindowKey)) || !Equal(reply.Proof, Proof(loc.Key, responseDomain, signed)) {
+		return "", "", errors.New("running app response could not be authenticated")
+	}
+	if !window {
+		reply.WindowKey = ""
+	}
+	return reply.URL, reply.WindowKey, nil
 }

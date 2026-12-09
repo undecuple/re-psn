@@ -37,6 +37,15 @@ func cancelWhenClosed(r io.Reader, cancel func()) {
 	}()
 }
 
+// launchFileText is what --url-file holds: the one-use launch link on its own line and, with --window, the window key on
+// a second line (empty when a running app from before window keys gave none).
+func launchFileText(link string, window bool, key string) string {
+	if !window {
+		return link + "\n"
+	}
+	return link + "\n" + key + "\n"
+}
+
 func runUI(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("ui", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -47,6 +56,7 @@ func runUI(args []string, stdout, stderr io.Writer) int {
 	exitWithParent := fs.Bool("exit-with-parent", false, "stop cleanly when standard input closes; for a window shell that owns this process")
 	browser := fs.Bool("browser", false, "open a browser tab even when re-psn-window is installed beside this program")
 	urlFile := fs.String("url-file", "", "new private file for the one-use launch link")
+	window := fs.Bool("window", false, "for re-psn-window: also write a window key into --url-file; an app started this way takes actions only from a window holding a key")
 	addLink := fs.String("add-link", "", "fill in the Add server form from a re-psn://add link; nothing is saved until you press Add server")
 	joinLink := fs.String("join-link", "", "preselect a server, title ID and room on Play from a re-psn://join link; nothing is saved and the link's server is not contacted until you press a button")
 	linkRefused := fs.Bool("link-refused", false, "open the app with a note that a re-psn:// link was refused")
@@ -78,6 +88,10 @@ func runUI(args []string, stdout, stderr io.Writer) int {
 			return 2
 		}
 		join = &j
+	}
+	if *window && (*urlFile == "" || !*noOpen) {
+		fmt.Fprintln(stderr, "re-psn-app: --window requires --no-open and a private --url-file")
+		return 2
 	}
 	if *noOpen && *urlFile == "" {
 		fmt.Fprintln(stderr, "re-psn-app: --no-open requires a private --url-file")
@@ -124,14 +138,27 @@ func runUI(args []string, stdout, stderr io.Writer) int {
 		} else if *linkRefused {
 			pass = appinstance.RefusedLink
 		}
-		link, err := instance.ReopenWith(ctx, *profile, *binary, pass)
-		if err != nil && pass != "" {
-			// An older running app does not take links or the refused note: open it without one rather than nothing.
-			fmt.Fprintln(stderr, "re-psn-app: the running app did not take the link:", err)
-			link, err = instance.ReopenWith(ctx, *profile, *binary, "")
+		var link, key string
+		keyed := false
+		if *window {
+			link, key, err = instance.ReopenWindow(ctx, *profile, *binary, pass)
+			keyed = err == nil
+			if err != nil {
+				// A running app from before window keys refuses the request; it does not ask a window for a key either.
+				fmt.Fprintln(stderr, "re-psn-app: the running app gave no window key:", err)
+			}
+		}
+		if !keyed {
+			key = ""
+			link, err = instance.ReopenWith(ctx, *profile, *binary, pass)
+			if err != nil && pass != "" {
+				// An older running app does not take links or the refused note: open it without one rather than nothing.
+				fmt.Fprintln(stderr, "re-psn-app: the running app did not take the link:", err)
+				link, err = instance.ReopenWith(ctx, *profile, *binary, "")
+			}
 		}
 		if err == nil && *urlFile != "" {
-			_, err = createPrivate(*urlFile, func(w io.Writer) error { _, e := io.WriteString(w, link+"\n"); return e })
+			_, err = createPrivate(*urlFile, func(w io.Writer) error { _, e := io.WriteString(w, launchFileText(link, *window, key)); return e })
 		}
 		if err == nil && !*noOpen {
 			err = desktop.OpenBrowser(link)
@@ -143,12 +170,19 @@ func runUI(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stdout, "Opened the existing app; its owned server keeps running")
 		return 0
 	}
-	s, err := webui.New(webui.Options{ConfigPath: *configPath, ProfileDir: *profile, ServerBinary: *binary, Version: version})
+	s, err := webui.New(webui.Options{ConfigPath: *configPath, ProfileDir: *profile, ServerBinary: *binary, Version: version, WindowOnly: *window})
 	if err != nil {
 		fmt.Fprintln(stderr, "re-psn-app:", err)
 		return 1
 	}
 	defer s.Close()
+	windowKey := ""
+	if *window {
+		if windowKey, err = s.NewWindowKey(); err != nil {
+			fmt.Fprintln(stderr, "re-psn-app:", err)
+			return 1
+		}
+	}
 	if *linkRefused {
 		s.OfferRefused()
 	}
@@ -182,7 +216,7 @@ func runUI(args []string, stdout, stderr io.Writer) int {
 		}
 		if *urlFile != "" {
 			var e error
-			remove, e := createPrivate(*urlFile, func(w io.Writer) error { _, e := io.WriteString(w, link+"\n"); return e })
+			remove, e := createPrivate(*urlFile, func(w io.Writer) error { _, e := io.WriteString(w, launchFileText(link, *window, windowKey)); return e })
 			if e != nil {
 				return e
 			}

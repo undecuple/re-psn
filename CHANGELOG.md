@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+- App: when `re-psn-window` starts the app, every action (Play, saving or confirming a program, settings, Stop app and
+  the rest) also needs a window key that the app hands only to that window, through its private launch-link file, so a
+  copied session token can no longer start a program. A browser tab opened onto a window-started app can look but not
+  change anything and says so (start with `re-psn-app ui --browser` to use one); an app started in a browser keeps the
+  token-only rules. New `re-psn-app ui --window` flag, for the window only.
 - Server: `/metrics` counts more, all aggregate and not in `/api/stats`. `re_psn_tcp_refusals_total` has five new reasons:
   `banned` (a banned address, closed at accept), `proxy_header` (no valid PROXY header from a trusted proxy),
   `pass_max_unauth_conns`, `pass_max_unauth_per_addr` and `sign_in_timeout` (`-require-pass connect`). New counters:

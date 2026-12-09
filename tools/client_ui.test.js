@@ -107,6 +107,36 @@ test('API errors are bounded text, redact capabilities and distinguish an expire
   await assert.rejects(ui.makeAPI(token, async () => new Response('{malformed')).state(), SyntaxError);
   await assert.rejects(ui.makeAPI(token, async () => new Response(new Uint8Array([0xff]))).state(), TypeError);
 });
+test('the window key comes only from the window object, rides on every request and is redacted from errors', async () => {
+  const key = 'a3'.repeat(32);
+  assert.equal(ui.windowKeyOf({__rePsnWindowKey: key}), key);
+  for (const bad of [{}, {__rePsnWindowKey: key.toUpperCase()}, {__rePsnWindowKey: key.slice(1)}, {__rePsnWindowKey: key + '3'}, {__rePsnWindowKey: 42}, {__rePsnWindowKey: [key]}]) assert.equal(ui.windowKeyOf(bad), '');
+  assert.equal(ui.windowKeyOf(null), ''); assert.equal(ui.windowKeyOf(undefined), '');
+  assert.equal(ui.windowKeyOf({get __rePsnWindowKey() { throw new Error('blocked'); }}), '');
+  const calls = [], api = ui.makeAPI(token, async (url, options) => {calls.push([url, options]); return json({settings: {mode: 'play'}});}, key);
+  await api.state(); await api.post('/api/games/play', {name: 'G'}); await api.export('synthetic passphrase').catch(() => {});
+  assert.equal(calls.length, 3);
+  for (const [, options] of calls) { assert.equal(options.headers[ui.WINDOW_HEADER], key); assert.equal(options.headers.Authorization, 'Bearer ' + token); assert.equal(options.credentials, 'omit'); }
+  assert.ok(calls.every(([url, options]) => !url.includes(key) && !String(options.body || '').includes(key)), 'the key never goes in a path or a body');
+  const plain = [], browser = ui.makeAPI(token, async (url, options) => {plain.push(options); return json({settings: {mode: 'play'}});});
+  await browser.state(); await browser.post('/api/settings', {});
+  assert.ok(plain.every(options => !(ui.WINDOW_HEADER in options.headers)), 'a page without a key sends no window header');
+  await assert.rejects(ui.makeAPI(token, async () => json({error: 'refused ' + key + ' ' + token}, 403), key).post('/api/settings', {}), error => error.status === 403 && error.message === 'refused [redacted] [redacted]');
+  await assert.rejects(ui.makeAPI(token, async () => json({error: 'refused here'}, 403)).post('/api/settings', {}), error => error.message === 'refused here');
+});
+test('a browser tab onto an app the window started says it can only look, and the key is never stored', () => {
+  const key = '3'.repeat(64);
+  assert.equal(ui.windowOnlyNote({window_only: true}, ''), ui.WINDOW_ONLY_NOTE);
+  assert.match(ui.WINDOW_ONLY_NOTE, /re-psn-app ui --browser/);
+  assert.equal(ui.windowOnlyNote({window_only: true}, key), '');
+  assert.equal(ui.windowOnlyNote({window_only: false}, ''), '');
+  assert.equal(ui.windowOnlyNote({}, ''), ''); assert.equal(ui.windowOnlyNote(null, ''), '');
+  const js = fs.readFileSync(path.join(__dirname, '../app/internal/webui/assets/app.js'), 'utf8');
+  assert.doesNotMatch(js, /setItem\([^)]*[wW]indowKey/);
+  assert.match(js, /const windowKey = windowKeyOf\(window\); api = makeAPI\(token, fetch\.bind\(window\), windowKey\);/);
+  const session = js.slice(js.indexOf('function takeToken'), js.indexOf('function catalogBody'));
+  assert.doesNotMatch(session, /windowKey|__rePsnWindowKey/, 'the launch exchange and session storage never see the key');
+});
 test('catalog preview does not erase duplicate/case-alias/unknown input from backend validation', () => {
   const raw = '{"title_id":"ONE","title_id":"TWO","Title_ID":"ALIAS","unknown":true}';
   const posted = JSON.parse(JSON.stringify(ui.catalogBody(raw)));

@@ -1,7 +1,9 @@
 //! Native window for the re-psn desktop app. It starts `re-psn-app` (the Go
 //! program that serves the interface on a private loopback address), shows the
 //! one-use launch link in a window, and stops the app when the window closes.
-//! The shell holds no settings, profile or credentials of its own.
+//! The app also hands the window a window key through the same private file; the window gives it to its own page, which
+//! sends it with every request, so an app started by the window takes actions only from it (not from a copied session
+//! token). The shell holds no settings, profile or credentials of its own.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::{
@@ -65,15 +67,31 @@ fn private_dir() -> Result<PathBuf, String> {
     Ok(dir)
 }
 
-fn read_link(file: &Path, child: &mut Child) -> Result<String, String> {
+/// The launch-link file once both of its lines are complete: the one-use launch link and the window key (empty when an
+/// older running app gave none).
+fn launch_lines(file: &Path) -> Option<(String, String)> {
+    let s = fs::read_to_string(file).ok()?;
+    if s.matches('\n').count() < 2 {
+        return None;
+    }
+    let mut lines = s.lines();
+    let link = lines.next().unwrap_or("").trim().to_string();
+    let key = lines.next().unwrap_or("").trim().to_string();
+    Some((link, key))
+}
+
+/// Waits for the launch-link file (see launch_lines).
+fn read_launch(file: &Path, child: &mut Child) -> Result<(String, String), String> {
     let deadline = Instant::now() + START_TIMEOUT;
     loop {
-        if let Ok(s) = fs::read_to_string(file) {
-            if s.ends_with('\n') {
-                return Ok(s.trim().to_string());
-            }
+        if let Some(both) = launch_lines(file) {
+            return Ok(both);
         }
         if let Ok(Some(status)) = child.try_wait() {
+            // A second window onto a running app writes the file and stops at once: look once more.
+            if let Some(both) = launch_lines(file) {
+                return Ok(both);
+            }
             return Err(format!("the app stopped before it was ready ({status})"));
         }
         if Instant::now() > deadline {
@@ -94,6 +112,33 @@ fn check_link(link: &str) -> Result<tauri::Url, String> {
         return Err("the app printed a launch link that is not a plain local http address".into());
     }
     Ok(url)
+}
+
+/// A window key is 64 lowercase hex characters. An empty one means the running app gave none: an app from before window
+/// keys, which does not ask for one either.
+fn check_key(key: &str) -> Result<Option<String>, String> {
+    if key.is_empty() {
+        return Ok(None);
+    }
+    if key.len() == 64 && key.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+        Ok(Some(key.to_string()))
+    } else {
+        Err("the app printed an invalid window key".into())
+    }
+}
+
+/// Checks both lines of the launch-link file.
+fn check_launch((link, key): (String, String)) -> Result<(tauri::Url, Option<String>), String> {
+    Ok((check_link(&link)?, check_key(&key)?))
+}
+
+/// The script the window runs in its page before the page's own script: on the app's own origin only, it gives the page
+/// the window key as a read-only property. The page sends it with every request and never stores it. Both values were
+/// checked first (the origin comes from check_link, the key from check_key), so neither holds a quote or a backslash.
+fn window_script(origin: &str, key: &str) -> String {
+    format!(
+        "if (window.location.origin === \"{origin}\") Object.defineProperty(window, \"__rePsnWindowKey\", {{value: \"{key}\", enumerable: false, configurable: false, writable: false}});"
+    )
 }
 
 fn stop(b: Backend) {
@@ -124,11 +169,16 @@ fn app_args(user: &[String], link_file: &Path) -> Vec<std::ffi::OsString> {
         "--exit-with-parent".into(),
         "--url-file".into(),
         link_file.into(),
+        "--window".into(),
     ]);
     args
 }
 
-fn start() -> Result<(Backend, tauri::Url, Arc<AtomicBool>), String> {
+/// What start hands the window: the app it owns, the checked launch link, the window key if the app gave one, and
+/// whether another running app took over the link.
+type Started = (Backend, tauri::Url, Option<String>, Arc<AtomicBool>);
+
+fn start() -> Result<Started, String> {
     let dir = private_dir()?;
     let file = dir.join("link.txt");
     let mut child = Command::new(app_binary()?)
@@ -153,10 +203,10 @@ fn start() -> Result<(Backend, tauri::Url, Arc<AtomicBool>), String> {
             }
         });
     }
-    let link = read_link(&file, &mut child).and_then(|l| check_link(&l));
+    let launch = read_launch(&file, &mut child).and_then(check_launch);
     let _ = fs::remove_dir_all(&dir);
-    match link {
-        Ok(link) => Ok((Backend { child, stdin }, link, reopened)),
+    match launch {
+        Ok((link, key)) => Ok((Backend { child, stdin }, link, key, reopened)),
         Err(e) => {
             stop(Backend { child, stdin });
             Err(e)
@@ -165,7 +215,7 @@ fn start() -> Result<(Backend, tauri::Url, Arc<AtomicBool>), String> {
 }
 
 fn main() {
-    let (backend, link, reopened) = match start() {
+    let (backend, link, key, reopened) = match start() {
         Ok(v) => v,
         Err(e) => {
             eprintln!("re-psn: {e}");
@@ -180,10 +230,14 @@ fn main() {
         .manage(state)
         .setup(move |app| {
             let url = WebviewUrl::External(link.clone());
-            WebviewWindowBuilder::new(app, "main", url)
+            let mut window = WebviewWindowBuilder::new(app, "main", url)
                 .title("re:psn")
-                .inner_size(1100.0, 780.0)
-                .build()?;
+                .inner_size(1100.0, 780.0);
+            if let Some(key) = &key {
+                let origin = link.origin().ascii_serialization();
+                window = window.initialization_script(window_script(&origin, key));
+            }
+            window.build()?;
             // The app can also stop on its own (its Stop app button): close the window then.
             let handle = app.handle().clone();
             std::thread::spawn(move || loop {
@@ -273,18 +327,26 @@ mod tests {
     }
 
     #[test]
-    fn read_link_waits_for_a_complete_line() {
+    fn read_launch_waits_for_both_complete_lines() {
         let dir = private_dir().unwrap();
         let file = dir.join("link.txt");
-        fs::write(&file, "http://127.0.0.1:1/#token=ab").unwrap();
+        // The link line alone is not enough: the key line must follow.
+        fs::write(&file, "http://127.0.0.1:1/#token=abcd\n").unwrap();
         let writer = file.clone();
+        let key = "0a".repeat(32);
+        let full = format!("http://127.0.0.1:1/#token=abcd\n{key}\n");
         let t = std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(300));
-            fs::write(&writer, "http://127.0.0.1:1/#token=abcd\n").unwrap();
+            fs::write(&writer, full).unwrap();
         });
         let mut child = long_running();
-        let link = read_link(&file, &mut child).unwrap();
+        let (link, got) = read_launch(&file, &mut child).unwrap();
         assert_eq!(link, "http://127.0.0.1:1/#token=abcd");
+        assert_eq!(got, key);
+        // An empty key line (an older running app) reads as no key.
+        fs::write(&file, "http://127.0.0.1:1/#token=abcd\n\n").unwrap();
+        let (_, none) = read_launch(&file, &mut child).unwrap();
+        assert_eq!(none, "");
         let _ = child.kill();
         let _ = child.wait();
         t.join().unwrap();
@@ -292,10 +354,43 @@ mod tests {
     }
 
     #[test]
-    fn read_link_reports_an_app_that_stopped_early() {
+    fn check_key_accepts_only_lowercase_hex_or_nothing() {
+        assert_eq!(check_key("").unwrap(), None);
+        let key = "0a".repeat(32);
+        assert_eq!(check_key(&key).unwrap(), Some(key.clone()));
+        for bad in [
+            "0A".repeat(32),
+            "0a".repeat(31),
+            format!("{key}0"),
+            "g".repeat(64),
+            format!("{}\"", &key[..63]),
+            format!("{}\\", &key[..63]),
+        ] {
+            assert!(check_key(&bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn window_script_gives_the_key_only_to_the_apps_own_origin() {
+        let link = check_link("http://127.0.0.1:43241/#token=ab").unwrap();
+        let origin = link.origin().ascii_serialization();
+        assert_eq!(origin, "http://127.0.0.1:43241");
+        let key = "0a".repeat(32);
+        let script = window_script(&origin, &key);
+        let start = "if (window.location.origin === \"http://127.0.0.1:43241\") ";
+        assert!(script.starts_with(start), "{script}");
+        assert!(script.contains("Object.defineProperty(window, \"__rePsnWindowKey\""));
+        assert!(script.contains(&format!("value: \"{key}\"")));
+        assert!(script.contains("writable: false"));
+        assert!(script.contains("configurable: false"));
+        assert!(!script.contains("#token"));
+    }
+
+    #[test]
+    fn read_launch_reports_an_app_that_stopped_early() {
         let dir = private_dir().unwrap();
         let mut child = quick_exit(3);
-        let err = read_link(&dir.join("never.txt"), &mut child).unwrap_err();
+        let err = read_launch(&dir.join("never.txt"), &mut child).unwrap_err();
         assert!(err.contains("stopped before it was ready"), "{err}");
         fs::remove_dir_all(dir).unwrap();
     }
@@ -341,10 +436,11 @@ mod tests {
                 "--no-open",
                 "--exit-with-parent",
                 "--url-file",
-                "/tmp/l.txt"
+                "/tmp/l.txt",
+                "--window"
             ]
         );
-        assert_eq!(app_args(&[], Path::new("/l")).len(), 5);
+        assert_eq!(app_args(&[], Path::new("/l")).len(), 6);
     }
 
     #[test]

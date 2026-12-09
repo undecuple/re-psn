@@ -199,7 +199,8 @@ re-psn-app ui --no-open --url-file /private/new-launch-link.txt
 ```
 
 The output file must be new and contains a short-lived private launch link. Protect it; ordinary diagnostics print
-only the token-free loopback base. [Client UI](../docs/client-ui.md) covers reopen, shutdown and troubleshooting.
+only the token-free loopback base. `--window` (with `--no-open` and `--url-file`) is for `re-psn-window`: the file then
+holds a window key on a second line, and an app started that way takes actions only with a window key. [Client UI](../docs/client-ui.md) covers reopen, shutdown and troubleshooting.
 
 ## Add-server links
 
@@ -454,11 +455,17 @@ its arguments.
   server, title, room). The app refuses it when that no longer matches: after an edit in another tab, or when a newer
   join link has arrived since the page showed the room (then open the newest link). In a join link's panel, Play takes
   no click for about a second after the link is shown.
-- Session token: anyone holding the app's session token can set a program and confirm it, and so run a program as you;
-  the app cannot tell a click from a request made with the token, so the confirmation above does not stop them. What
-  stops that is how the token is kept: it is handed only to the page through a one-use launch link, every request must
-  come from the app's own loopback origin (Host, Origin and Sec-Fetch checks), and the page's Content Security Policy
-  allows no outside script.
+- Session token: in a browser tab, anyone holding the app's session token can set a program and confirm it, and so run
+  a program as you; the app cannot tell a click from a request made with the token, so the confirmation above does not
+  stop them. What stops that is how the token is kept: it is handed only to the page through a one-use launch link,
+  every request must come from the app's own loopback origin (Host, Origin and Sec-Fetch checks), and the page's
+  Content Security Policy allows no outside script.
+- Window key: when `re-psn-window` started the app (the usual start when the window is installed), the token alone is
+  not enough. Every action, Play and program changes included, must also carry a window key that the app hands only to
+  the window, through the same private file as the launch link; the window gives it to its own page, which sends it
+  with each request and never stores it. A browser tab opened onto that app can look but not change anything; to use a
+  browser tab, close the window and start the app with `re-psn-app ui --browser`. An app started in a browser keeps the
+  token-only rules. See [Client UI](../docs/client-ui.md#window-key) for what the key does and does not cover.
 
 Without a program, a game works as before: **Use** shows the line to give it. A game that does not read `PSNR_ROOM`
 still lands on the right server; choose the room in its lobby.

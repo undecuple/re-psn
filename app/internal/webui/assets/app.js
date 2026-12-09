@@ -19,6 +19,16 @@
     if (!match) throw new Error('Open the private launch link from the running app.');
     return match[1];
   }
+  // The re-psn window gives its page a window key before this script runs (as a read-only property of the window object);
+  // a browser tab has none. The key is sent with every request and never stored, shown or put in a link. When the window
+  // started the app, the app takes actions only with it.
+  const WINDOW_HEADER = 'X-Re-Psn-Window';
+  function windowKeyOf(scope) {
+    try { const key = scope ? scope.__rePsnWindowKey : ''; return typeof key === 'string' && /^[a-f0-9]{64}$/.test(key) ? key : ''; } catch { return ''; }
+  }
+  const WINDOW_ONLY_NOTE = 'The re-psn window started this app, so changes are made only in that window: this browser tab can look but not change anything. To use a browser tab instead, close the window and start the app with re-psn-app ui --browser.';
+  // The note for a page without a window key when the app takes actions only from its window, or ''.
+  function windowOnlyNote(state, windowKey) { return state && state.window_only === true && !windowKey ? WINDOW_ONLY_NOTE : ''; }
   function storageHandle(storage) { try { return typeof storage === 'function' ? storage() : storage; } catch { return null; } }
   function takeToken(location, history, storage) {
     const fragment = location.hash;
@@ -378,13 +388,14 @@
     for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; }
     return bytes;
   }
-  function makeAPI(token, fetcher) {
+  function makeAPI(token, fetcher, windowKey = '') {
     async function request(path, body, binary = false) {
       if (path !== '/api/state' && !ROUTES.has(path) || path === '/api/state' && body !== undefined) throw new Error('Unsupported local action.');
       const controller = new AbortController();
       const deadline = setTimeout(() => controller.abort(), path === '/api/servers/check-all' ? CHECK_ALL_MS : 30000);
       try {
         const headers = {Authorization: 'Bearer ' + token};
+        if (windowKey) headers[WINDOW_HEADER] = windowKey;
         const options = {method: body === undefined ? 'GET' : 'POST', headers, cache: 'no-store', credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', signal: controller.signal};
         if (body !== undefined) { headers['Content-Type'] = 'application/json'; options.body = JSON.stringify(body); }
         const response = await fetcher(path, options);
@@ -392,7 +403,7 @@
         const bytes = await responseBytes(response, binary && response.ok ? MAX_ARCHIVE : MAX_JSON);
         if (!response.ok) {
           let message = 'Local request failed (HTTP ' + response.status + ').';
-          try { const problem = JSON.parse(new TextDecoder('utf-8', {fatal: true}).decode(bytes)); if (typeof problem.error === 'string') message = clean(problem.error).split(token).join('[redacted]'); } catch {}
+          try { const problem = JSON.parse(new TextDecoder('utf-8', {fatal: true}).decode(bytes)); if (typeof problem.error === 'string') { message = clean(problem.error).split(token).join('[redacted]'); if (windowKey) message = message.split(windowKey).join('[redacted]'); } } catch {}
           const error = new Error(response.status === 401 ? 'Your private app session expired. Relaunch the app to open a new session.' : message);
           error.status = response.status; throw error;
         }
@@ -491,7 +502,7 @@
   }
   // Home's Check never reads the Play page's unsaved boxes: with unsaved or invalid edits it sends the person to Play instead.
   const homeCheckGate = (dirty, valid) => dirty || !valid ? 'go-play' : 'check';
-  const exported = {homeCheckGate, noticeLine, filterRooms, buildWords, displayName, memberLabels, nowPlaying, nowPlayingWords, nowPlayingLine, copyAddressNote, copyAddressLabel, statusWord, hostWord, statusTone, pingWord, pingTone, gameLine, MAX_ARCHIVE, SESSION_KEY, personal, hosting, ageWords, historyLine, historySpark, historySparkLabel, historyAge, historyClearWords, setupSteps, roomsNote, failureHints, copyText, lanPortFrom, lanRows, lanNote, inviteKind, inviteLoopbackOnly, inviteWanted, statusUptime, statusSummary, statusRows, statusKey, readGuard, clean, fragmentToken, takeToken, openSession, catalogBody, base64, clientAddress, localBind, selectedRelay, responseBytes, makeAPI, serverFormBody, doctorWord, doctorSteps, doctorNote, addOfferFields, addOfferNote, addOfferElsewhere, LINK_REFUSED, joinOfferFields, joinOfferNote, joinLaunchNote, joinOfferElsewhere, linkedRoomWords, linkedRoomPendingWords, linkedRoomState, doctorGate, COLOUR_SLOTS, COLOUR_DERIVED, validColour, contrast, colourSet, colourWarnings, mixColour, colourVars, exportColours, importColours, joinPlayGames, joinPlayChoice, joinPlayProblem, joinPlayWait, playConfirmText, ALLOW_SHARED_OPTION, playStarts, playBody, playTitle, playRoom, gameFormBody};
+  const exported = {homeCheckGate, noticeLine, filterRooms, buildWords, displayName, memberLabels, nowPlaying, nowPlayingWords, nowPlayingLine, copyAddressNote, copyAddressLabel, statusWord, hostWord, statusTone, pingWord, pingTone, gameLine, MAX_ARCHIVE, SESSION_KEY, personal, hosting, ageWords, historyLine, historySpark, historySparkLabel, historyAge, historyClearWords, setupSteps, roomsNote, failureHints, copyText, lanPortFrom, lanRows, lanNote, inviteKind, inviteLoopbackOnly, inviteWanted, statusUptime, statusSummary, statusRows, statusKey, readGuard, clean, fragmentToken, takeToken, openSession, windowKeyOf, windowOnlyNote, WINDOW_HEADER, WINDOW_ONLY_NOTE, catalogBody, base64, clientAddress, localBind, selectedRelay, responseBytes, makeAPI, serverFormBody, doctorWord, doctorSteps, doctorNote, addOfferFields, addOfferNote, addOfferElsewhere, LINK_REFUSED, joinOfferFields, joinOfferNote, joinLaunchNote, joinOfferElsewhere, linkedRoomWords, linkedRoomPendingWords, linkedRoomState, doctorGate, COLOUR_SLOTS, COLOUR_DERIVED, validColour, contrast, colourSet, colourWarnings, mixColour, colourVars, exportColours, importColours, joinPlayGames, joinPlayChoice, joinPlayProblem, joinPlayWait, playConfirmText, ALLOW_SHARED_OPTION, playStarts, playBody, playTitle, playRoom, gameFormBody};
   if (typeof module !== 'undefined' && module.exports) module.exports = exported;
   if (typeof document === 'undefined') return;
 
@@ -1517,7 +1528,7 @@
   controls();
   (async () => {
     let offer = null, join = null;
-    try { const capture = takeToken(location, history, () => sessionStorage); const token = await openSession(capture, () => sessionStorage, fetch.bind(window), fields => { offer = fields; }, fields => { join = fields; }); api = makeAPI(token, fetch.bind(window)); authenticated = true; controls(); await readState(true); if (offer) applyAddOffer(offer); else if (join) applyJoinOffer(join); }
+    try { const capture = takeToken(location, history, () => sessionStorage); const token = await openSession(capture, () => sessionStorage, fetch.bind(window), fields => { offer = fields; }, fields => { join = fields; }); const windowKey = windowKeyOf(window); api = makeAPI(token, fetch.bind(window), windowKey); authenticated = true; controls(); await readState(true); const note = windowOnlyNote(state, windowKey); if (note) message(note); if (offer) applyAddOffer(offer); else if (join) applyJoinOffer(join); }
     catch (error) { fail(error); text('bridge-state', 'Private session unavailable'); controls(); }
   })();
   const poll = setInterval(() => { if (!document.hidden) readState(); }, 4000);
