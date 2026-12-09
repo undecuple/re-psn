@@ -15,9 +15,19 @@
  * form, for setup and tests.
  *
  * Poll regularly for replies and idle heartbeats. The server drops a
- * connection that sends nothing for 90 seconds.
+ * connection that sends nothing for 90 seconds. The heartbeat and every deadline use a monotonic clock, so setting the
+ * system clock does not move them.
  *
- * Not thread-safe: one thread per psnr_client at a time.
+ * Not thread-safe: one thread per psnr_client at a time. Different clients on different threads are fine:
+ * psnr_connect_error is per thread, and the connect policy is the one process-wide setting (set it before the first
+ * connect).
+ *
+ * NULL clients: every function that takes a psnr_client accepts NULL and returns its failure value without touching
+ * anything: 0 from psnr_send, psnr_heartbeat, psnr_relay_available, psnr_pass_hint, psnr_relay_wrap and
+ * psnr_relay_unwrap_from; -1 from psnr_poll, psnr_call, psnr_rtt_ms, psnr_stream_connect and psnr_stream_accept;
+ * PSNR_AUTH_E_ARG from psnr_auth and psnr_set_compat_key; PSNR_DEAD_NONE from psnr_dead_reason and 0 from
+ * psnr_last_os_error. psnr_server_addr gives 0.0.0.0 port 0; psnr_probe_packet, psnr_punch_packet, psnr_report_rtt and
+ * psnr_close do nothing.
  *
  * What it touches. The client owns only the sockets it makes itself: the TCP
  * connection psnr_connect opens to the server, and the TCP connection each
@@ -31,8 +41,8 @@
  * reconnects by itself (psnr_poll returns -1 once the connection is lost), and
  * psnr_close closes it. A title that never calls psnr_connect sends nothing.
  * Process-wide effects: on Windows each psnr_connect and psnr_discover calls WSAStartup (2.2) and
- * the library never calls WSACleanup; psnr_connect_error and the connect policy
- * (psnr_set_connect_policy) are process-global values; the library starts no threads and installs no signal handlers or
+ * the library never calls WSACleanup; the connect policy (psnr_set_connect_policy) is a process-global value
+ * (psnr_connect_error is per thread); the library starts no threads and installs no signal handlers or
  * timers. It sends with plain send(), so on POSIX a write to a connection the
  * server has closed can raise SIGPIPE unless the title ignores that signal. It
  * resolves and connects over IPv4 only.
@@ -204,8 +214,8 @@ psnr_client* psnr_connect(const char* host, uint16_t port,
  * @brief psnr_connect with a time limit.
  *
  * The TCP connect is non-blocking and waits at most timeout_ms,
- * and so does the wait for HELLO_ACK: timeout_ms is one budget for both, the HELLO wait gets what
- * the connect left. timeout_ms <= 0 gives NULL. Otherwise the same as psnr_connect, which keeps its
+ * and so do the HELLO write and the wait for HELLO_ACK: timeout_ms is one budget for all three, the HELLO write and wait
+ * get what the connect left. timeout_ms <= 0 gives NULL. Otherwise the same as psnr_connect, which keeps its
  * blocking connect. DNS (getaddrinfo) is still blocking and is NOT covered by timeout_ms; a numeric
  * IPv4 host avoids it. NULL on failure, and on timeout.
  *
@@ -216,7 +226,7 @@ psnr_client* psnr_connect(const char* host, uint16_t port,
  * @param p2p_port      The UDP port the title takes peer traffic on (0 if none).
  * @param out_user_id   Receives the id the server assigned.
  * @param out_public_ip Receives the address the server sees this client at.
- * @param timeout_ms    One budget in milliseconds for the connect and the HELLO wait.
+ * @param timeout_ms    One budget in milliseconds for the connect, the HELLO write and the HELLO wait.
  * @return The connection, or NULL on failure or timeout.
  */
 psnr_client* psnr_connect_timeout(const char* host, uint16_t port,
@@ -239,8 +249,9 @@ psnr_client* psnr_connect_timeout(const char* host, uint16_t port,
  *                        returns -1 and opens nothing.
  * The callback returns nonzero to allow and 0 to refuse. No callback registered (the default, or
  * NULL) allows everything, exactly as before. The registration is process-wide, because
- * psnr_connect has no client yet: set it before the first connect, from the thread that connects;
- * the library keeps no lock. The callback must not call back into the library. Not covered:
+ * psnr_connect has no client yet: set it before the first connect or relay stream, and do not change it while
+ * another thread may connect or open a stream; the library keeps no lock (a function and its user pointer cannot be
+ * swapped as one atomic value). The callback must not call back into the library. Not covered:
  * psnr_discover (its UDP socket exists only if the title calls it) and the title's own P2P socket.
  */
 enum {
@@ -266,7 +277,8 @@ typedef int (*psnr_connect_policy_fn)(void* user, int purpose, const char* host,
  *
  * @param fn   The callback, or NULL for none (allows everything).
  * @param user Passed to the callback.
- * @note Process-wide: set it before the first connect, from the thread that connects; the library keeps no lock.
+ * @note Process-wide: set it before the first connect or relay stream, and not while another thread may connect; the
+ * library keeps no lock.
  * See the PSNR_PURPOSE_* values for what it covers.
  */
 void psnr_set_connect_policy(psnr_connect_policy_fn fn, void* user);
@@ -587,11 +599,12 @@ int psnr_discover(uint16_t port, int timeout_ms, psnr_found* out, int max);
  *  @{ */
 
 /**
- * @brief Last HELLO refusal diagnostic, process-global (PSNR_E_NAME_TAKEN: another
- * player has that name). A connect resets it only after the name lookup succeeds, so a
- * failed lookup, or a name or ID refused before connecting, leaves a prior code; a refused
- * or silent TCP connect leaves 0. Do not treat it as the definitive cause of every NULL
- * connect result.
+ * @brief The HELLO refusal of this thread's last connect (PSNR_E_NAME_TAKEN: another
+ * player has that name). Per thread: a connect on another thread does not change it. Every
+ * psnr_connect and psnr_connect_timeout resets it to 0 first, so a failed name lookup, a name or
+ * ID refused before connecting, and a refused or silent TCP connect all leave 0. 0 therefore
+ * means "no HELLO refusal was recorded", not "no error": do not treat it as the definitive cause
+ * of every NULL connect result.
  *
  * @return 0 if none; else the ERROR code the server sent, or PSNR_E_POLICY.
  */
@@ -694,9 +707,13 @@ uint32_t psnr_send(psnr_client* c, uint8_t type, const void* body, uint32_t len)
 /**
  * @brief Round trip reported to the server.
  *
- * The library times every psnr_call (send to
- * reply, so the server's own time is included) and keeps the smallest of the last
- * eight; psnr_rtt_ms returns it in milliseconds, or -1 before the first reply.
+ * The library times every request it sends with psnr_send or psnr_call (HELLO
+ * included) until its reply is read, by psnr_poll or psnr_call: send to reply, so the
+ * server's own time and the wait until the title polls are included. HEARTBEAT has no
+ * reply and is not timed. psnr_rtt_ms returns the smallest of the last eight in
+ * milliseconds, counting only those from the last 60 seconds, or -1 when there is none.
+ * A title that keeps reporting while no reply arrives sends 0xFFFF (unknown) once
+ * every sample is older than that, so the server stops showing an old value.
  * HEARTBEAT (automatic in psnr_poll, or psnr_heartbeat) carries it as an optional
  * 2-byte body, which the server shows next to the player's name on its status
  * page as reported by the player. Servers that do not know the field ignore it.
@@ -705,7 +722,7 @@ uint32_t psnr_send(psnr_client* c, uint8_t type, const void* body, uint32_t len)
  * psnr_heartbeat sends a HEARTBEAT now and returns the request id, or 0 on failure.
  *
  * @param c The connection.
- * @return The smallest of the last eight round trips in milliseconds, or -1 before the first reply.
+ * @return The smallest of the last eight round trips from the last 60 seconds, in milliseconds, or -1 if none.
  */
 int      psnr_rtt_ms(const psnr_client* c);
 
@@ -729,8 +746,9 @@ uint32_t psnr_heartbeat(psnr_client* c);
  * @brief Polls for the next reply or push.
  *
  * 1: *out holds the next reply or push. 0: nothing yet. -1: disconnected after
- * queued messages drain (psnr_dead_reason says why). Automatic heartbeat sends may wait for
- * writability, as psnr_send does.
+ * queued messages drain (psnr_dead_reason says why). When 20 seconds of the monotonic clock have
+ * passed since the last send, it first sends a HEARTBEAT; that send may wait for writability, as
+ * psnr_send does.
  *
  * @param c   The connection.
  * @param out Receives the message; free it with psnr_msg_free.
@@ -838,7 +856,7 @@ typedef struct {
 /**
  * @brief Decodes a ROOM_JOINED reply.
  *
- * ROOM_JOINED; 1 ok, 0 bad
+ * ROOM_JOINED; 1 ok, 0 bad, also for a message of another type (m->type is not PSNR_ROOM_JOINED)
  *
  * @param m   The reply.
  * @param out Receives the decoded reply; its pointers point into m's data.
@@ -871,7 +889,7 @@ int psnr_member_next(psnr_cursor* c, psnr_member* out);
 /**
  * @brief Decodes a ROOM_LIST reply.
  *
- * ROOM_LIST; 1 ok, 0 bad
+ * ROOM_LIST; 1 ok, 0 bad, also for a message of another type (m->type is not PSNR_ROOM_LIST)
  *
  * @param m     The reply.
  * @param c     Receives a cursor to read with psnr_room_next.
@@ -897,7 +915,7 @@ int psnr_room_next(psnr_cursor* c, psnr_room* out);
 /**
  * @brief Decodes a RANKING reply.
  *
- * RANKING; 1 ok, 0 bad
+ * RANKING; 1 ok, 0 bad, also for a message of another type (m->type is not PSNR_RANKING)
  *
  * @param m     The reply.
  * @param c     Receives a cursor to read with psnr_rank_next.

@@ -144,11 +144,11 @@ See [protocol.md section 14](protocol.md#14-security-considerations) for the ful
 |---|---|
 | Threads, signal handlers, timers | none |
 | Title sockets | never touched |
-| Process-global state | the connect policy (`psnr_set_connect_policy`) and the last HELLO refusal (`psnr_connect_error`); neither is locked |
+| Process-global state | the connect policy (`psnr_set_connect_policy`), not locked; the last HELLO refusal (`psnr_connect_error`) is per thread |
 | Windows | each `psnr_connect` and `psnr_discover` calls `WSAStartup` (version 2.2); `WSACleanup` is never called |
 | POSIX signals | sends use plain `send()`, so a write to a connection the server has closed can raise `SIGPIPE` unless your title ignores it |
 | Address families | IPv4 only: name resolution, connect, discovery, probe and relay helpers |
-| Clocks | deadlines use a monotonic clock; the heartbeat timer uses wall-clock `time()` |
+| Clocks | deadlines, the heartbeat timer and the round trip use a monotonic clock; setting the system clock moves none of them |
 
 ### Pitfalls
 
@@ -412,7 +412,7 @@ client plus the Go app client, and `python3 client/python/test_psnr_client.py` b
 - **`make` dirties `client/`.** Build in a copy, or add `psnr.o`, `psnr_app.o`, `libpsnr.a` and `psnr.pc` to your
   ignore list.
 - **Vendoring two commits' worth of files.** `psnr.c` and `psnr.h` move together; copy both from one commit.
-- **`NULL` from `psnr_connect*`** is the only signal. The next chapter tells you what the process-global
+- **`NULL` from `psnr_connect*`** is the only signal. The next chapter tells you what the per-thread
   `psnr_connect_error` can and cannot tell you.
 
 ---
@@ -457,7 +457,8 @@ Both functions set `TCP_NODELAY` and then switch the socket to non-blocking. Wha
 |---|---|---|
 | DNS (`getaddrinfo`) | blocks, not bounded | blocks, **not bounded by `timeout_ms`** |
 | TCP connect | blocking `connect()`, the operating system's own timeout applies | non-blocking, bounded by `timeout_ms` |
-| Wait for HELLO_ACK | a fixed 5000 ms | the remainder of **one shared budget** started at entry |
+| HELLO write | up to `PSNR_SEND_TIMEOUT_MS` (5000 ms) if the socket will not take it | the remainder of **one shared budget** started at entry |
+| Wait for HELLO_ACK | a fixed 5000 ms | what is left of that budget |
 | `timeout_ms <= 0` | not applicable | returns `NULL` at once |
 
 Rule of thumb: always use `psnr_connect_timeout`, give it a numeric IPv4 host if you can (that avoids DNS), and never call
@@ -477,8 +478,8 @@ The callback returns nonzero to allow and 0 to refuse. `purpose` is `PSNR_PURPOS
 address before the socket is made (a refused address is skipped and the next is tried; if every address is refused, connect
 returns `NULL` and `psnr_connect_error()` returns `PSNR_E_POLICY`, 1000), or `PSNR_PURPOSE_STREAM` (2), asked for each relay
 leg (`host` is `NULL`; a refusal returns -1 and opens nothing). A `NULL` function allows everything. It is process-wide and
-unlocked: set it before the first connect, from the thread that connects, and do not call back into the library from the
-callback. It does not cover `psnr_discover` or your own peer socket.
+unlocked (a function and its user pointer cannot be swapped as one atomic value): set it before the first connect or relay
+stream, do not change it while another thread may connect, and do not call back into the library from the callback. It does not cover `psnr_discover` or your own peer socket.
 
 ### Started by the desktop app
 
@@ -695,23 +696,22 @@ starting with a letter, as in chapter 1. That is a recommendation, not the serve
 int psnr_connect_error(void);
 ```
 
-It returns the last HELLO refusal: 0 if none, otherwise the `ERROR` code the server sent, or `PSNR_E_POLICY` when your
-connect policy refused every address. It is a **process-global** that the library resets only after name resolution has
-succeeded, and again just before HELLO is sent. A failure at an earlier stage therefore keeps the old value. Observed
-sequence: a connect with an empty `comm_id` sets it to 1; a following connect that fails in DNS still reads 1; so does a
-following connect with a 17-byte name, and `psnr_connect_timeout` with `timeout_ms <= 0` does not touch it either. A refused
-TCP port and a silent server leave it at 0 (it was reset after the lookup), so it does not distinguish "never reached the
-server" from "no refusal yet".
+It returns the HELLO refusal of this thread's last connect: 0 if none, otherwise the `ERROR` code the server sent, or
+`PSNR_E_POLICY` when your connect policy refused every address. It is **per thread**: a connect on another thread does not
+change it, so read it on the thread that connected. Every `psnr_connect` and `psnr_connect_timeout` resets it to 0 first,
+so a connect that fails in DNS, one with a name or ID the client refuses, one with `timeout_ms <= 0`, a refused TCP port and
+a silent server all leave 0. It therefore does not distinguish "never reached the server" from "no refusal".
 
-How to use it safely: read it only straight after a `NULL` return, treat 0 as "no HELLO refusal known", treat a nonzero value
-as a hint for the log and the UI, and never branch a retry loop on it alone. It is not thread-safe: do not connect from two
-threads at once. `psnr_discover` does not touch it.
+How to use it safely: read it only straight after a `NULL` return, on the same thread, treat 0 as "no HELLO refusal known",
+treat a nonzero value as a hint for the log and the UI, and never branch a retry loop on it alone. `psnr_discover` does not
+touch it.
 
 ### Heartbeat, idle time and the RTT report
 
 The server drops a connection that sends no frame for **90 seconds**; the clock starts at accept, so it applies before HELLO
 too. Any frame resets it, and a HELLO is a frame. The C client sends a HEARTBEAT from inside `psnr_poll` when 20 seconds
-have passed since any successful send (any send, including your own requests, resets that timer). Three things follow:
+have passed since any successful send (any send, including your own requests, resets that timer). It measures those 20
+seconds on a monotonic clock, so a system clock set backwards or forwards neither delays nor hurries it. Three things follow:
 
 1. The only automatic heartbeat is inside `psnr_poll`. There is no timer and no thread. A title that stops polling for 90
    seconds is dropped, and a title that only ever blocks in `psnr_call` sends no heartbeats at all.
@@ -722,10 +722,13 @@ have passed since any successful send (any send, including your own requests, re
    requests.
 
 The optional body of a heartbeat is `rtt_ms u16`, the client's last measured round trip. The client keeps it like this:
-`psnr_call` times each call, from send to reply (so the server's own time is included), into a ring of eight samples,
-ignoring samples above 60000 ms; `psnr_rtt_ms(c)` returns the smallest of the last eight, or -1 with no sample. The header
-says "-1 before the first reply", but `psnr_connect`'s own HELLO is a timed call, so after a successful connect there is
-already a sample (0 ms on loopback, as the output above shows). Replies you pick up with `psnr_poll` are not timed.
+every request sent with `psnr_send` or `psnr_call` is timed from the send until its reply is read, by `psnr_poll` or
+`psnr_call` (so the server's own time, and the time until you poll, are included), into a ring of eight samples, ignoring
+samples above 60000 ms. HEARTBEAT has no reply and is not timed. `psnr_rtt_ms(c)` returns the smallest of the last eight that
+are at most 60 seconds old, or -1 with none. `psnr_connect`'s own HELLO is timed, so after a successful connect there is
+already a sample (0 ms on loopback, as the output above shows). A title that sends no request for a minute has no fresh
+sample: with reporting on, its heartbeats then carry `0xFFFF` (unknown) rather than an old value, until a reply gives a new
+one.
 
 Reporting is **off by default**. `psnr_report_rtt(c, 1)` turns it on, which is recommended: then each heartbeat carries the
 number, the server shows it on its status page and in `/api/stats` (`rtt_ms`, `null` when none or older than 3 minutes), and
@@ -756,8 +759,8 @@ static int pump(psnr_client* c)
 | What | Value | Where it applies |
 |---|---|---|
 | `psnr_connect` wait for HELLO_ACK | 5000 ms, fixed | after the TCP connect |
-| `psnr_connect_timeout` | `timeout_ms`, one shared budget | connect and HELLO together; not DNS |
-| Automatic heartbeat | 20 s of no sends | inside `psnr_poll` only |
+| `psnr_connect_timeout` | `timeout_ms`, one shared budget | connect, HELLO write and HELLO_ACK together; not DNS |
+| Automatic heartbeat | 20 s of no sends, on a monotonic clock | inside `psnr_poll` only |
 | One write of a request (`PSNR_SEND_TIMEOUT_MS`) | 5000 ms | per write (header, then body); then `PSNR_DEAD_SEND_TIMEOUT` |
 | Server idle limit | 90 s with no frame | from accept, including before HELLO |
 | Server request rate | 200 frames per second | per connection, `-max-req-rate` |
@@ -945,7 +948,7 @@ ConnectionError: connection lost: [Errno 32] Broken pipe
 | `psnr_server_parse(s, host, size, &port)`, `psnr_title_parse(s, title)`, `psnr_room_parse(s, &room)` | the same, for a string | -1 | no |
 | `psnr_heartbeat(c)` | request id | 0 on a failed write | may wait up to 5 s on a stalled write |
 | `psnr_report_rtt(c, on)` | nothing | none | no |
-| `psnr_rtt_ms(c)` | ms, or -1 with no sample | none | no |
+| `psnr_rtt_ms(c)` | ms, or -1 with no sample from the last 60 s | none | no |
 | `psnr_dead_reason(c)` | `PSNR_DEAD_*` | none | no |
 | `psnr_last_os_error(c)` | OS error or 0 | none | no |
 | `psnr_relay_available(c)` | HELLO_ACK bit 0 | none | no |
@@ -961,7 +964,8 @@ client-isolated Wi-Fi. Keep a manual `host:port` path next to it.
 
 ### Pitfalls
 
-- **Reading `psnr_connect_error()` as the cause of every `NULL`.** It is sticky (see above).
+- **Reading `psnr_connect_error()` as the cause of every `NULL`.** 0 only means no HELLO refusal (see above); read it on
+  the thread that connected.
 - **Same name, same machine.** Two instances kick each other; one `ERROR 8` shows up only from another address.
 - **A title that blocks in `psnr_call` for long stretches** sends no heartbeat and gets dropped at 90 seconds.
 - **`SIGPIPE`.** Call `signal(SIGPIPE, SIG_IGN)` once on POSIX (`<signal.h>`), or a write after the server
@@ -984,12 +988,16 @@ a single networking owner thread per client, with queues to and from the thread 
 blocking transport work away from timing-sensitive guest execution. Inside the owner, use the asynchronous pair
 `psnr_send` and `psnr_poll`; reserve `psnr_call` for setup, tests and tools.
 
+Different clients on different threads need no lock of yours: `psnr_connect_error` is per thread and `psnr_discover` may run
+on several threads at once. The one shared setting is the connect policy: set it before the first connect. Every function that
+takes a client accepts `NULL` and returns its failure value (the list is in `psnr.h`).
+
 ### Which calls block
 
 | Call | Blocks for | Notes |
 |---|---|---|
 | `psnr_connect` | DNS, the OS's TCP connect timeout, then 5 s | never on a frame thread |
-| `psnr_connect_timeout` | the budget, except DNS | |
+| `psnr_connect_timeout` | the budget, except DNS | the HELLO write is inside the budget too |
 | `psnr_call` | the send (up to 5 s per write) plus `timeout_ms` | `timeout_ms` is **not** a whole-operation deadline |
 | `psnr_auth` | the send (up to 5 s per write) plus `timeout_ms` | covered with [sign-in passes](api.md#sign-in-passes) |
 | `psnr_discover` | all of `timeout_ms` | even when it has found fewer than `max` |
@@ -1155,7 +1163,8 @@ too long. Read these carefully:
 - Other messages (pushes, replies to other requests) stay queued for `psnr_poll`.
 - A reply that was already queued is returned even if the connection died afterwards.
 - Requests the server never answers, such as `HEARTBEAT`, time out.
-- Only `psnr_call` replies feed the round trip ring.
+- Every reply to a request sent with `psnr_send` or `psnr_call` feeds the round trip ring, when `psnr_poll` or `psnr_call`
+  reads it.
 
 The helper that makes `psnr_call` safe to use. It turns the three outcomes and the `ERROR` reply into one integer, and frees the
 reply on every failure path so the caller frees it only on success:
@@ -1209,7 +1218,7 @@ static const char* error_text(int code)
 | Function | Success | Failure | Where the detail is |
 |---|---|---|---|
 | `psnr_connect`, `psnr_connect_timeout` | client pointer | `NULL` | `psnr_connect_error()` (hint) |
-| `psnr_send`, `psnr_heartbeat` | request id (nonzero) | 0 | `psnr_dead_reason` (NONE means a bad argument) |
+| `psnr_send`, `psnr_heartbeat` | request id (nonzero) | 0 | `psnr_dead_reason` (NONE means a bad argument or a `NULL` client) |
 | `psnr_call` | 1 | 0 timeout, -1 dead, bad send or too long | `ERROR` is a successful 1 with `type == PSNR_ERROR` |
 | `psnr_poll` | 1 message | 0 nothing, -1 lost | `psnr_dead_reason`, `psnr_last_os_error` |
 | `psnr_auth` | 0 | a positive server `ERROR` code, or negative `PSNR_AUTH_E_*` (ARG -1, IO -2, TIMEOUT -3, REPLY -4, NOMEM -5) | -3 may still have been accepted: call again |
@@ -1245,12 +1254,13 @@ treat any unknown code as a general failure.
 Note the asymmetry for unknown rooms: `JOIN_ROOM` answers 2, every other room request answers 5. See
 [protocol.md section 11](protocol.md#11-errors) and [api.md](api.md#session) for the full table.
 
-### Decoders are strict, and do not check the type
+### Decoders are strict, and check the type
 
 `psnr_room_joined_parse`, `psnr_room_list_parse`, `psnr_ranking_parse` and `psnr_caps_parse` return 0 for a short, damaged or
 over-long payload, and read nothing past the end. Specifically, trailing bytes make them fail; that is why a server may not
-grow those replies without a capability bit (chapter 5). Only `psnr_caps_parse` checks
-`m->type`; the room, list and ranking parsers do **not**, so test `reply.type` first. `psnr_member_parse` decodes one member
+grow those replies without a capability bit (chapter 5). Each also checks `m->type` and returns 0 for another message
+type (an `ERROR` reply, say), as `psnr_notice_parse` does; testing `reply.type` first still tells you which case you have.
+`psnr_member_parse` decodes one member
 (29 bytes plus a blob), for `MEMBER_JOINED` after its room id. Pointers to blobs inside a decoded struct point into the
 message's `data` and die at `psnr_msg_free`: copy anything you keep.
 
@@ -1661,7 +1671,7 @@ Facts about the reply and its decoder:
 
 - `psnr_room_joined_parse` checks every member and the trailing bytes up front. A 0 means a damaged reply, not
   "no members".
-- It does not check `m->type`. An ERROR payload is 4 bytes and only fails the length check, so test the type first.
+- It returns 0 for a message of another type, such as an ERROR reply; test the type first to tell the two apart.
 - Every pointer in `psnr_room_joined` and `psnr_member` (`external`, `internal`, `data`) points into the `psnr_msg`.
   They are valid until you call `psnr_msg_free`. Copy what you keep.
 - `online_id` comes out NUL-terminated, and any byte outside `0x20`-`0x7E` is replaced by `?`.
@@ -2074,7 +2084,7 @@ Decoders and helpers:
 
 | Function | Returns | Notes |
 |---|---|---|
-| `psnr_room_joined_parse(msg, &rj)` | 1 ok, 0 damaged | does not check the type; pointers valid until `psnr_msg_free` |
+| `psnr_room_joined_parse(msg, &rj)` | 1 ok, 0 damaged or another type | pointers valid until `psnr_msg_free` |
 | `psnr_member_next(&cursor, &member)` | 1 per member, then 0 | the cursor is `rj.members` |
 | `psnr_member_parse(p, len, &member, &used)` | 1 ok, 0 damaged | one member entry; `used` may be `NULL` |
 | `psnr_room_list_parse(msg, &cursor, &total)` | 1 ok, 0 damaged | `total` may be `NULL` |
@@ -2252,7 +2262,7 @@ A ROOM_MSG does not change the state of the lobby, so it is left to the caller.
 
 Own the client in one place, call `psnr_poll` in a loop until it returns 0 on every frame (or every tick of your
 adapter), and free every message. The loop must run often enough to keep the connection alive: `psnr_poll` sends a
-HEARTBEAT itself when 20 seconds have passed since the last send, and that write is the only place it can block
+HEARTBEAT itself when 20 seconds (on a monotonic clock) have passed since the last send, and that write is the only place it can block
 (up to `PSNR_SEND_TIMEOUT_MS`).
 
 ```c
@@ -2659,7 +2669,8 @@ All three go through `psnr_call` (blocking) or `psnr_send` (the reply then comes
 - **A missing player is rank 0**, not score 0.
 - **ERROR 6 is overloaded** (a limit, or a failed store). Scores and rooms are in memory only.
 - **No deletion, no per-title board configuration, no large attached data.** The server has none of these.
-- **Check the type before parsing.** `psnr_ranking_parse` does not check `m->type`.
+- **Check the type before parsing.** `psnr_ranking_parse` returns 0 for another type, so an ERROR reply looks like a
+  damaged one unless you test `m->type` first.
 
 ## 9. From sceNpMatching2-style calls to psnr calls
 
@@ -3300,7 +3311,7 @@ enum path choose_path(const peer_state* s, uint64_t now, int relay_ok, uint64_t 
 
 | Signature | Returns | Errors and notes | Blocks |
 |---|---|---|---|
-| `psnr_connect_timeout(host, port, comm_id, online_id, p2p_port, &user_id, public_ip, timeout_ms)` | client, or `NULL` | `timeout_ms <= 0` returns `NULL`; one budget for the connect and the HELLO wait; use a numeric IPv4 host (DNS is not covered by the budget) | up to `timeout_ms` |
+| `psnr_connect_timeout(host, port, comm_id, online_id, p2p_port, &user_id, public_ip, timeout_ms)` | client, or `NULL` | `timeout_ms <= 0` returns `NULL`; one budget for the connect, the HELLO write and the HELLO wait; use a numeric IPv4 host (DNS is not covered by the budget) | up to `timeout_ms` |
 | `psnr_server_addr(c, ip[4], &port)` | void | the TCP peer address; assumes the UDP server uses the same address and port | no |
 | `psnr_probe_packet(c, out[17])` | void | reads the current token at call time | no |
 | `psnr_punch_packet(c, out[9])` | void | | no |
@@ -3514,7 +3525,8 @@ after a write that stalls for 30 seconds. After setup, deadlines on the raw sock
 ### 12.4 The connect policy covers relay legs
 
 A host program can refuse the connections the library makes with `psnr_set_connect_policy(fn, user)`. It is process-wide:
-set it before the first connect, from the connecting thread; there is no lock, and the callback must not call the library.
+set it before the first connect, and not while another thread may connect; there is no lock, and the callback must not call
+the library.
 
 - `PSNR_PURPOSE_SERVER` (1): called once per resolved address, with the host text as typed. A refused address is skipped. If
   all are refused, `psnr_connect` returns `NULL` and `psnr_connect_error()` is `PSNR_E_POLICY` (1000, a local code that
@@ -3638,7 +3650,7 @@ and `connect_lan_or_manual` connected to it.
 | Signature | Returns | Errors and notes | Blocks |
 |---|---|---|---|
 | `psnr_discover(port, timeout_ms, out, max)` | number found (0 or more), or -1 | -1 for `out == NULL`, `max <= 0`, a socket failure, or nothing could be sent; negative `timeout_ms` counts as 0; does not touch `psnr_connect_error` | up to `timeout_ms` (the whole time when nobody answers) |
-| `psnr_connect_error()` | last HELLO ERROR code, or 0 | process-global, can be stale | no |
+| `psnr_connect_error()` | the HELLO ERROR code of this thread's last connect, or 0 | per thread; reset to 0 by each connect | no |
 
 ### 13.2 Pitfalls
 
@@ -4067,6 +4079,7 @@ connection (the old client's next `psnr_poll` returns -1 with `PSNR_DEAD_PEER_CL
 | `client/test_call_deadline.c`, `TestCClientCallDeadline` | Linux only. Wraps `send`, `poll` and `clock_gettime` with a fake clock to check that `psnr_call`'s reply wait starts after the send |
 | `client/test_queue_bounds.c`, `TestCClientQueueBounds` | Linux only. A child process plays a server that floods pushes; checks that one `psnr_poll` reads at most about `PSNR_PUMP_MAX_BYTES` and that the queue limits end the connection with `PSNR_DEAD_QUEUE_FULL` while the queued messages stay readable. |
 | `client/test_relay_pair.c`, `TestCClientRelayPair` | POSIX only. Two native clients move 65553 bytes each way through the real relay |
+| `client/test_hardening.c`, `TestCClientHardening` | Linux only. Wraps `send`, `time` and `clock_gettime` with fake clocks: the heartbeat follows the monotonic clock when the wall clock jumps, replies read by `psnr_poll` refresh the round trip and old samples stop being reported, `psnr_connect_error` is per thread, every function taking a client accepts `NULL`, the room, room-list and ranking decoders refuse another type, and `psnr_connect_timeout`'s budget bounds the HELLO write |
 | `client/test_env.c`, `TestCClientEnv` | the `PSNR_SERVER`, `PSNR_TITLE` and `PSNR_ROOM` helpers: valid, edge, invalid, empty and unset values, and that nothing is written unless the value is valid. Needs no server |
 | `client/test_notice.c`, `TestCClientNotice` | NOTICE: the decoder, a notice that is current when the client asks, a client that did not ask, and a notice sent while connected |
 | `TestCClientReportsRTT` (`server/rtt_client_test.go`) | the round trip a client reports reaches the server |
@@ -4136,8 +4149,8 @@ int main(void)
 
 The library has no logging and no function that turns a code into text. You log, per connection:
 
-- the `psnr_connect` result, and `psnr_connect_error()` when it is `NULL` (only the last HELLO diagnostic; it is
-  process-global, a failed name lookup can leave an earlier code, and a refused or silent TCP connect leaves 0);
+- the `psnr_connect` result, and `psnr_connect_error()` when it is `NULL` (only the HELLO diagnostic of this thread's last
+  connect; a failed name lookup and a refused or silent TCP connect leave 0);
 - `user_id` and the public address the server saw (the `out_public_ip` of connect);
 - `psnr_relay_available`, the GET_CAPS bits and version, and `psnr_pass_hint`;
 - when `psnr_poll` returns -1: `psnr_dead_reason` and `psnr_last_os_error`;

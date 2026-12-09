@@ -147,9 +147,9 @@ heartbeat timer. Poll regularly enough to send the 20-second idle heartbeat befo
 
 `psnr_call` is convenient for the synthetic example and setup: its reply-wait timeout starts **after** transmission,
 does not bound DNS/connect/send, and does not cancel a request. A late reply can still arrive; a timed-out room creation
-may already have happened. Do not blindly retry side-effecting operations. `psnr_connect_error` is process-global last
-HELLO diagnostic state and can retain a prior error on an earlier-stage failure; it is not a definitive cause for
-every NULL return. Serialize connect attempts and reads of this shared diagnostic across clients. Plan and test
+may already have happened. Do not blindly retry side-effecting operations. `psnr_connect_error` is the per-thread HELLO
+diagnostic of that thread's last connect, reset to 0 at the start of each connect; it is not a definitive cause for
+every NULL return. Read it on the thread that connected. Plan and test
 cancellation/shutdown behavior rather than assuming a timeout interrupts all I/O.
 
 On Windows, preserve SOCKET width for returned stream handles and close them with `closesocket`. Coordinate Winsock
@@ -160,7 +160,8 @@ lifetime with the host runtime: this C-client snapshot calls `WSAStartup` on con
 `psnr.h` has bounds-checked decoders for the payloads titles read most: `psnr_room_joined_parse` (ROOM_JOINED, with a member
 cursor read by `psnr_member_next`), `psnr_member_parse` (one member entry, as in MEMBER_JOINED after its `room_id`),
 `psnr_room_list_parse` with `psnr_room_next` (ROOM_LIST) and `psnr_ranking_parse` with `psnr_rank_next` (RANKING). Each checks every
-length against the message before it reads a field and returns 0 for a short, damaged or over-long payload. A cursor starts
+length against the message before it reads a field and returns 0 for a short, damaged or over-long payload, or a
+message of another type. A cursor starts
 valid and `next` returns 1 per entry, then 0. Blob pointers in a result point into the `psnr_msg` and are valid until
 `psnr_msg_free`; `online_id` fields come out NUL-terminated and printable. Names you send are limited to 12 bytes
 (`comm_id`) and 16 (`online_id`): `psnr_connect` returns NULL for a longer one instead of cutting it, and a name read

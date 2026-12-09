@@ -62,16 +62,17 @@ These are the rules the code supports. They come from the header comment of `cli
 
 - **One thread per client at a time.** The library has no locks. Either one thread owns a `psnr_client` for its whole
   life, or you hold your own lock around every call on it.
-- **Different clients on different threads are fine, with three exceptions.** `psnr_connect_error` is one process-wide
-  value that every connect can write. The connect policy (`psnr_set_connect_policy`) is one process-wide setting, read
-  by every connect and every relay stream. `psnr_discover` keeps a small process-wide counter. Take one lock around
-  connecting and reading `psnr_connect_error`, set the policy before the first connect, and run discovery from one
-  thread at a time. `adapter.c` uses `connect_lock` for the first.
+- **Different clients on different threads are fine, with one exception.** `psnr_connect_error` is per thread: it
+  tells the thread that connected about its own last connect, and a connect on another thread does not change it.
+  `psnr_discover` may run on several threads at once. The connect policy (`psnr_set_connect_policy`) is one
+  process-wide setting with no lock, read by every connect and every relay stream: set it before the first connect and
+  do not change it while another thread may connect. `adapter.c` still takes `connect_lock` around its connect; that
+  is harmless and no longer needed for `psnr_connect_error`.
 - **The helpers that take a `const psnr_client*`** (`psnr_rtt_ms`, `psnr_dead_reason`, `psnr_last_os_error`,
   `psnr_server_addr`, `psnr_probe_packet`, `psnr_punch_packet`, `psnr_relay_wrap`, `psnr_relay_unwrap_from`,
   `psnr_relay_available`, `psnr_pass_hint`, `psnr_stream_connect`, `psnr_stream_accept`) only read the client. Most of
-  what they read is set at connect, but `psnr_rtt_ms` and `psnr_dead_reason` read what `psnr_call` and a failed send or
-  read change, and `psnr_auth` can replace the UDP token that probes, relay datagrams and streams carry. The one-thread
+  what they read is set at connect, but `psnr_rtt_ms` and `psnr_dead_reason` read what a reply, a failed send or a
+  failed read change, and `psnr_auth` can replace the UDP token that probes, relay datagrams and streams carry. The one-thread
   rule still applies to them: call them on the owner, or under the same lock.
 - **Pure functions need no client:** the decoders (`psnr_room_joined_parse`, `psnr_member_parse`, `psnr_room_list_parse`,
   `psnr_ranking_parse`, `psnr_caps_parse`, `psnr_notice_parse` and their `next` functions), `psnr_put*`, `psnr_get*`,
@@ -82,7 +83,7 @@ Which calls block:
 | Call | Can block for | Where to call it |
 |---|---|---|
 | `psnr_connect` | DNS, the OS's TCP connect timeout, then a fixed 5 s wait for HELLO_ACK | the worker only |
-| `psnr_connect_timeout` | DNS, then `timeout_ms` for the TCP connect and HELLO_ACK together | the worker only |
+| `psnr_connect_timeout` | DNS, then `timeout_ms` for the TCP connect, the HELLO write and HELLO_ACK together | the worker only |
 | `psnr_call`, `psnr_auth`, `psnr_set_compat_key` | the send, then up to `timeout_ms` for the reply | the worker only, for setup |
 | `psnr_stream_connect`, `psnr_stream_accept` | `timeout_ms` (a negative value has no deadline) | the worker, or a thread of their own (see [Peer transport](#peer-transport)) |
 | `psnr_discover` | about `timeout_ms` | the worker, or a menu thread |
@@ -103,16 +104,17 @@ What polling does:
   marked dead with `PSNR_DEAD_QUEUE_FULL`.
 - **The heartbeat lives inside `psnr_poll`.** When 20 seconds have passed since the last send, `psnr_poll` sends a
   HEARTBEAT first. The server sends no reply to it, and drops a connection that sends nothing for 90 seconds. So poll at least
-  every few seconds, even when the game is idle. The 20-second check uses `time()`, the wall clock, with one-second
-  steps: a clock set backwards delays it. If that matters to you, call `psnr_heartbeat` from the worker on your own
-  monotonic timer as well.
+  every few seconds, even when the game is idle. The 20-second check uses a monotonic clock (`CLOCK_MONOTONIC`, or
+  `GetTickCount64` on Windows), so setting the system clock does not delay or hurry it.
 - **`psnr_call` takes only its own reply.** Every other reply and push stays queued for the next `psnr_poll`. Its
   `timeout_ms` starts after the send, and a timeout does not cancel the request: the reply can still arrive later out of
   `psnr_poll`, with a request id you no longer track. Drop such replies. A `timeout_ms` of 0 or less returns after one
   read.
-- **The round trip.** Only `psnr_call` replies are timed for `psnr_rtt_ms`. The connect counts, because HELLO is sent
-  with `psnr_call`. An adapter that uses only `psnr_send` and `psnr_poll` after setup keeps reporting the setup round
-  trips. `psnr_report_rtt(c, 1)` turns the report on; it is off by default.
+- **The round trip.** Every request sent with `psnr_send` or `psnr_call` (HELLO too) is timed until its reply is read,
+  by `psnr_poll` or `psnr_call`. The time until the worker polls is part of it, so poll often. HEARTBEAT has no reply
+  and is not timed. `psnr_rtt_ms` is the smallest of the last eight samples from the last 60 seconds, or -1. An adapter
+  that sends no request for a minute reports 0xFFFF (unknown) in its heartbeats instead of an old value.
+  `psnr_report_rtt(c, 1)` turns the report on; it is off by default.
 
 Who owns what:
 
@@ -123,7 +125,8 @@ Who owns what:
   dispatcher frees the copy after the callback.
 - `psnr_close` frees the queued messages and the client. A message you already took is separate memory; free it before
   or after. Do not use the client pointer after `psnr_close`: read `psnr_dead_reason` and `psnr_last_os_error` first.
-- `psnr_close(NULL)` does nothing. `psnr_send`, `psnr_poll` and most other calls do not check for NULL.
+- Every call that takes a client accepts NULL and returns its failure value (0 from `psnr_send`, -1 from `psnr_poll`
+  and `psnr_call`, and so on; `psnr.h` lists them). `psnr_close(NULL)` does nothing.
 - Request ids start at 1 and skip 0 when they wrap. They are per client; ids of two clients can be equal.
 
 ## Connecting
@@ -154,8 +157,8 @@ Who owns what:
 1. Take the connect lock, call `psnr_connect_timeout`, read `psnr_connect_error()` if it returned NULL, release the lock.
    DNS is not covered by the timeout; a numeric IPv4 address avoids it. NULL means "no re-psn": tell the game, keep its
    offline path, and retry only when the player asks. `psnr_connect_error()` is a hint: 8 (`PSNR_E_NAME_TAKEN`) means
-   another player has the name. The connect resets it only after the name lookup succeeds, so a failed lookup, or a
-   name the client refuses before connecting, leaves an older code there. A refused or silent TCP connect leaves 0.
+   another player has the name. Each connect resets it to 0 first, so a failed lookup, a name the client refuses before
+   connecting, and a refused or silent TCP connect all leave 0. It is per thread: read it on the thread that connected.
 2. The connect sends HELLO and waits for HELLO_ACK. It gives you the user id and the address the server sees. A second
    HELLO with the same name from the same address replaces the older connection: the server closes it. `adapter.c` tests
    exactly this.
@@ -192,7 +195,8 @@ Most lobby APIs have the same few operations. The C client has no request builde
 Things to keep straight:
 
 - Request ids, room ids, member ids and user ids are different numbers. Keep them in different fields.
-- The room, room list and ranking decoders do not check the message type. Check `m->type` before you call one.
+- The room, room list and ranking decoders return 0 for another message type, such as an ERROR reply. Check `m->type`
+  first anyway, so you can tell an ERROR from a damaged reply.
 - A push can arrive before the reply it races with. Apply it to your room state anyway; [the SDK guide](sdk-guide.md#7-server-pushes-and-how-a-client-reads-them)
   has a state struct that follows the pushes.
 - There is no owner-change push, no change of your own member data after joining, no search filter and no room state

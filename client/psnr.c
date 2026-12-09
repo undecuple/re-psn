@@ -48,9 +48,20 @@
    typedef struct pollfd pollfd_t;
 #endif
 
-#define HEARTBEAT_SECS 20
-#define RTT_SAMPLES    8       /* completed calls the reported round trip is the smallest of */
+#define HEARTBEAT_MS   20000   /* psnr_poll sends a HEARTBEAT after this long without a send (monotonic clock) */
+#define RTT_SAMPLES    8       /* timed replies the reported round trip is the smallest of */
+#define RTT_PENDING    16      /* requests whose send time is kept until their reply arrives */
 #define RTT_MAX_MS     60000   /* the server ignores more; so do we */
+#define RTT_MAX_AGE_MS 60000   /* an older sample is not reported (psnr_rtt_ms) */
+
+/* Thread-local storage for psnr_connect_error. */
+#if defined(_MSC_VER)
+#  define PSNR_TLS __declspec(thread)
+#elif defined(__GNUC__) || defined(__clang__)
+#  define PSNR_TLS __thread
+#else
+#  define PSNR_TLS _Thread_local
+#endif
 
 static uint64_t now_ms(void)
 {
@@ -72,15 +83,17 @@ struct psnr_client {
     size_t   rx_len, rx_cap;
     node    *head, *tail; /* framed messages waiting for psnr_poll */
     size_t   q_n, q_bytes; /* how many are queued and the bytes of their data (PSNR_MAX_QUEUED_*) */
-    time_t   last_send;
+    uint64_t last_send;                   /* now_ms() of the last completed send */
     int      dead;
     uint32_t user_id, token;              /* from HELLO_ACK; UDP probes carry them */
     int      relay;                       /* HELLO_ACK: the server relays */
     int      pass_hint;                   /* HELLO_ACK flag bit 3 */
     uint8_t  server_ip[4], local_ip[4];   /* the TCP connection's two ends */
     uint16_t server_port;
-    uint16_t rtt[RTT_SAMPLES];            /* round trips of recent psnr_call replies, in ms */
+    uint16_t rtt[RTT_SAMPLES];            /* round trips of recent replies, in ms */
+    uint64_t rtt_at[RTT_SAMPLES];         /* now_ms() when each was taken; older than RTT_MAX_AGE_MS is not reported */
     int      rtt_n, rtt_next;
+    struct { uint32_t req; uint64_t t; } pend[RTT_PENDING];   /* send times of requests awaiting a reply, slot req % RTT_PENDING */
     int      report_rtt;                  /* send the smallest in HEARTBEAT; off until psnr_report_rtt(c, 1) */
     int      dead_reason;                 /* enum psnr_dead_reason, set with dead */
     int      dead_os_err;                 /* the OS error at that point, 0 if none */
@@ -104,7 +117,8 @@ static void mark_dead(psnr_client* c, int reason, int os_err)
     c->dead_os_err = os_err;
 }
 
-static int send_all(psnr_client* c, const uint8_t* p, size_t n)
+/* limit_ms: how long this write may wait for writability (PSNR_SEND_TIMEOUT_MS, or less inside a connect budget). */
+static int send_all(psnr_client* c, const uint8_t* p, size_t n, uint64_t limit_ms)
 {
     uint64_t t0 = 0;   /* when the socket first refused data in this call */
     while (n) {
@@ -115,8 +129,8 @@ static int send_all(psnr_client* c, const uint8_t* p, size_t n)
             if (!WOULD_BLOCK()) { mark_dead(c, PSNR_DEAD_IO_ERROR, os_error()); return -1; }
             if (!t0) t0 = now_ms();
             waited = now_ms() - t0;
-            if (waited >= PSNR_SEND_TIMEOUT_MS) { mark_dead(c, PSNR_DEAD_SEND_TIMEOUT, 0); return -1; }
-            rest = PSNR_SEND_TIMEOUT_MS - waited;
+            if (waited >= limit_ms) { mark_dead(c, PSNR_DEAD_SEND_TIMEOUT, 0); return -1; }
+            rest = limit_ms - waited;
             pf.fd = c->s; pf.events = POLLOUT; pf.revents = 0;
             poll(&pf, 1, (int)(rest < 1000 ? rest : 1000));
             continue;
@@ -124,20 +138,49 @@ static int send_all(psnr_client* c, const uint8_t* p, size_t n)
         p += k;
         n -= (size_t)k;
     }
-    c->last_send = time(NULL);
+    c->last_send = now_ms();
     return 0;
 }
 
-uint32_t psnr_send(psnr_client* c, uint8_t type, const void* body, uint32_t len)
+/* Send a request. limit_ms bounds each write's wait (see send_all). timed: keep the send time, so the reply, whenever
+ * psnr_poll or psnr_call reads it, gives a round-trip sample; HEARTBEAT has no reply and is not timed. */
+static uint32_t send_req(psnr_client* c, uint8_t type, const void* body, uint32_t len, uint64_t limit_ms, int timed)
 {
     uint8_t hdr[7];
+    uint64_t t0 = now_ms();   /* before the send, so the round trip includes any wait to write */
     if (c->dead || len > 0xFFFF - 4) return 0;
     if (++c->next_req == 0) c->next_req = 1;   /* 0 means "push" */
     hdr[0] = type;
     psnr_put16(hdr + 1, (uint16_t)(len + 4));
     psnr_put32(hdr + 3, c->next_req);
-    if (send_all(c, hdr, 7) || (len && send_all(c, (const uint8_t*)body, len))) return 0;
+    if (send_all(c, hdr, 7, limit_ms) || (len && send_all(c, (const uint8_t*)body, len, limit_ms))) return 0;
+    if (timed) {
+        c->pend[c->next_req % RTT_PENDING].req = c->next_req;
+        c->pend[c->next_req % RTT_PENDING].t = t0;
+    }
     return c->next_req;
+}
+
+uint32_t psnr_send(psnr_client* c, uint8_t type, const void* body, uint32_t len)
+{
+    if (!c) return 0;
+    return send_req(c, type, body, len, PSNR_SEND_TIMEOUT_MS, 1);
+}
+
+/* A reply to req was framed: if its request was timed, keep the round trip as a sample. */
+static void rtt_reply(psnr_client* c, uint32_t req)
+{
+    int slot = (int)(req % RTT_PENDING);
+    uint64_t now, ms;
+    if (!req || c->pend[slot].req != req) return;
+    now = now_ms();
+    ms = now - c->pend[slot].t;
+    c->pend[slot].req = 0;
+    if (ms > RTT_MAX_MS) return;
+    c->rtt[c->rtt_next] = (uint16_t)ms;
+    c->rtt_at[c->rtt_next] = now;
+    c->rtt_next = (c->rtt_next + 1) % RTT_SAMPLES;
+    if (c->rtt_n < RTT_SAMPLES) c->rtt_n++;
 }
 
 /* Pull what the socket has and frame it. -1 once the connection is gone. */
@@ -179,7 +222,7 @@ static int pump(psnr_client* c)
         if (c->q_n >= PSNR_MAX_QUEUED_MSGS || c->q_bytes + (has_req ? n - 4u : n) > PSNR_MAX_QUEUED_BYTES) { mark_dead(c, PSNR_DEAD_QUEUE_FULL, 0); break; }
         node* nd = (node*)calloc(1, sizeof(node));
         if (!nd) { mark_dead(c, PSNR_DEAD_NOMEM, os_error()); break; }
-        if (has_req) { nd->m.req = psnr_get32(p); p += 4; n -= 4; }
+        if (has_req) { nd->m.req = psnr_get32(p); p += 4; n -= 4; rtt_reply(c, nd->m.req); }
         nd->m.type = type;
         nd->m.len = n;
         nd->m.data = (uint8_t*)malloc(n ? n : 1);
@@ -214,56 +257,63 @@ static int take(psnr_client* c, psnr_msg* out, uint32_t want_req)
 int psnr_rtt_ms(const psnr_client* c)
 {
     int i, best = -1;
+    uint64_t now;
+    if (!c) return -1;
+    now = now_ms();
     for (i = 0; i < c->rtt_n; i++)
-        if (best < 0 || c->rtt[i] < best) best = c->rtt[i];
+        if (now - c->rtt_at[i] <= RTT_MAX_AGE_MS && (best < 0 || c->rtt[i] < best)) best = c->rtt[i];
     return best;
 }
 
 void psnr_report_rtt(psnr_client* c, int on)
 {
+    if (!c) return;
     c->report_rtt = on != 0;
 }
 
 uint32_t psnr_heartbeat(psnr_client* c)
 {
     uint8_t body[2];
-    int ms = c->report_rtt ? psnr_rtt_ms(c) : -1;
-    if (ms < 0) return psnr_send(c, PSNR_HEARTBEAT, NULL, 0);   /* as before: no body */
-    psnr_put16(body, (uint16_t)ms);
-    return psnr_send(c, PSNR_HEARTBEAT, body, sizeof(body));
+    int ms;
+    if (!c) return 0;
+    ms = c->report_rtt ? psnr_rtt_ms(c) : -1;
+    if (ms < 0 && !(c->report_rtt && c->rtt_n > 0))
+        return send_req(c, PSNR_HEARTBEAT, NULL, 0, PSNR_SEND_TIMEOUT_MS, 0);   /* as before: no body */
+    /* Reporting, but every sample is older than RTT_MAX_AGE_MS: 0xFFFF, "unknown", so the server stops showing the old one. */
+    psnr_put16(body, (uint16_t)(ms < 0 ? 0xFFFF : ms));
+    return send_req(c, PSNR_HEARTBEAT, body, sizeof(body), PSNR_SEND_TIMEOUT_MS, 0);
 }
 
 int psnr_poll(psnr_client* c, psnr_msg* out)
 {
-    if (!c->dead && time(NULL) - c->last_send >= HEARTBEAT_SECS)
+    if (!c || !out) return -1;
+    if (!c->dead && now_ms() - c->last_send >= HEARTBEAT_MS)
         psnr_heartbeat(c);
     if (!c->dead) pump(c);
     if (take(c, out, 0)) return 1;
     return c->dead ? -1 : 0;
 }
 
-int psnr_call(psnr_client* c, uint8_t type, const void* body, uint32_t len,
-              psnr_msg* reply, int timeout_ms)
+/* psnr_call, and the HELLO of psnr_connect_timeout. deadline 0: each write waits up to PSNR_SEND_TIMEOUT_MS and the
+ * reply wait of timeout_ms starts once the request has been sent (see psnr.h). deadline nonzero: one budget, so the
+ * writes and the reply wait all end by it (timeout_ms is then ignored). */
+static int call_impl(psnr_client* c, uint8_t type, const void* body, uint32_t len,
+                     psnr_msg* reply, int timeout_ms, uint64_t deadline)
 {
-    uint64_t t0 = now_ms();
-    uint32_t req = psnr_send(c, type, body, len);
-    uint64_t end;
+    uint64_t limit = PSNR_SEND_TIMEOUT_MS, end;
+    uint32_t req;
+    if (deadline) {
+        uint64_t now = now_ms();
+        if (now >= deadline) return 0;
+        if (deadline - now < limit) limit = deadline - now;
+    }
+    req = send_req(c, type, body, len, limit, 1);   /* the reply, read by pump, is a round-trip sample */
     if (!req) return -1;
-    /* The reply wait starts once the request has been sent (see psnr.h); time spent waiting to write is not part of it. t0 stays
-     * before the send so the round trip includes it. */
-    end = now_ms() + (uint64_t)timeout_ms;
+    end = deadline ? deadline : now_ms() + (uint64_t)timeout_ms;
     for (;;) {
         pollfd_t pf;
         if (!c->dead) pump(c);
-        if (take(c, reply, req)) {
-            uint64_t ms = now_ms() - t0;   /* send to reply: this player's round trip, server time included */
-            if (ms <= RTT_MAX_MS) {
-                c->rtt[c->rtt_next] = (uint16_t)ms;
-                c->rtt_next = (c->rtt_next + 1) % RTT_SAMPLES;
-                if (c->rtt_n < RTT_SAMPLES) c->rtt_n++;
-            }
-            return 1;
-        }
+        if (take(c, reply, req)) return 1;
         if (c->dead) return -1;
         if (now_ms() >= end) return 0;
         pf.fd = c->s; pf.events = POLLIN; pf.revents = 0;
@@ -271,13 +321,23 @@ int psnr_call(psnr_client* c, uint8_t type, const void* body, uint32_t len,
     }
 }
 
+int psnr_call(psnr_client* c, uint8_t type, const void* body, uint32_t len,
+              psnr_msg* reply, int timeout_ms)
+{
+    if (!c || !reply) return -1;
+    return call_impl(c, type, body, len, reply, timeout_ms, 0);
+}
+
 void psnr_msg_free(psnr_msg* m)
 {
+    if (!m) return;
     free(m->data);
     m->data = NULL;
 }
 
-static int s_connect_error;
+/* Per thread, so two threads that connect at once each read their own (see psnr_connect_error). */
+static PSNR_TLS int s_connect_error;
+/* Process-wide, not locked: set before the first connect (psnr.h, psnr_set_connect_policy). */
 static psnr_connect_policy_fn s_policy;
 static void* s_policy_user;
 
@@ -340,7 +400,7 @@ static int connect_bounded(sock_t s, const struct addrinfo* ai, uint64_t deadlin
 }
 
 /* timeout_ms < 0 is psnr_connect: the blocking connect it has always made, then the 5 s HELLO
- * wait. Otherwise the connect and the HELLO wait share the one budget of timeout_ms. */
+ * wait. Otherwise the connect, the HELLO write and the HELLO wait share the one budget of timeout_ms. */
 static psnr_client* connect_impl(const char* host, uint16_t port,
                                  const char* comm_id, const char* online_id, uint16_t p2p_port,
                                  uint32_t* out_user_id, uint8_t out_public_ip[4], int timeout_ms)
@@ -351,6 +411,7 @@ static psnr_client* connect_impl(const char* host, uint16_t port,
     int denied = 0, tried = 0;
     uint64_t deadline = now_ms() + (uint64_t)(timeout_ms > 0 ? timeout_ms : 0);
 
+    s_connect_error = 0;   /* this thread's, for this attempt only */
     /* The wire fields are 12 and 16 bytes: refuse a longer name instead of cutting it. */
     if (!host || !comm_id || !online_id || strlen(comm_id) > PSNR_COMM_ID_MAX || strlen(online_id) > PSNR_ONLINE_ID_MAX) return NULL;
 
@@ -363,7 +424,6 @@ static psnr_client* connect_impl(const char* host, uint16_t port,
     hints.ai_socktype = SOCK_STREAM;
     snprintf(portstr, sizeof(portstr), "%u", port);
     if (getaddrinfo(host, portstr, &hints, &res) != 0) return NULL;
-    s_connect_error = 0;
     for (ai = res; ai; ai = ai->ai_next) {
         if (ai->ai_family == AF_INET) {
             const uint8_t* ipb = (const uint8_t*)&((const struct sockaddr_in*)ai->ai_addr)->sin_addr;
@@ -411,8 +471,7 @@ static psnr_client* connect_impl(const char* host, uint16_t port,
     memcpy(hello + 12, online_id, strlen(online_id));
     psnr_put16(hello + 28, p2p_port);
     psnr_msg ack;
-    s_connect_error = 0;
-    if (psnr_call(c, PSNR_HELLO, hello, sizeof(hello), &ack, timeout_ms < 0 ? 5000 : remaining_ms(deadline)) != 1) {
+    if (call_impl(c, PSNR_HELLO, hello, sizeof(hello), &ack, 5000, timeout_ms < 0 ? 0 : deadline) != 1) {
         psnr_close(c);
         return NULL;
     }
@@ -440,18 +499,24 @@ psnr_client* psnr_connect_timeout(const char* host, uint16_t port,
                                   const char* comm_id, const char* online_id, uint16_t p2p_port,
                                   uint32_t* out_user_id, uint8_t out_public_ip[4], int timeout_ms)
 {
-    if (timeout_ms <= 0) return NULL;
+    if (timeout_ms <= 0) { s_connect_error = 0; return NULL; }
     return connect_impl(host, port, comm_id, online_id, p2p_port, out_user_id, out_public_ip, timeout_ms);
 }
 
 void psnr_server_addr(const psnr_client* c, uint8_t ip[4], uint16_t* port)
 {
+    if (!c) {   /* 0.0.0.0:0 */
+        if (ip) memset(ip, 0, 4);
+        if (port) *port = 0;
+        return;
+    }
     memcpy(ip, c->server_ip, 4);
     *port = c->server_port;
 }
 
 void psnr_probe_packet(const psnr_client* c, uint8_t out[PSNR_UDP_PROBE_LEN])
 {
+    if (!c) return;
     memcpy(out, "PSNR", 4);
     out[4] = 0x01;
     psnr_put32(out + 5, c->user_id);
@@ -461,6 +526,7 @@ void psnr_probe_packet(const psnr_client* c, uint8_t out[PSNR_UDP_PROBE_LEN])
 
 void psnr_punch_packet(const psnr_client* c, uint8_t out[PSNR_UDP_PUNCH_LEN])
 {
+    if (!c) return;
     memcpy(out, "PSNR", 4);
     out[4] = 0x02;
     psnr_put32(out + 5, c->user_id);
@@ -482,7 +548,7 @@ int psnr_probe_reply(const void* buf, size_t len, uint8_t ip[4], uint16_t* port)
 
 int psnr_pass_hint(const psnr_client* c)
 {
-    return c->pass_hint;
+    return c ? c->pass_hint : 0;
 }
 
 int psnr_auth(psnr_client* c, const void* pass, size_t len, int timeout_ms)
@@ -547,7 +613,7 @@ int psnr_set_compat_key(psnr_client* c, const char* key, int timeout_ms)
 
 int psnr_relay_available(const psnr_client* c)
 {
-    return c->relay;
+    return c ? c->relay : 0;
 }
 
 /* "PSNR" 03 | from u32 | token u32 | to u32 | payload. The len bound comes
@@ -555,7 +621,7 @@ int psnr_relay_available(const psnr_client* c)
 size_t psnr_relay_wrap(const psnr_client* c, uint32_t to_user, const void* payload, size_t len,
                        uint8_t* out, size_t cap)
 {
-    if (len > PSNR_RELAY_MAX_PAYLOAD || cap < 17 + len) return 0;
+    if (!c || len > PSNR_RELAY_MAX_PAYLOAD || cap < 17 + len) return 0;
     memcpy(out, "PSNR", 4);
     out[4] = 0x03;
     psnr_put32(out + 5, c->user_id);
@@ -679,6 +745,7 @@ fail:
 int64_t psnr_stream_connect(const psnr_client* c, uint32_t to_user, uint16_t vport, int timeout_ms)
 {
     uint8_t b[14];
+    if (!c) return -1;
     psnr_put32(b, c->user_id);
     psnr_put32(b + 4, c->token);
     psnr_put32(b + 8, to_user);
@@ -689,13 +756,14 @@ int64_t psnr_stream_connect(const psnr_client* c, uint32_t to_user, uint16_t vpo
 int64_t psnr_stream_accept(const psnr_client* c, uint32_t stream_id, int timeout_ms)
 {
     uint8_t b[12];
+    if (!c) return -1;
     psnr_put32(b, c->user_id);
     psnr_put32(b + 4, c->token);
     psnr_put32(b + 8, stream_id);
     return stream_leg(c, PSNR_STREAM_ACCEPT, b, sizeof(b), timeout_ms);
 }
 
-/* ponytail: one static, not per connection -- a process connects once. */
+/* Per thread: the last connect this thread made (see s_connect_error). */
 int psnr_connect_error(void)
 {
     return s_connect_error;
@@ -714,12 +782,12 @@ void psnr_close(psnr_client* c)
 
 int psnr_dead_reason(const psnr_client* c)
 {
-    return c->dead ? c->dead_reason : PSNR_DEAD_NONE;
+    return c && c->dead ? c->dead_reason : PSNR_DEAD_NONE;
 }
 
 int psnr_last_os_error(const psnr_client* c)
 {
-    return c->dead_os_err;
+    return c ? c->dead_os_err : 0;
 }
 
 /* LAN discovery (docs/api.md, "LAN discovery"). */
@@ -729,8 +797,8 @@ int psnr_last_os_error(const psnr_client* c)
 
 static uint32_t disc_nonce(void)
 {
-    static uint32_t counter;
-    uint32_t v = 0;
+    static volatile long counter;   /* atomic: two threads may discover at once */
+    uint32_t v = 0, n;
 #ifdef _WIN32
     LARGE_INTEGER q;
     QueryPerformanceCounter(&q);
@@ -744,7 +812,12 @@ static uint32_t disc_nonce(void)
     if (!v) v = (uint32_t)getpid() << 16;
 #endif
     v ^= (uint32_t)now_ms() * 2654435761u;
-    return v ^ (++counter * 40503u);
+#ifdef _WIN32
+    n = (uint32_t)InterlockedIncrement(&counter);
+#else
+    n = (uint32_t)__atomic_add_fetch(&counter, 1, __ATOMIC_RELAXED);
+#endif
+    return v ^ (n * 40503u);
 }
 
 /* Fill the given printable-ASCII, NUL-terminated string from a NUL-padded field. */
@@ -884,7 +957,7 @@ static int take_blob(const uint8_t* p, size_t len, const uint8_t** data, uint16_
 int psnr_caps_parse(const psnr_msg* m, psnr_caps* out)
 {
     size_t used;
-    if (m->type != PSNR_CAPS || m->len < 4) return 0;
+    if (!m || !out || m->type != PSNR_CAPS || m->len < 4) return 0;
     if (!take_blob(m->data + 4, m->len - 4, &out->version, &out->version_len, &used)) return 0;
     if (used != m->len - 4) return 0;
     out->bits = psnr_get32(m->data);
@@ -894,7 +967,7 @@ int psnr_caps_parse(const psnr_msg* m, psnr_caps* out)
 int psnr_notice_parse(const psnr_msg* m, psnr_notice* out)
 {
     size_t used;
-    if (m->type != PSNR_NOTICE || m->len < 4) return 0;
+    if (!m || !out || m->type != PSNR_NOTICE || m->len < 4) return 0;
     if (!take_blob(m->data + 4, m->len - 4, &out->text, &out->text_len, &used)) return 0;
     if (used != m->len - 4 || out->text_len == 0 || out->text_len > PSNR_NOTICE_MAX) return 0;
     out->seconds = psnr_get32(m->data);
@@ -926,11 +999,13 @@ int psnr_member_next(psnr_cursor* c, psnr_member* out)
 
 int psnr_room_joined_parse(const psnr_msg* m, psnr_room_joined* out)
 {
-    const uint8_t* p = m->data;
-    size_t len = m->len, b;
+    const uint8_t* p;
+    size_t len, b;
     psnr_cursor probe;
     psnr_member mb;
-    if (len < 17) return 0;
+    if (!m || !out || m->type != PSNR_ROOM_JOINED || m->len < 17) return 0;
+    p = m->data;
+    len = m->len;
     out->room_id = psnr_get64(p);
     out->my_member = psnr_get16(p + 8);
     out->owner = psnr_get16(p + 10);
@@ -954,7 +1029,7 @@ int psnr_room_list_parse(const psnr_msg* m, psnr_cursor* c, uint16_t* total)
 {
     psnr_cursor probe;
     psnr_room r;
-    if (m->len < 4) return 0;
+    if (!m || !c || m->type != PSNR_ROOM_LIST || m->len < 4) return 0;
     if (total) *total = psnr_get16(m->data);
     c->count = psnr_get16(m->data + 2);
     c->p = m->data + 4;
@@ -982,7 +1057,7 @@ int psnr_ranking_parse(const psnr_msg* m, psnr_cursor* c, uint32_t* total)
 {
     psnr_cursor probe;
     psnr_rank r;
-    if (m->len < 6) return 0;
+    if (!m || !c || m->type != PSNR_RANKING || m->len < 6) return 0;
     if (total) *total = psnr_get32(m->data);
     c->count = psnr_get16(m->data + 4);
     c->p = m->data + 6;
