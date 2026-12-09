@@ -44,7 +44,25 @@ const defaultHostAddress = "127.0.0.1:36100"
 // uiWriteTimeout bounds writing any answer, except where a route that is slow by design extends its own (Check all).
 var uiWriteTimeout = 20 * time.Second
 
-type Options struct{ ConfigPath, ProfileDir, ServerBinary, Version string }
+// Options configure the interface. WindowOnly is set when the re-psn window started the app: every action (each POST
+// after the launch exchange) is then accepted only with a window key from NewWindowKey or a window reopen, which a
+// browser tab never holds. Without it, the session token alone is enough, as before.
+type Options struct {
+	ConfigPath, ProfileDir, ServerBinary, Version string
+	WindowOnly                                    bool
+}
+
+// windowHeader carries a window key. The re-psn window gives its page the key before the page's own script runs; the
+// page sends it with every request. It never enters a URL, process arguments, page storage or an answer from the app
+// other than the authenticated reopen reply to a re-psn window.
+const windowHeader = "X-Re-Psn-Window"
+
+// maxWindowKeys bounds the window keys kept in memory; the oldest window loses its key first.
+const maxWindowKeys = 8
+
+// windowOnlyRefusal is the answer to an action without a valid window key while the app requires one.
+const windowOnlyRefusal = "The re-psn window started this app, so changes are made only in that window. Use the window, or close it and start the app with re-psn-app ui --browser to use a browser tab."
+
 type Settings struct {
 	Mode         string `json:"mode"`
 	Theme        string `json:"theme"`
@@ -132,7 +150,8 @@ type State struct {
 	Servers      ServerList      `json:"servers"`
 	Partners     []PartnerFeed   `json:"partners"`
 	Games        GameList        `json:"games"`
-	LAN          []LANServer     `json:"lan"` // last "Find on my network" answer: at most 16, memory only, cleared by a settings change
+	LAN          []LANServer     `json:"lan"`         // last "Find on my network" answer: at most 16, memory only, cleared by a settings change
+	WindowOnly   bool            `json:"window_only"` // the re-psn window started the app: actions need its window key
 }
 type Server struct {
 	mu               sync.Mutex
@@ -150,6 +169,7 @@ type Server struct {
 	bootstrapJoin    *addlink.Join  // a join link for that page instead; memory only
 	preselect        *addlink.Join  // the join link a page was last handed, which Play from a link must match; memory only
 	reopenKey        string
+	windowKeys       []string // keys handed to re-psn windows, oldest first; memory only (see Options.WindowOnly)
 	servers          *serverStore
 	games            *gameStore
 	fetch            tui.Fetcher
@@ -189,6 +209,39 @@ func New(opts Options) (*Server, error) {
 		return srv.host.View(), url, file
 	}
 	return srv, nil
+}
+
+// NewWindowKey makes and keeps a new window key for one re-psn window and returns it. The caller hands it to that window
+// over a private channel (the launch-link file); the window sends it with every request. At most maxWindowKeys are kept.
+func (s *Server) NewWindowKey() (string, error) {
+	var key [32]byte
+	if _, err := rand.Read(key[:]); err != nil {
+		return "", err
+	}
+	k := hex.EncodeToString(key[:])
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.windowKeys = append(s.windowKeys, k)
+	if len(s.windowKeys) > maxWindowKeys {
+		s.windowKeys = append([]string(nil), s.windowKeys[len(s.windowKeys)-maxWindowKeys:]...)
+	}
+	return k, nil
+}
+
+// fromWindow reports whether the request carries a window key this app handed out.
+func (s *Server) fromWindow(r *http.Request) bool {
+	got := r.Header.Get(windowHeader)
+	if len(got) != 64 {
+		return false
+	}
+	s.mu.Lock()
+	keys := append([]string(nil), s.windowKeys...)
+	s.mu.Unlock()
+	found := 0
+	for _, k := range keys {
+		found |= subtle.ConstantTimeCompare([]byte(got), []byte(k))
+	}
+	return found == 1
 }
 
 // Locator is passed only to the native per-user controller; HTTP never returns its key.
@@ -279,7 +332,7 @@ func (s *Server) state() State {
 	s.mu.Lock()
 	settings, play, lan, colours := s.settings(), s.play, append([]LANServer{}, s.lan...), s.file.Colours
 	s.mu.Unlock()
-	out := State{Version: s.opts.Version, Settings: settings, Colours: colourView(colours), Play: play, Host: s.host.View(), Servers: s.servers.view(), Partners: s.servers.partners.view(), Games: s.games.view(s.servers), LAN: lan}
+	out := State{Version: s.opts.Version, Settings: settings, Colours: colourView(colours), Play: play, Host: s.host.View(), Servers: s.servers.view(), Partners: s.servers.partners.view(), Games: s.games.view(s.servers), LAN: lan, WindowOnly: s.opts.WindowOnly}
 	if v, err := s.profile.Read(); err == nil {
 		out.Profile = &v
 	} else if !errors.Is(err, framework.ErrNotFound) && !os.IsNotExist(err) {
@@ -422,16 +475,23 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 			Proof     string `json:"proof"`
 			Add       string `json:"add"`
 			Join      string `json:"join"`
+			Window    string `json:"window"` // "1": a re-psn window asks for a window key, under its own proof domain
 		}
 		// The proof covers the add or join link too, so only a process that can read the private reopen key can pass one.
 		err := decode(r, &q)
+		requestDomain, responseDomain := "request", "response"
+		if q.Window == "1" {
+			requestDomain, responseDomain = appinstance.WindowRequestDomain, appinstance.WindowResponseDomain
+		} else if q.Window != "" {
+			err = errors.New("invalid window request")
+		}
 		signed := q.Challenge
 		if q.Add != "" && q.Join != "" {
 			err = errors.New("one link at a time")
 		} else if q.Add != "" || q.Join != "" {
 			signed += "\n" + q.Add + q.Join
 		}
-		if err != nil || len(q.Challenge) != 64 || !appinstance.Equal(q.Proof, appinstance.Proof(s.reopenKey, "request", signed)) {
+		if err != nil || len(q.Challenge) != 64 || !appinstance.Equal(q.Proof, appinstance.Proof(s.reopenKey, requestDomain, signed)) {
 			fail(w, 401, "Native reopen proof unavailable")
 			return
 		}
@@ -459,13 +519,27 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 			fail(w, 500, "Launch randomness unavailable")
 			return
 		}
+		windowKey := ""
+		if q.Window == "1" {
+			k, err := s.NewWindowKey()
+			if err != nil {
+				fail(w, 500, "Launch randomness unavailable")
+				return
+			}
+			windowKey = k
+		}
 		s.mu.Lock()
 		s.bootstrap = hex.EncodeToString(nonce[:])
 		s.bootstrapExpires = time.Now().Add(time.Minute)
 		s.bootstrapAdd, s.bootstrapJoin, s.bootstrapRefused = offer, join, refused
 		link := "http://" + s.authority + "/#token=" + s.bootstrap
 		s.mu.Unlock()
-		writeJSON(w, map[string]string{"url": link, "proof": appinstance.Proof(s.reopenKey, "response", q.Challenge+"\n"+link)})
+		if q.Window == "1" {
+			// The response proof covers the window key, so a key changed in transit is refused by the window's launcher.
+			writeJSON(w, map[string]string{"url": link, "window_key": windowKey, "proof": appinstance.Proof(s.reopenKey, responseDomain, q.Challenge+"\n"+link+"\n"+windowKey)})
+			return
+		}
+		writeJSON(w, map[string]string{"url": link, "proof": appinstance.Proof(s.reopenKey, responseDomain, q.Challenge+"\n"+link)})
 		return
 	}
 	if r.URL.Path == "/api/open" {
@@ -525,6 +599,12 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method != "POST" {
 		fail(w, 405, "Use an explicit app action")
+		return
+	}
+	// A copied session token is not enough for an action when the re-psn window started the app: the request must also
+	// carry a window key, which only that window's page holds. Reading the state above stays open to the token.
+	if s.opts.WindowOnly && !s.fromWindow(r) {
+		fail(w, 403, windowOnlyRefusal)
 		return
 	}
 	kind, _, e := mime.ParseMediaType(r.Header.Get("Content-Type"))

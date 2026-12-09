@@ -27,8 +27,14 @@ type fixture struct {
 
 func serveUI(t *testing.T) fixture {
 	t.Helper()
+	return serveUIWith(t, false)
+}
+
+// serveUIWith is serveUI for an app the re-psn window started (windowOnly) or not.
+func serveUIWith(t *testing.T, windowOnly bool) fixture {
+	t.Helper()
 	dir := filepath.Join(t.TempDir(), "private")
-	s, err := New(Options{ConfigPath: filepath.Join(dir, "re-psn.ini"), ProfileDir: filepath.Join(dir, "profile"), ServerBinary: filepath.Join(dir, "missing-server"), Version: "synthetic"})
+	s, err := New(Options{ConfigPath: filepath.Join(dir, "re-psn.ini"), ProfileDir: filepath.Join(dir, "profile"), ServerBinary: filepath.Join(dir, "missing-server"), Version: "synthetic", WindowOnly: windowOnly})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,6 +68,12 @@ func serveUI(t *testing.T) fixture {
 }
 func callUI(t *testing.T, f fixture, token, path string, body any, want int) []byte {
 	t.Helper()
+	return callUIHeaders(t, f, token, path, body, want, nil)
+}
+
+// callUIHeaders is callUI with extra request headers, such as a window key.
+func callUIHeaders(t *testing.T, f fixture, token, path string, body any, want int, headers map[string]string) []byte {
+	t.Helper()
 	var input io.Reader
 	method := "GET"
 	if body != nil {
@@ -77,6 +89,9 @@ func callUI(t *testing.T, f fixture, token, path string, body any, want int) []b
 	req.Header.Set("Origin", f.origin)
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
+	}
+	for k, v := range headers {
+		req.Header.Set(k, v)
 	}
 	c := &http.Client{Timeout: 8 * time.Second}
 	res, err := c.Do(req)

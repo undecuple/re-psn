@@ -279,7 +279,8 @@ Session token: since Play can start programs, anyone holding the app's session t
 cannot tell a click from a request made with the token, and such a holder can confirm a program as well as you can, so
 the confirmation is no protection against them. What stops that is the token's protection: it reaches only the
 page, through a one-use launch link (the bootstrap), every request must come from the app's own loopback origin (Host,
-Origin and Sec-Fetch checks), and the page's Content Security Policy allows no outside script.
+Origin and Sec-Fetch checks), and the page's Content Security Policy allows no outside script. When the native window
+started the app, a copied token is not enough either: see [Window key](#window-key).
 
 A game points at a saved server by its address and status URL, not by a copy. If you remove that server, the game stays in the
 list marked "Server removed from your saved servers" and **Use** is refused until you add the server again or remove the game.
@@ -447,9 +448,9 @@ quitting that terminal controller stops its own host. Neither controller gains a
 
 `re-psn-window` (`re-psn-window.exe` on Windows, in the app archives next to `re-psn-app`) shows the same interface in a
 window of its own, with no tabs or address bar. It is a small [Tauri](https://tauri.app/) program in `app/shell/`: it
-starts `re-psn-app ui --no-open --exit-with-parent` from its own folder (and nothing else; any `re-psn-app ui` flags it
+starts `re-psn-app ui --no-open --exit-with-parent --window` from its own folder (and nothing else; any `re-psn-app ui` flags it
 is given, such as `--config` or `--profile-dir`, are passed on), reads the private one-use launch link from a new private file, shows it in the system web view and deletes the file. The interface, its token
-exchange and its limits are those of the browser version.
+exchange and its limits are those of the browser version, plus the [window key](#window-key).
 
 - **Closing the window stops the app**, like **Stop app**: the window closes the app's standard input, the app stops what
   it owns, and the window waits 8 seconds before it ends the app by force. If the window program itself dies, the
@@ -465,6 +466,31 @@ exchange and its limits are those of the browser version.
 - It keeps no settings, profile or credentials of its own. The system web view is Chromium (WebView2) on Windows and
   WebKit on Linux, so small differences in how a page looks or behaves are possible and have been checked on Linux only.
 - It is not signed. Building it: [BUILDING.md](../BUILDING.md).
+
+### Window key
+
+When the window starts the app, it passes `--window`, and the app writes a window key (32 random bytes, in hex) on a
+second line of the same private launch-link file; the window reads both lines and deletes the file. Before the page's own
+script runs, the window gives the key to its page as a read-only property, only on the app's own loopback origin, and
+the page sends it in an `X-Re-Psn-Window` header with every request. It never goes into a URL, process arguments,
+browser storage, the app's answers or its messages.
+
+An app started this way takes **every action** (each `POST` after the launch exchange: Play, saving or confirming a
+program, settings, servers, profile export and restore, Stop app and the rest) only from a request that carries the
+session token **and** a window key it handed out. The token alone still reads the state. A second window opened onto the
+running app gets its own key through the authenticated reopen exchange; the app keeps the last 8 keys in memory.
+
+- **A browser tab onto a window-started app can look but not change anything.** It says so, and the app answers an
+  action with a 403 that says why. To use a browser tab, close the window and start the app with
+  `re-psn-app ui --browser`.
+- **An app started in a browser** (no window installed, `--browser`, or a window that failed to start) keeps the
+  token-only rules described in [Games](#games), and a window opened onto it later works as before.
+- **What it protects against:** a session token copied out of a browser tab or its storage, a session-restore file, a
+  screenshot or a log, or obtained by another local page or by another user's process on this computer, is not enough
+  to start a program or change anything in a window-started app.
+- **What it does not protect against:** a process that runs as you can read your files, your processes' memory or the
+  app's private reopen key, so it can get a key or start a program itself; a flaw in the page that runs script in it
+  (the Content Security Policy is the guard there); and an app started in a browser.
 
 ## Private launch and local data
 

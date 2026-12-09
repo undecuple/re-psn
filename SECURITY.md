@@ -32,6 +32,11 @@ address, the same as on real PSN P2P.
   [profile framework](docs/app-framework.md) separately stores a private signing seed, local trophy reports and
   cached friend snapshots. Its opt-in social companion persists registrations, revocations and friend/block edges.
   Protect those directories and encrypted recovery backups. They do not authenticate game-protocol names.
+- **The desktop app can start programs.** Its Play button starts the program you set for a game, so the app's local
+  session token is guarded like a password: it reaches only the app's page through a one-use launch link and is
+  accepted only from the app's own loopback origin. When `re-psn-window` started the app, every action also needs a
+  window key that only that window holds, so a copied token cannot start a program; an app started in a browser keeps
+  the token-only rules. Details: [docs/client-ui.md](docs/client-ui.md#window-key).
 - **Players behind one address share names.** Players who connect from the same public address (carrier-grade NAT, a
   household NAT, or a TCP proxy used without `-proxy-protocol`) can take over each other's online IDs: a HELLO with a name
   another connection holds from that address makes the server close the old connection and accept the new one

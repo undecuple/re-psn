@@ -478,3 +478,75 @@ func TestInstanceReopenWithSendsAJoinLinkInItsOwnSignedField(t *testing.T) {
 		t.Fatalf("requests carried %q", seen)
 	}
 }
+
+func TestInstanceReopenWindowAuthenticatesTheWindowKey(t *testing.T) {
+	owner, peer := instancePair(t)
+	key := strings.Repeat("d", 64)
+	windowKey := strings.Repeat("7", 64)
+	var mode atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var request struct {
+			Challenge string `json:"challenge"`
+			Proof     string `json:"proof"`
+			Join      string `json:"join"`
+			Window    string `json:"window"`
+		}
+		d := json.NewDecoder(io.LimitReader(r.Body, 4096))
+		d.DisallowUnknownFields()
+		if d.Decode(&request) != nil {
+			http.Error(w, "bad request", 400)
+			return
+		}
+		signed := request.Challenge
+		if request.Join != "" {
+			signed += "\n" + request.Join
+		}
+		if request.Window != "1" || !Equal(request.Proof, fixtureMAC(key, WindowRequestDomain, signed)) || Equal(request.Proof, fixtureMAC(key, "request", signed)) {
+			t.Error("a window request is not under its own proof domain")
+			http.Error(w, "unauthorized", 401)
+			return
+		}
+		link := "http://" + r.Host + "/#token=" + strings.Repeat("e", 64)
+		reply := map[string]string{"url": link, "window_key": windowKey, "proof": fixtureMAC(key, WindowResponseDomain, request.Challenge+"\n"+link+"\n"+windowKey)}
+		switch mode.Load() {
+		case 1: // the key changed in transit
+			reply["window_key"] = strings.Repeat("8", 64)
+		case 2: // no key at all, as an app from before window keys would answer a plain reopen
+			delete(reply, "window_key")
+			reply["proof"] = fixtureMAC(key, "response", request.Challenge+"\n"+link)
+		case 3: // a key that is not 64 lowercase hex characters, though signed
+			reply["window_key"] = strings.Repeat("G", 64)
+			reply["proof"] = fixtureMAC(key, WindowResponseDomain, request.Challenge+"\n"+link+"\n"+reply["window_key"])
+		case 4: // signed under the plain response domain
+			reply["proof"] = fixtureMAC(key, "response", request.Challenge+"\n"+link+"\n"+windowKey)
+		}
+		_ = json.NewEncoder(w).Encode(reply)
+	}))
+	defer server.Close()
+	if err := owner.Publish(Locator{Origin: server.URL, Key: key, Profile: "p", Binary: "b"}); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	link, got, err := peer.ReopenWindow(ctx, "p", "b", "re-psn://join?server=play.example.org%3A36100&title=SYNTHETIC&room=7")
+	if err != nil || got != windowKey || !strings.HasPrefix(link, server.URL+"/#token=") {
+		t.Fatal("window reopen", link, got, err)
+	}
+	for m := int32(1); m <= 4; m++ {
+		mode.Store(m)
+		if _, got, err := peer.ReopenWindow(ctx, "p", "b", ""); err == nil || got != "" {
+			t.Fatalf("mode %d: accepted window key %q", m, got)
+		}
+	}
+}
+
+func TestValidWindowKey(t *testing.T) {
+	if !ValidWindowKey(strings.Repeat("0a", 32)) {
+		t.Fatal("a lowercase hex key was refused")
+	}
+	for _, bad := range []string{"", strings.Repeat("a", 63), strings.Repeat("a", 65), strings.Repeat("A", 64), strings.Repeat("g", 64), strings.Repeat("a", 62) + "\n0"} {
+		if ValidWindowKey(bad) {
+			t.Fatalf("accepted %q", bad)
+		}
+	}
+}
